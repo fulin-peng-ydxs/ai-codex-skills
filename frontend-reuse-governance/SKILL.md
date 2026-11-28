@@ -7,7 +7,7 @@ description: 在前端开发、修改和代码审核中判断组件、状态逻�
 
 ## 职责与边界
 
-参考：[编码与复用规范](~/ai-agent-config/config/force/coding-standards.md#复用规范) · [文档编写规范](~/ai-agent-config/config/force/document-output.md) · [测试规范](~/ai-agent-config/config/force/testing-standards.md)。
+参考：[编码与复用规范](~/ai-agent-config/config/force/coding-standards.md#复用规范) · [文档编写规范](~/ai-agent-config/config/force/document-output.md) · [测试规范](~/ai-agent-config/config/force/testing-standards.md) · [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md)。
 
 本文维护前端复用的判定流程与实施边界；通用收敛门槛及不收敛依据由编码规范维护，[复用检查清单](references/reuse-checklist.md) 补充前端识别方法、抽象类型和质量定级。只审核时给出证据与建议，实施授权不由审核结论自动产生。
 
@@ -40,7 +40,7 @@ description: 在前端开发、修改和代码审核中判断组件、状态逻�
    - 保持原有行为不变，先让旧使用点和新使用点都消费同一复用单元；迁移后删除被替代的重复代码和页面私有样式。
    - 抽象只承载共同变化点，保持 API 小而清楚；差异通过明确 props、slots、options、callbacks、schema 或配置传入。
 5. 验证闭环：
-   - 需要验证消费者行为或外观时，读取 [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md)，按影响选择证据；本技能判断共享实现是否造成分叉。
+   - 需要验证消费者行为或外观时，按影响选择场景与证据，判断共享实现是否造成分叉。
    - 如果项目有组件清单、DESIGN 文档、页面模板或组件预览要求，按项目规则同步登记。
    - 核对既有门禁是否识别抽取后的入口及剩余消费点。候选扫描不能代替复用判断；迁移后检查旧私有 CSS、局部高优先级覆盖和不同状态/断点的真实消费者，确认共享入口没有继续分叉。
 

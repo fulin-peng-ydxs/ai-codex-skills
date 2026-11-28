@@ -7,7 +7,7 @@ description: 为新建、重构或局部修改页面与组件提供视觉和交�
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md) · [交互设计清单](~/ai-agent-config/config/force/frontend/interaction-design.md)。
+参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md) · [交互设计清单](~/ai-agent-config/config/force/frontend/interaction-design.md) · [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md)。
 
 根据产品、受众和用户要求作出有依据的设计选择。确定字体、密度或视觉处理方式前，先读取项目设计系统及同角色组件；已有契约保持有效，除非用户授权变更。
 
@@ -87,6 +87,6 @@ description: 为新建、重构或局部修改页面与组件提供视觉和交�
 
 视觉表达型网站将大胆设计集中在一个重点，其余部分保持克制。任务型 App 优先保证一致性、清楚层级和较低交互成本。删除不服务需求的装饰。检查支持的响应式布局、可见焦点和减少动态效果偏好。
 
-实现影响呈现或操作可达性的改动后，主动完成受影响范围的浏览器验证，不等待用户另行要求“审核页面”。读取 [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md)，按改动风险选场景、采集证据并判断完成条件；发现缺陷后在已授权范围内修复并复测。这是开发自审，不自动扩大为全站体验审核。检查发现和未验证项默认在回复中说明，用户要求保存过程记录时再落盘。
+实现影响呈现或操作可达性的改动后，主动完成受影响范围的浏览器验证，不等待用户另行要求“审核页面”。按改动风险选场景、采集证据并判断完成条件；发现缺陷后在已授权范围内修复并复测。这是开发自审，不自动扩大为全站体验审核。检查发现和未验证项默认在回复中说明，用户要求保存过程记录时再落盘。
 
 完整方案落盘或整体重构后，按实际采用模板的校验方式核对。使用本技能模板时运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <方案路径> --template <本技能目录>/references/design-plan-template.md`；项目模板没有适用检查器时按其必填内容核对，不套用本技能模板校验。项目门禁与页面实现的浏览器验证仍执行适用要求。

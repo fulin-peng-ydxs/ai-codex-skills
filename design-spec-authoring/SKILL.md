@@ -7,11 +7,11 @@ description: 在用户要求创建、初始化、补齐或修订 DESIGN.md 等�
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md) · [测试与门禁维护](~/ai-agent-config/config/force/testing-standards.md#验证选择与门禁维护)。
+参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md) · [测试与门禁维护](~/ai-agent-config/config/force/testing-standards.md#验证选择与门禁维护) · [交互设计清单](~/ai-agent-config/config/force/frontend/interaction-design.md) · [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md)。
 
 将项目的界面决策沉淀为可指导后续开发的 `DESIGN.md`。默认输出到目标项目根目录，用户指定其他路径时遵循指定路径。
 
-产物与 token 承载见 [输出契约与模板](references/design-md-template.md)，依据和能力覆盖见 [条件清单](references/frontend-audit-checklist.md)。
+产物与 token 承载见 [输出契约与模板](references/design-md-template.md)，依据和能力覆盖见 [规范编写清单](references/spec-authoring-checklist.md)。
 
 ### 职责与模式
 
@@ -52,7 +52,7 @@ description: 在用户要求创建、初始化、补齐或修订 DESIGN.md 等�
 
 1. **定位目标与授权。** 确定项目目录、文档路径及本次范围；读取适用项目规则和已有 DESIGN。目标路径无法确定时只澄清必要信息，不把规范写入技能仓库或任意当前目录。
 2. **选择模式与依据。** 按前置条件收集事实归纳或初始化所需材料；用户要求、有效契约与已授权选择优先，代码现状不能自动覆盖规范。
-3. **检查适用内容。** 首次生成或整体重构读取 [输出契约与模板](references/design-md-template.md)，局部更新读取受影响要求；按 [生成条件与覆盖清单](references/frontend-audit-checklist.md) 核对当前模式的依据及适用任务能力，避免把所有项目都按后台或移动端检查。
+3. **检查适用内容。** 首次生成或整体重构读取 [输出契约与模板](references/design-md-template.md)，局部更新读取受影响要求；按 [规范编写清单](references/spec-authoring-checklist.md) 核对当前模式的依据及适用任务能力，避免把所有项目都按后台或移动端检查。
 4. **处理缺口。** 有冲突或缺少关键选择时，先形成可审阅的推荐方案，说明现状证据、不宜固化的实现、拟补齐或修改的规则及影响；已有文档说明保留、合并、修正或重写的范围。已有授权覆盖的选择直接执行；仅澄清影响可用性的未知信息或确认尚未授权的关键决策。非关键缺口记录，不阻塞其余已确定内容。
 5. **写入规范。** 新建/整体重构完整使用 [固定模板](references/design-md-template.md)；局部更新仅维护授权部分，保留设计基础及共用布局的主题入口，在组件/页面模式内整合依据、状态、视口差异和判据；已有文档保留有效结构、内容与确认状态，更新只覆盖本次范围，不因套模板删掉未受影响的规则。用户只要求方案或草稿时保持该状态，不能将未确认提案写为生效规则。
    在受影响规则旁或项目既有验证说明中关联共享实现与验证入口；已有检查只覆盖特定组件时说明消费方边界。
@@ -85,9 +85,9 @@ DESIGN 维护界面与交互契约、适用范围和维护要求；架构机制�
 
 ## 验证与完成标准
 
-两种模式均按 [任务与能力规范覆盖](references/frontend-audit-checklist.md#任务与能力规范覆盖) 复核适用的任务状态、组件状态及恢复路径，不只检查默认外观。
+两种模式均按 [任务与能力规范覆盖](references/spec-authoring-checklist.md#任务与能力规范覆盖) 复核适用的任务状态、组件状态及恢复路径，不只检查默认外观。
 
-- **已有页面：** 选择本次范围内的代表性页面，检查能否按规范找到布局、组件与 token 入口，理解接入方式并判断适用状态。实测证据按 [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md) 处理；不能运行时仅做静态复核。
+- **已有页面：** 选择本次范围内的代表性页面，检查能否按规范找到布局、组件与 token 入口，理解接入方式并判断适用状态。需要实测时核对受影响的呈现或交互；不能运行时仅做静态复核。
 - **没有页面：** 用需求中一条代表性任务做纸面走读，检查规则能否确定页面结构、必要组件角色及可观察验收判据。无需创建页面或原型；只说明规范可执行性已检查，界面实现与渲染尚未验证。
 - **首次落地后：** 在用户要求的后续规范更新中，对照代表性实现与证据补充真实入口、校准已确认规则并更新状态。实现偏离时先判断修实现还是经过授权修改规范，不自动把偏差写成新标准；初版交付不依赖未来页面完成。
 
