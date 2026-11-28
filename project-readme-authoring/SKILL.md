@@ -21,7 +21,7 @@ README 保留自足使用与开发定位所需的摘要、步骤和目录导航�
 
 首次生成、整体重构或调整运行/开发路径时，遵循有效项目规则指定的来源；未限定唯一来源时，可使用现有操作指南、脚本、构建配置及 AGENTS 引用的材料。
 
-- 来源适用于当前项目及版本/环境，所需命令、执行目录、前提、成功判据和清理方式完整，验证证据充分且与项目规范和实现一致时，直接复用并注明来源，无需重验或另行批准。材料可组合取证，不要求先有 AGENTS。
+- 按 [验证门禁的原则](../ai-constraint-doc-authoring/references/verification-gate.md#门禁原则) 判断命令证据复用与本次实测要求，符合复用条件时直接引用并注明来源。材料可组合取证，不要求先有 AGENTS。
 - 内容缺失、失效、冲突或证据不足时，先查相关材料与执行证据；需要发现命令可用 [命令检测脚本](../ai-constraint-doc-authoring/scripts/detect_project_commands.py)，需要补齐执行证据或新增、修订命令时按 [验证门禁](../ai-constraint-doc-authoring/references/verification-gate.md) 执行。静态发现不证明执行成功，验证失败或无法执行按其中的“失败处理”推进。
 - 来源冲突无法消解、需改变有效项目约束或修改超出授权时，说明具体差异和影响后按 [全局确认机制](~/ai-agent-config/config/force/collaboration-rule.md#需要先确认时) 请求决定；等待期间继续不受影响的内容。确需维护 AI 协作入口且已有授权时使用 [约束文档技能](../ai-constraint-doc-authoring/SKILL.md)，不因编写 README 自动补建入口。
 
