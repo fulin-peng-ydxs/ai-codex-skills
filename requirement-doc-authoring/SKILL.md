@@ -7,7 +7,7 @@ description: 在用户明确要求创建、补充、更新或保存正式需求�
 
 ## 职责与边界
 
-参考：[测试规范](~/ai-agent-config/config/force/testing-standards.md)。
+参考：[测试规范](~/ai-agent-config/config/force/testing-standards.md) · [需求协作共用契约](~/ai-agent-config/config/force/requirement/requirement-collaboration.md)。
 
 编制可追溯、可验收的正式需求，使用 [产物模板](references/requirement-template.md)；内部实现拆分和实施验证记录由开发阶段承接。成果继承、范围与阶段交接按需求协作共用契约执行。
 
@@ -17,7 +17,7 @@ description: 在用户明确要求创建、补充、更新或保存正式需求�
 
 输入为明确的正式需求请求、已有需求或闭环成果及项目依据。定位目标项目、操作类型、当前基线和有效确认；已有闭环可直接继承，无闭环文档时按实际请求和可验证事实形成需求，不强制补建上游文件。
 
-执行前读取 [需求协作共用契约](~/ai-agent-config/config/force/requirement/requirement-collaboration.md)，应用调研、继承、确认和阶段交接要求及其通用规范入口；不要重新执行已经完成的闭环分析。只提供闭环材料而未请求正式文档时，不自动转换或落盘。
+不要重新执行已经完成的闭环分析。只提供闭环材料而未请求正式文档时，不自动转换或落盘。
 
 ## 执行流程
 
