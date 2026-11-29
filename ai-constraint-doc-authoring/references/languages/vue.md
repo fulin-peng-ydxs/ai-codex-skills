@@ -7,7 +7,7 @@
 需要读取：
 
 - `package.json` 的 scripts、dependencies、devDependencies。
-- 锁文件以确认包管理器：`package-lock.json`、`npm-shrinkwrap.json`、`pnpm-lock.yaml`、`yarn.lock`、`bun.lockb`。
+- 锁文件以确认包管理器：`package-lock.json`、`npm-shrinkwrap.json`、`pnpm-lock.yaml`、`yarn.lock`、`bun.lockb`、`bun.lock`。
 - `vite.config.*`、`nuxt.config.*`、`.nvmrc`、`.node-version`、`volta`、`engines`、README 和启动脚本。
 
 ## 验证
