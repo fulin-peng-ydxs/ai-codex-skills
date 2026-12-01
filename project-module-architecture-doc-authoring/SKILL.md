@@ -43,7 +43,7 @@ description: 基于系统当前代码、配置与构建部署材料，生成或�
 
 ## 验证与完成标准
 
-文档校验器复用同级 `skill-authoring-standard/scripts/validate_document_template.py`，其统一消费 `ai-constraint-doc-authoring/scripts/document_markdown.py`；结构从权威模板读取，不在脚本另写字段清单。安装或同步时同级提供两个依赖，缺失明确报错。
+文档校验器依赖同级 `skill-authoring-standard` 与 `ai-constraint-doc-authoring`，安装或同步时须可用，缺失明确报错。
 
 - 每篇运行 `scripts/validate_architecture_doc_structure.py <document-path>`。新建和整体重构使用固定模板；旧文档保存/局部更新仅做受影响检查，必要时使用 `--existing-structure`，不宣称全文模板合规。
 - 按输出契约复核适用内容，并沿代表性调用、配置生效或部署装配链路走读：能说明入口、机制、结果、边界和失败定位，不以图表或源码清单代替说明。

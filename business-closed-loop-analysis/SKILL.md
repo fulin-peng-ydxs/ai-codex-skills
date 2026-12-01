@@ -84,4 +84,4 @@ description: 面向开发者，基于当前代码、数据结构和配置，还�
 
 完成后报告输出位置、覆盖范围、主要证据、尚未确认的权限或外部系统缺口。
 
-首次完整生成或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/references/output-contract.md`；字段内容按同一模板核对，保存和局部更新不借格式检查重排全文。
+首次完整生成或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/references/output-contract.md`；字段内容按同一模板核对。

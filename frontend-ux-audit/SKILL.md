@@ -64,10 +64,10 @@ description: 审核页面可观察的视觉、交互、状态反馈、控件必�
 
 默认在对话中交付；用户要求保存时使用指定路径或全局目录规则。首次完整报告读取 [页面体验审核报告](references/output-template.md)，由模板统一维护输出结构、最低内容和产物边界。简短结论保留实际范围、问题证据和未验证限制，不自动落盘。
 
-仅保存或局部更新保留原成果及证据状态，不重新套版或重做审核；只审核时不修改实现，已授权修复后报告实际复测结果。
+保存和局部更新按文档规范处理；已授权修复后报告实际复测结果。
 
 ## 验证与完成标准
 
 核对问题均有可观察现象、位置、影响、建议与证据；按实际测到的页面和状态给结论，未实测不可当作不适用。已授权修复后复测，只有审核请求时不修改代码。
 
-完整报告或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/references/output-template.md`；字段内容按同一模板核对，保存和局部更新不借格式检查重排全文。
+完整报告或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/references/output-template.md`；字段内容按同一模板核对。

@@ -45,6 +45,6 @@ README 描述当前有效能力，不把计划、历史流程或静态命令发�
 
 ## 验证与完成标准
 
-文档校验器复用同级 `skill-authoring-standard/scripts/validate_document_template.py`，其统一消费 `ai-constraint-doc-authoring/scripts/document_markdown.py`；结构从权威模板读取，不在脚本另写字段清单。安装或同步时同级提供两个依赖，缺失明确报错。
+文档校验器依赖同级 `skill-authoring-standard` 与 `ai-constraint-doc-authoring`，安装或同步时须可用，缺失明确报错。
 
 结构校验与内容验收分开：检查项目定位、适用最低内容、路径和链接，以及 README 的命令、参数、执行目录、前提和验证状态是否与权威来源一致；沿最小使用路径确认前置条件、步骤、成功结果和失败检查点能衔接。只保存时核对原文与确认状态，不把保存成功当作运行验证。

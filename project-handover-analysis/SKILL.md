@@ -19,7 +19,7 @@ description: 基于源码、配置及构建部署材料评估完整项目或多�
 
 确定项目或交付包、版本基线、可访问范围和报告目标，读取项目规则与已有报告。未限制范围时覆盖完整可访问项目，列出排除、不可读取及未验证部分。
 
-区分新分析、局部更新与仅保存：保存保留原内容、有效修正及证据状态，不重跑调研；局部更新只复核受影响判断。重新评估既有报告须明确新基线，不因技术文档更新自动改写历史快照。
+区分新分析、局部更新与仅保存，后两者按文档规范处理。重新评估须明确新基线，不因技术文档更新自动改写历史快照。
 
 ## 执行流程
 
@@ -50,4 +50,4 @@ description: 基于源码、配置及构建部署材料评估完整项目或多�
 - 区分源码存在、可构建、可运行与可部署；区分仓库支持方案与实际环境。每个缺失结论满足预期证据、搜索范围和影响要求。
 - 回查关键路径、模块名、命令、版本、端口、API、表、配置、依赖方向及 Mermaid 节点；摘要不复制专题正文，报告内证据和行动相互可定位，未覆盖范围、失败命令和外部阻塞如实披露。
 
-完整报告或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/assets/project-handover-report-template.md`；字段内容按同一模板核对，保存和局部更新不借格式检查重排全文。
+完整报告或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/assets/project-handover-report-template.md`；字段内容按同一模板核对。

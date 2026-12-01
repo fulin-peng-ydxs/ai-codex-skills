@@ -91,4 +91,4 @@ DESIGN 维护界面与交互契约、适用范围和维护要求；架构机制�
 - **没有页面：** 用需求中一条代表性任务做纸面走读，检查规则能否确定页面结构、必要组件角色及可观察验收判据。无需创建页面或原型；只说明规范可执行性已检查，界面实现与渲染尚未验证。
 - **首次落地后：** 在用户要求的后续规范更新中，对照代表性实现与证据补充真实入口、校准已确认规则并更新状态。实现偏离时先判断修实现还是经过授权修改规范，不自动把偏差写成新标准；初版交付不依赖未来页面完成。
 
-完整规范或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/references/design-md-template.md`；字段内容按同一模板核对，保存和局部更新不借格式检查重排全文。
+完整规范或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/references/design-md-template.md`；字段内容按同一模板核对。
