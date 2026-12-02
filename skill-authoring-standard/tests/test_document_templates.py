@@ -1161,7 +1161,7 @@ B3：拟入口为“审批中心 → 批量审批”，fixture-v2尚未部署该
                 self.assertTrue(check.validate(detail.replace('- 异常与后续：' + recovery, ''), source, 'execution'))
 
     def test_formal_code_review_reports_have_an_authoritative_contract(self):
-        source = (ROOT / 'code-review/references/report-template.md').read_text()
+        source = (ROOT / 'development-testing-standard/references/review-report-template.md').read_text()
         good = filled(check.template_blocks(source)['document'])
         self.assertEqual([], check.validate(good, source))
         self.assertTrue(check.validate(good.replace('- 审查范围与基线：样例1\n', ''), source))

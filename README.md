@@ -14,12 +14,12 @@
 
 以下仅列带有 `SKILL.md` 的顶层自有技能，系统技能与辅助目录不计入。
 
-当前共有 30 个用户自定义技能，按主要使用场景分为以下十类：
+当前共有 29 个用户自定义技能，按主要使用场景分为以下十类：
 
-- [默认行为与通用验证](#默认行为与通用验证)：默认行为边界、自审交付及按风险选择的测试验证。
+- [默认行为与通用验证](#默认行为与通用验证)：默认行为边界、编码要求、代码审查及测试验证。
 - [需求设计与开发交付](#需求设计与开发交付)：从需求闭环、正式需求到原型与开发计划。
 - [项目文档与架构治理](#项目文档与架构治理)：维护协作约束、README、设计规范、架构和项目接手文档。
-- [审查与业务分析](#审查与业务分析)：检查代码质量、业务闭环与内存风险，并还原已实现的业务流程。
+- [审查与业务分析](#审查与业务分析)：检查业务闭环与内存风险，并还原已实现的业务流程。
 - [服务器运维](#服务器运维)：按授权执行服务器操作、维护单位手册并完成 Git 留痕。
 - [系统资源诊断](#系统资源诊断)：分析磁盘空间和进程资源占用，辅助定位清理目标与卡顿来源。
 - [前端设计与体验治理](#前端设计与体验治理)：覆盖视觉设计、UX、设计规范合规与前端复用。
@@ -32,7 +32,7 @@
 | 技能入口 | 用途 |
 | --- | --- |
 | [ai-behavior-standard](ai-behavior-standard/SKILL.md) | 由全局 AGENTS 默认指引调用，统一判断、授权、执行保护、自审与交付要求。 |
-| [development-testing-standard](development-testing-standard/SKILL.md) | 统一开发前编码约束与开发后符合性验证，按风险组织技术与业务用例、门禁和证据判定。 |
+| [development-testing-standard](development-testing-standard/SKILL.md) | 统一编码约束、本地改动与远端 PR 审查、测试安排及执行，按证据判定开发质量。 |
 
 ### 需求设计与开发交付
 
@@ -61,7 +61,6 @@
 | [backend-memory-risk-analysis](backend-memory-risk-analysis/SKILL.md) | 识别后端内存泄漏、溢出和异常增长风险。 |
 | [business-closed-loop-analysis](business-closed-loop-analysis/SKILL.md) | 面向开发者还原已实现业务目标的完整闭环。 |
 | [business-feature-audit](business-feature-audit/SKILL.md) | 判断当前改动放回业务链路后是否完整成立。 |
-| [code-review](code-review/SKILL.md) | 审查本地差异或远程 PR 的代码质量。 |
 
 ### 服务器运维
 

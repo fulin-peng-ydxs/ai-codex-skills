@@ -36,10 +36,10 @@
 | `automation` | 自动化任务的配置、验证与排障 | `automation-management` |
 | `backend` | 后端实现与运行风险 | `backend-memory-risk-analysis` |
 | `business` | 业务链路事实与功能闭环核查 | `business-feature-audit` |
-| `code` | 跨技术栈的代码质量审查 | `code-review` |
+| `code` | 跨技术栈的代码质量审查 | — |
 | `config` | 工具或服务配置的集成与同步 | `config-codex-sync`、`config-project-mcp-sync` |
 | `design` | 设计规范与设计契约合规 | `design-spec-authoring`、`design-compliance-audit` |
-| `development` | 开发计划、实施、测试验证与交付流程 | `development-workflow`、`development-testing-standard` |
+| `development` | 开发计划、实施、质量审查、测试验证与交付流程 | `development-workflow`、`development-testing-standard` |
 | `frontend` | 界面呈现、页面原型、体验与前端实现复用 | `frontend-design`、`frontend-prototype-design`、`frontend-ux-audit` |
 | `git` | Git 提交消息与提交推送流程 | `git-commit-message-authoring`、`git-push` |
 | `investment` | 投资研究知识与跟踪维护 | `investment-ai-trend-knowledge-maintenance` |
@@ -61,7 +61,7 @@
 | `authoring` | 编写、生成并更新文档或文本成果 | `project-readme-authoring` |
 | `design` | 设计方案、交互、原型或规则 | `frontend-prototype-design` |
 | `analysis` | 还原事实、分析原因和风险 | `backend-memory-risk-analysis` |
-| `review` | 综合审查质量与正确性 | `code-review` |
+| `review` | 综合审查质量与正确性 | — |
 | `audit` | 按明确标准或专项维度核查 | `design-compliance-audit` |
 | `refactoring` | 精简、重组并保留有效语义 | `ai-instruction-refactoring` |
 | `governance` | 持续约束和治理实现方式 | `frontend-reuse-governance` |
