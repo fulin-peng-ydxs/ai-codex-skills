@@ -53,7 +53,7 @@ description: 适用条件：基于项目事实创建、重构、更新或保存 
 
 在指定项目范围创建或更新 `AGENTS.md`、`CLAUDE.md`，采用输出契约的对应模板；只请求一份时不新增另一份，关联缺口在交付中说明。按上述事实源边界引用 README、设计、架构及稳定业务规则，不复制正文或自动补建。
 
-交付说明已写文件、按技术栈分组的命令证据、失败/未验证项和残余风险；获准例外时说明批准范围与交付限制。未通过必要门禁且未获例外时报告未落地状态，不声称完成正式交付。
+按已读取验证门禁的[汇报证据](references/verification-gate.md#汇报证据)交付命令与落地结果；未通过必要门禁且未获例外时报告未落地状态，不声称完成正式交付。
 
 文档校验器复用同级 `skill-authoring-standard/scripts/validate_document_template.py`，其统一消费 `ai-constraint-doc-authoring/scripts/document_markdown.py`；结构从权威模板读取，不在脚本另写字段清单。安装或同步时同级提供两个依赖，缺失明确报错。修改共用解析器后运行 `python3 -m unittest discover -s <本技能目录>/tests -p 'test_*.py'`，测试需同级安装 README 和架构文档技能，以覆盖三个消费方。
 
