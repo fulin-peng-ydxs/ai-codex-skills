@@ -34,6 +34,7 @@ description: 适用条件：审核指定或当前范围内的页面呈现、交�
 ### 第三步：选择场景与证据
 
 选择验证范围与证据：
+- 按[交互设计清单](../frontend-design/references/interaction-design.md)确定适用的任务与状态边界，结合[体验实测清单](references/audit-checklist.md)选择操作场景与观察项。
 - 按[前端验证规范](../development-testing-standard/references/frontend-verification.md)确定相关视口、输入方式、平台能力和消费者，复用已有有效证据。
 - 布局或交互改造以可获得的改动前页面、原型或已确认任务路径为基线，按清单比较操作成本；基线不可得时说明限制，不凭当前页面可用就宣称体验改善。
 
@@ -46,7 +47,7 @@ description: 适用条件：审核指定或当前范围内的页面呈现、交�
 ### 第五步：判断体验问题与修复方向
 
 按清单的适用项审查：
-- 按[交互设计清单](../frontend-design/references/interaction-design.md)判断任务与状态边界，按[体验实测清单](references/audit-checklist.md)核对观察结果。
+- 将实测观察结果与第三步选定的判据对照，识别体验偏差及其影响。
 - 覆盖风格统一、排版、颜色、字体、交互、状态、动画、说明、控件必要性和冗余交互。
 
 - 检查用户可观察的一致性：同角色控件、布局及状态是否给出一致线索。代码是否复用由 [开发质量与验证规范](../development-testing-standard/SKILL.md) 判断，不能仅因私有实现或缺少共享 class 判为 UX 缺陷。
