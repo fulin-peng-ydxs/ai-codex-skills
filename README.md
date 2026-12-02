@@ -14,15 +14,15 @@
 
 以下仅列带有 `SKILL.md` 的顶层自有技能，系统技能与辅助目录不计入。
 
-当前共有 29 个用户自定义技能，按主要使用场景分为以下十类：
+当前共有 27 个用户自定义技能，按主要使用场景分为以下十类：
 
-- [默认行为与通用验证](#默认行为与通用验证)：默认行为边界、编码要求、代码审查及测试验证。
+- [默认行为与通用验证](#默认行为与通用验证)：默认行为边界、编码要求、复用治理、代码审查及测试验证。
 - [需求设计与开发交付](#需求设计与开发交付)：从需求闭环、正式需求到原型与开发计划。
 - [项目文档与架构治理](#项目文档与架构治理)：维护协作约束、README、设计规范、架构和项目接手文档。
 - [审查与业务分析](#审查与业务分析)：检查业务闭环与内存风险，并还原已实现的业务流程。
 - [服务器运维](#服务器运维)：按授权执行服务器操作、维护单位手册并完成 Git 留痕。
 - [系统资源诊断](#系统资源诊断)：分析磁盘空间和进程资源占用，辅助定位清理目标与卡顿来源。
-- [前端设计与体验治理](#前端设计与体验治理)：覆盖视觉设计、UX、设计规范合规与前端复用。
+- [前端设计与体验治理](#前端设计与体验治理)：覆盖视觉设计、UX 与设计规范合规。
 - [自动化与工具集成](#自动化与工具集成)：管理 Codex 自动化以及跨工具、MCP 配置同步。
 - [Git 协作](#git-协作)：生成提交消息并按授权完成提交与推送。
 - [投资研究](#投资研究)：基于公开证据分析股票并维护研究基线。
@@ -32,7 +32,7 @@
 | 技能入口 | 用途 |
 | --- | --- |
 | [ai-behavior-standard](ai-behavior-standard/SKILL.md) | 由全局 AGENTS 默认指引调用，统一判断、授权、执行保护、自审与交付要求。 |
-| [development-testing-standard](development-testing-standard/SKILL.md) | 统一编码约束、本地改动与远端 PR 审查、测试安排及执行，按证据判定开发质量。 |
+| [development-testing-standard](development-testing-standard/SKILL.md) | 统一编码约束、前端复用治理、本地改动与远端 PR 审查、测试安排及执行，按证据判定开发质量。 |
 
 ### 需求设计与开发交付
 
@@ -72,8 +72,7 @@
 
 | 技能入口 | 用途 |
 | --- | --- |
-| [system-disk-usage-analysis](system-disk-usage-analysis/SKILL.md) | 统计磁盘容量、目录占用并识别可安全清理目标。 |
-| [system-process-usage-analysis](system-process-usage-analysis/SKILL.md) | 统计 CPU、内存和 IO 高占用进程并定位卡顿嫌疑。 |
+| [system-resource-analysis](system-resource-analysis/SKILL.md) | 诊断磁盘空间及进程 CPU、内存与 IO 压力，定位资源来源并评估处理措施。 |
 
 ### 前端设计与体验治理
 
@@ -81,11 +80,10 @@
 | --- | --- |
 | [design-compliance-audit](design-compliance-audit/SKILL.md) | 审核设计契约及实现遵循。 |
 | [frontend-design](frontend-design/SKILL.md) | 指导页面新建、重构和局部视觉交互修改。 |
-| [frontend-reuse-governance](frontend-reuse-governance/SKILL.md) | 判断及实施前端复用。 |
 | [frontend-ux-audit](frontend-ux-audit/SKILL.md) | 审核可观察的页面体验。 |
 | [design-spec-authoring](design-spec-authoring/SKILL.md) | 归纳已有项目规范或初始化新项目规范。 |
 
-“优化页面”按目标选择：改善呈现用设计，找体验问题用 UX，核对设计契约用合规，治理重复实现用复用。混合任务只组合实际需要的技能；验证及联合审核复用 [前端验证规范](development-testing-standard/references/frontend-verification.md)。
+“优化页面”按目标选择：改善呈现用设计，找体验问题用 UX，核对设计契约用合规，治理重复实现使用[开发质量与验证规范](development-testing-standard/SKILL.md)中的[前端复用方法](development-testing-standard/references/frontend-reuse.md)。混合任务只组合实际需要的技能；验证及联合审核复用 [前端验证规范](development-testing-standard/references/frontend-verification.md)。
 
 ### 自动化与工具集成
 
@@ -111,14 +109,15 @@
 ## 使用方式
 
 1. 先按全局 AGENTS 的“基础规则”读取默认行为技能，再按任务选择专项入口；需要指定技能时使用 `$技能名称`。实际触发条件及显式调用要求由对应技能维护，已读取且仍有效的内容复用。
-2. 执行前读取目标目录的 `SKILL.md`，按当前分支加载必要资源；不把 README 的能力摘要作为完整执行契约。
-3. 需求协作按当前阶段选闭环、正式需求、原型或开发计划，阶段衔接见 [交接规则](~/ai-agent-config/config/force/requirement/requirement-development-handoff.md)。已有成果按其角色继承，不因进入一个阶段自动补齐全链路。
+2. 执行前读取目标目录的 `SKILL.md`，按当前任务加载必要资源；不把 README 的能力摘要作为完整执行契约。
+3. 需求协作按当前阶段选闭环、正式需求、原型或开发计划，阶段衔接见 [交接规则](requirement-doc-authoring/references/requirement-development-handoff.md)。已有成果按其角色继承，不因进入一个阶段自动补齐全链路。
 4. 页面任务按 [前端设计与体验治理](#前端设计与体验治理) 选择所需技能；业务闭环核查、技术解释和项目接手评估分别从对应技能进入。
 
 ## 文档输出规则入口
 
 - [文档内容与维护要求](ai-instruction-refactoring/references/document-standards.md)：统一内容取舍、约束合理性、组织表达、引用、保存和读者验收。
-- [需求与开发交接规则](~/ai-agent-config/config/force/requirement/requirement-development-handoff.md)：闭环、需求、原型与开发的成果继承、内容归属和交接。
+- [交互设计标准](frontend-design/references/interaction-design.md)：页面入口、操作、状态反馈和异常处理的共用设计要求。
+- [需求与开发交接规则](requirement-doc-authoring/references/requirement-development-handoff.md)：闭环、需求、原型与开发的成果继承、内容归属和交接。
 - [固定模板设计与校验](skill-authoring-standard/references/template-validation.md)：模板语法与检查；具体产物从上方所属技能进入其唯一模板。
 
 `.system/` 下的系统技能按各自入口维护契约：[skill-creator](.system/skill-creator/SKILL.md) 创建和更新技能，[review-agent](.system/review-agent/SKILL.md) 执行受委派的只读代码审查，[openai-docs](.system/openai-docs/SKILL.md) 提供 OpenAI 产品、API 与 Codex 文档指引，[imagegen](.system/imagegen/SKILL.md) 生成或编辑图像，[skill-installer](.system/skill-installer/SKILL.md) 安装技能。本 README 不另行定义这些技能的产物结构。

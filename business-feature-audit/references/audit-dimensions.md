@@ -89,4 +89,4 @@
 - 页面可见操作、按钮权限、禁用条件是否与后端业务规则一致。
 - 用户是否能从页面感知业务状态变化、处理结果、异常原因和下一步动作。
 - 是否存在业务必须的页面入口、补偿入口、查看入口、处理入口或人工介入入口遗漏。
-- 不审查排版、颜色、动画、风格统一、DESIGN 遵循和组件复用；这些问题分别交给 `frontend-ux-audit`、`design-compliance-audit`、`frontend-reuse-governance`。
+- 不审查排版、颜色、动画、风格统一、DESIGN 遵循和组件复用；这些问题分别交给 `frontend-ux-audit`、`design-compliance-audit`、[开发质量与验证规范](../../development-testing-standard/SKILL.md)。

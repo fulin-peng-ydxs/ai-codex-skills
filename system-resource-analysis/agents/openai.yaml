@@ -1,0 +1,4 @@
+interface:
+  display_name: "系统资源诊断"
+  short_description: "分析磁盘空间及进程 CPU、内存与 IO 压力，定位资源来源并给出处理建议"
+  default_prompt: "使用 $system-resource-analysis 诊断当前电脑或指定对象的资源占用，给出有依据的原因判断和处理建议。"

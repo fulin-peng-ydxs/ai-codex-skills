@@ -1,15 +1,17 @@
 ---
 name: config-project-mcp-sync
-description: 检查或同步项目 .mcp.json、.codex-mcp 中的本地 MCP 启动配置到 Codex config.toml，注册缺失项、更新参数并按请求验证 stdio 握手；支持只列出和不写配置的检查模式。
+description: 适用条件：检查或同步项目 .mcp.json、.codex-mcp 中的本地 MCP 启动配置到 Codex，按请求验证 stdio 握手。不适用条件：非目标项目声明的服务；仅列出请求中的配置写入与服务启动。允许自动调用：true
 ---
 
 # 项目 MCP 同步
 
-## 职责与边界
+## 干嘛用的
 
 使用随技能提供的 `scripts/sync_project_mcp.py` 完成发现、配置同步及 JSON-RPC 握手，不另写注册逻辑。只处理目标项目声明的本地服务。
 
-## 输入与前置条件
+## 怎么做的
+
+### 第一步：确定项目与同步模式
 
 确定项目根目录、`.mcp.json`、`.codex-mcp` 启动入口及 Codex 配置路径。配置默认 `${CODEX_HOME:-$HOME/.codex}/config.toml`，可用 `--config` 指定；先根据请求选择模式：
 
@@ -22,30 +24,35 @@ description: 检查或同步项目 .mcp.json、.codex-mcp 中的本地 MCP 启�
 
 仅列出时同时使用 `--dry-run --no-validate`；只跳过握手但仍需同步时使用 `--no-validate`，避免混淆启动与写入边界。
 
-## 执行流程
+核实目标项目及所选模式，需要完整参数时运行脚本 `--help`。
 
-1. **预览入口**：核实目标项目及所选模式，需要完整参数时运行脚本 `--help`。
-2. **执行脚本**：从实际技能安装位置调用；下列为默认安装路径示例，`--project` 使用已核实的项目目录，按上表追加模式参数：
+### 第二步：确定候选与匹配规则
 
-   ```bash
-   python3 "${CODEX_HOME:-$HOME/.codex}/skills/config-project-mcp-sync/scripts/sync_project_mcp.py" --project "$PWD"
-   ```
+候选来自 `.mcp.json` 的 `mcpServers` 和 `.codex-mcp/*/run.sh`；与已有注册的匹配须一对一。JSON 中不同名称的服务各自保留，共享 `npx`、`python` 等启动命令不能证明是同一服务。历史名称兼容和去重由[注册匹配与计划生成](scripts/sync_project_mcp.py)处理；自行改名的服务须先核实归属，无法唯一确定时在备份和写入前停止并报告冲突，不擅自合并或增加重复注册。列表与握手使用计划选中的注册。
 
-3. **核对计划与写入**：候选来自 `.mcp.json` 的 `mcpServers` 和 `.codex-mcp/*/run.sh`；与已有注册的匹配须一对一。JSON 中不同名称的服务各自保留，共享 `npx`、`python` 等启动命令不能证明是同一服务。历史名称兼容和去重由[注册匹配与计划生成](scripts/sync_project_mcp.py)处理；自行改名的服务须先核实归属，无法唯一确定时在备份和写入前停止并报告冲突，不擅自合并或增加重复注册。核对实际新增、更新、已有和跳过项，列表与握手使用计划选中的注册。
-4. **核对握手**：运行模式允许时，脚本用候选命令、参数、cwd 和环境启动服务，执行 `initialize`、`tools/list`。失败保留已写注册，报告服务名、命令路径及脱敏原因；跳过握手不报告运行通过。
+### 第三步：执行配置同步
 
-## 核心约束
+从实际技能安装位置调用；下列为默认安装路径示例，`--project` 使用已核实的项目目录，按上表追加模式参数：
+
+```bash
+python3 "${CODEX_HOME:-$HOME/.codex}/skills/config-project-mcp-sync/scripts/sync_project_mcp.py" --project "$PWD"
+```
 
 - 同步字段为 `command`、`args`、`env`、`env_vars`、`cwd`、`experimental_environment`；不能只按命令判断一致。保留 Codex 独有的超时、启停、审批等选项及无关注册。
 - 实际修改前创建时间戳备份；新增追加，更新原位替换匹配配置块，不重写其他配置。
+
+核对实际新增、更新、已有和跳过项。
+
+### 第四步：验证服务握手
+
+运行模式允许时，脚本用候选命令、参数、cwd 和环境启动服务，执行 `initialize`、`tools/list`。失败保留已写注册，报告服务名、命令路径及脱敏原因；跳过握手不报告运行通过。
+
 - 结果只显示参数数量，不展示环境变量值。脚本不回显服务的错误正文、附加数据或 stderr；失败仅输出阶段、数字协议错误码、退出码、超时或系统错误编号等受控信息，避免凭据进入工具回执。需要更详细排障时使用另行核实的受控诊断入口，不以原样输出服务日志补足信息。
 - 单个服务握手失败后仍验证其余候选；清理管道时可预期的断管错误不覆盖原失败结果，继续释放其余资源。
 - 脚本直接启动的 stdio 握手不等于 Codex 宿主加载验证；`env_vars` 的宿主传递及 `experimental_environment` 的实际生效须有对应宿主证据，不能由配置写入或脚本握手推定。
 
-## 产出边界与交付
+## 通过标准
 
 用中文分别报告已有、新增、参数更新、失败与跳过项，区分预览和实际写入。无新增时仍列出项目注册状态，不能将“没有需要注册的 MCP”误报为参数无变化或握手通过。
-
-## 验证与完成标准
 
 核对全部同步字段、备份和 Codex 专用选项保留情况；分别报告配置结果、实际握手结果及宿主验证限制。修改脚本时运行 `python3 -m unittest discover -s <本技能目录>/tests -p 'test_*.py'`，仅文本维护不启动真实服务。

@@ -69,6 +69,49 @@ def filled(skeleton):
 
 
 class FixedDocumentTests(unittest.TestCase):
+    def test_resource_report_accepts_single_mixed_and_unmeasurable_objects(self):
+        source = (ROOT / 'system-resource-analysis/references/output-template.md').read_text()
+        overview = '''# 系统资源诊断报告
+
+## 1. 概览与证据范围
+- 范围、时点与资源压力：隔离示例，非本机测量；09:00 至 09:01，间隔 30 秒采样三次。
+- 当前结论与分类摘要：仅支持以下对象的占用观察，不推断系统长期状态。
+
+## 2. 高占用与处理明细
+- 排名与选择依据：按本次范围列出，文件与进程指标不合计。
+
+'''
+        disk = '''### 对象：构建缓存
+- 身份与归属依据：示例 /fixture/build-cache，归属构建任务；卷 fixture-volume。
+- 占用指标与统计口径：09:00 的目录实际占用 4 GiB，统计入口为隔离样例。
+- 关联、聚合与持续性：包含子目录，不与子目录重复累计；未关联到进程。
+- 处理候选与预期收益：已确认可重建的子集 1 GiB；不将目录总量作为收益。
+- 风险、授权与建议操作：删除后需重新构建；仅建议，未获清理授权。
+- 复测方法与实际结果：获准后对同卷和子集按相同单位复测，当前未清理。
+
+'''
+        process = '''### 对象：示例 IDE
+- 身份与归属依据：样例 PID 41 与子进程 42，用户 fixture，启动于 08:50；每次采样核对命令和身份。
+- 占用指标与统计口径：三个样例窗口 CPU 均为单核基准 80%，RSS 合计 1 GiB；IO 无读取权限，线程数 8。
+- 关联、聚合与持续性：同窗口按宿主和子进程汇总，子进程数 1；仅支持采样期间持续占用。
+- 处理候选与预期收益：建议确认后台索引负载，不能据此承诺释放量。
+- 风险、授权与建议操作：结束可能丢失编辑状态；未获授权，不执行。
+- 复测方法与实际结果：索引完成后按原间隔采样并核对身份；当前未处理，IO 仍未知。
+
+'''
+        ending = '''## 3. 后续安排与盲区
+- 处理顺序与依赖：先确认负载和恢复条件，仅提供建议。
+- 测量盲区与后续：IO 权限缺口需补测，不将未知写为零。
+'''
+        for detail in [disk, process, disk + process,
+                       '条目情况：无：权限不足，无法取得对象证据。\n\n']:
+            with self.subTest(detail=detail[:40]):
+                self.assertEqual([], check.validate(overview + detail + ending, source))
+        report = overview + disk + process + ending
+        missing = report.replace('- 风险、授权与建议操作：结束可能丢失编辑状态；未获授权，不执行。\n', '')
+        self.assertTrue(check.validate(missing, source))
+        self.assertTrue(check.validate(report.replace('- 复测方法与实际结果：获准后', '- 自选结论：获准后'), source))
+
     def test_operation_templates_reserve_recovery_and_listening_facts(self):
         source = (ROOT / 'operation-workflow/references/output-templates.md').read_text()
         blocks = check.template_blocks(source)

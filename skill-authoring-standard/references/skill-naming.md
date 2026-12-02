@@ -40,16 +40,16 @@
 | `config` | 工具或服务配置的集成与同步 | `config-codex-sync`、`config-project-mcp-sync` |
 | `design` | 设计规范与设计契约合规 | `design-spec-authoring`、`design-compliance-audit` |
 | `development` | 开发计划、实施、质量审查、测试验证与交付流程 | `development-workflow`、`development-testing-standard` |
-| `frontend` | 界面呈现、页面原型、体验与前端实现复用 | `frontend-design`、`frontend-prototype-design`、`frontend-ux-audit` |
+| `frontend` | 界面呈现、页面原型与体验 | `frontend-design`、`frontend-prototype-design`、`frontend-ux-audit` |
 | `git` | Git 提交消息与提交推送流程 | `git-commit-message-authoring`、`git-push` |
 | `investment` | 投资研究知识与跟踪维护 | `investment-ai-trend-knowledge-maintenance` |
 | `operation` | 服务器运维、连接与变更授权、单位手册和操作留痕 | `operation-workflow` |
 | `project` | 项目总体认知、README 与模块架构事实文档 | `project-handover-analysis`、`project-readme-authoring`、`project-module-architecture-doc-authoring` |
 | `requirement` | 需求闭环与正式需求契约 | `requirement-closure-design`、`requirement-doc-authoring` |
 | `skill` | 技能本身的编写与维护规范 | `skill-authoring-standard` |
-| `system` | 本机系统资源诊断 | `system-disk-usage-analysis`、`system-process-usage-analysis` |
+| `system` | 本机系统资源诊断 | `system-resource-analysis` |
 
-- `design` 与 `frontend` 按工作对象区分：编写规范、审查设计契约归 `design`；设计或审核可观察界面、制作原型及治理实现复用归 `frontend`。能力结尾也叫 `design`，不代表一级领域必须为 `design`。
+- `design` 与 `frontend` 按工作对象区分：编写规范、审查设计契约归 `design`；设计或审核可观察界面、制作原型归 `frontend`；编码质量与复用治理归 `development`。能力结尾也叫 `design`，不代表一级领域必须为 `design`。
 - `project` 仅承接项目总体与架构事实类工作，不能因为工作发生在项目中就使用该前缀；设计规范归 `design`，项目 MCP 同步归 `config`。`page`、`module`、`disk`、`process`、`codex` 等作为细分对象或范围，不与对应领域并列为一级前缀。
 - 按主要使用目标分类：AI 趋势投资知识库归 `investment`，不因研究主题含 AI 就与 AI 协作指令同归 `ai`。多个领域参与时，按主职责确定一个前缀，协作关系放入说明。
 - 新技能先复用现有领域；确有独立职责无法归入时，在授权范围内维护本表并通过命名检查，再创建新前缀，不为每个对象另建领域。
@@ -64,7 +64,7 @@
 | `review` | 综合审查质量与正确性 | — |
 | `audit` | 按明确标准或专项维度核查 | `design-compliance-audit` |
 | `refactoring` | 精简、重组并保留有效语义 | `ai-instruction-refactoring` |
-| `governance` | 持续约束和治理实现方式 | `frontend-reuse-governance` |
+| `governance` | 持续约束和治理实现方式 | — |
 | `maintenance` | 持续维护已有内容和状态 | `investment-ai-trend-knowledge-maintenance` |
 | `management` | 配置、修改、验证及排障等综合管理 | `automation-management` |
 | `sync` | 在明确来源和目标之间同步 | `config-project-mcp-sync` |
