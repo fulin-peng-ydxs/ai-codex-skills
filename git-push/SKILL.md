@@ -7,7 +7,7 @@ description: 提交和推送 Git 改动；仅在用户明确选择 PR 推送时�
 
 ## 职责与边界
 
-参考：[确认机制](~/ai-agent-config/config/force/collaboration-rule.md#需要先确认时) · [临时产物](~/ai-agent-config/config/force/collaboration-rule.md#临时产物)。
+参考：[确认机制](../ai-behavior-standard/SKILL.md#第三步判断授权与必要确认) · [临时产物](../ai-behavior-standard/references/temporary-artifacts.md)。
 
 负责确定提交范围、暂存、提交及已授权的推送；PR 是推送方式，默认采用保留提交历史的普通 merge，包含自动合并、限时等待和成功后的本地快进同步清理。提交消息必须由 [git-commit-message-authoring](../git-commit-message-authoring/SKILL.md) 生成，不在本技能维护消息模板。本文维护 Git 写入顺序、范围保护及调用模式；项目规范维护仓库检查和验证要求。
 

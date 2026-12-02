@@ -7,7 +7,7 @@ description: 分析 Java/Spring 等后端的内存泄漏、溢出和持续增长
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 本文维护分析范围、证据分级、连续报告和交付规则；[内存风险清单](references/memory-risk-checklist.md) 维护具体风险模式，生成报告时按下文读取产物模板。默认分析与产档，不因发现风险自动修改代码或生产运行参数。
 

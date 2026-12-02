@@ -7,7 +7,7 @@ description: 根据已确定的 Git 改动范围生成规范化提交消息：�
 
 ## 职责与边界
 
-参考：[确认机制](~/ai-agent-config/config/force/collaboration-rule.md#需要先确认时) · [文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[确认机制](../ai-behavior-standard/SKILL.md#第三步判断授权与必要确认) · [文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 只根据确定的改动范围生成一条提交消息，不执行 `git add`、`git commit` 或 `git push`。本文维护范围选择和消息生成流程；[提交消息格式与示例](references/commit-message-format.md) 维护格式、类型、模板及来源规则。实际提交流程由调用方负责。
 

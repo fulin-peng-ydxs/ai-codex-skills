@@ -7,7 +7,7 @@ description: 面向开发者，基于当前代码、数据结构和配置，还�
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 面向开发者，围绕一个可独立完成业务目标的功能或跨模块链路，回答“谁在什么条件下，从哪里进入，执行什么操作，系统如何鉴权、筛数、写表、推进状态并把任务交给下一人，最终如何闭环”。文档只描述当前可验证事实，不把需求设想、惯例或页面显隐推断为真实实现。
 

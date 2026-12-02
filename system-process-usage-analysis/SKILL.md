@@ -9,7 +9,7 @@ metadata:
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 基于当前时刻的只读进程快照，定位 CPU、内存或 IO 压力的主要来源，并把同一应用的宿主进程和子进程合并分析，避免只罗列碎片化进程名。
 

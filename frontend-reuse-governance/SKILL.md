@@ -7,7 +7,7 @@ description: 在前端开发、修改和代码审核中判断组件、状态逻�
 
 ## 职责与边界
 
-参考：[编码与复用规范](~/ai-agent-config/config/force/coding-standards.md#复用规范) · [文档编写规范](~/ai-agent-config/config/force/document-output.md) · [测试规范](~/ai-agent-config/config/force/testing-standards.md) · [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md)。
+参考：[编码与复用规范](../development-testing-standard/references/coding-standards.md#复用规范) · [文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md) · [测试规范](../development-testing-standard/SKILL.md) · [前端验证规范](../development-testing-standard/references/frontend-verification.md)。
 
 本文维护前端复用的判定流程与实施边界；通用收敛门槛及不收敛依据由编码规范维护，[复用检查清单](references/reuse-checklist.md) 补充前端识别方法、抽象类型和质量定级。只审核时给出证据与建议，实施授权不由审核结论自动产生。
 

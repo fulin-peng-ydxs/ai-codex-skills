@@ -9,7 +9,7 @@ description: 将 Codex 全局技能集合和协作说明同步到 Claude Code �
 
 将 Codex 作为唯一来源，同步用户级技能和协作说明。使用随技能提供的 `scripts/sync_codex_config.py`，不要临时拼接复制命令。
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md)。脚本的 Markdown 围栏识别复用同级 `ai-constraint-doc-authoring/scripts/document_markdown.py`，缺失时须先恢复依赖。已批准退役项及可信历史哈希见 `references/retired-skills.json`；不能以目标现状冒充历史基线。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。脚本的 Markdown 围栏识别复用同级 `ai-constraint-doc-authoring/scripts/document_markdown.py`，缺失时须先恢复依赖。已批准退役项及可信历史哈希见 `references/retired-skills.json`；不能以目标现状冒充历史基线。
 
 ## 输入与前置条件
 

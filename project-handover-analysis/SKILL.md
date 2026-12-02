@@ -7,7 +7,7 @@ description: 基于源码、配置及构建部署材料评估完整项目或多�
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 面向接手开发者或技术负责人，判断“交付了什么、能否构建运行、缺什么、先接手什么、怎样确认可维护”。报告是指定范围与时点的评估快照。
 

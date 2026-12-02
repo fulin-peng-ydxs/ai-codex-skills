@@ -7,7 +7,7 @@ description: 为新建、重构或局部修改页面与组件提供视觉和交�
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md) · [交互设计清单](~/ai-agent-config/config/force/frontend/interaction-design.md) · [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md) · [交互设计清单](~/ai-agent-config/config/force/frontend/interaction-design.md) · [前端验证规范](../development-testing-standard/references/frontend-verification.md)。
 
 根据产品、受众和用户要求作出有依据的设计选择。确定字体、密度或视觉处理方式前，先读取项目设计系统及同角色组件；已有契约保持有效，除非用户授权变更。
 

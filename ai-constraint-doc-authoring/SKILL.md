@@ -7,7 +7,7 @@ description: 生成或重构项目级 AI 通用约束文档，包括 AGENTS.md �
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 基于目标仓库事实创建或维护项目级 AI 协作说明，不承担业务开发、部署或全局规范编写。内容与模板见 [输出契约](references/output-contract.md)，命令验证及失败处理见 [验证门禁](references/verification-gate.md)。检测与校验脚本只提供辅助证据。
 

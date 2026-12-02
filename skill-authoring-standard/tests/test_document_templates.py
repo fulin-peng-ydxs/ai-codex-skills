@@ -409,7 +409,7 @@ class FixedDocumentTests(unittest.TestCase):
     def test_skill_body_allows_useful_local_structure_inside_fixed_topics(self):
         source = (ROOT / 'skill-authoring-standard/references/skill-template.md').read_text()
         good = filled(check.template_blocks(source)['document'])
-        good = good.replace('## 执行流程\n\n样例1', '''## 执行流程
+        good = good.replace('## 怎么做的\n\n样例1', '''## 怎么做的
 
 ### 模式选择
 
@@ -425,11 +425,11 @@ class FixedDocumentTests(unittest.TestCase):
 ''')
         self.assertEqual([], check.validate(good, source))
         # Retain the outer contract while allowing an entire topic to use subsections.
-        self.assertTrue(check.validate(good.replace('## 职责与边界\n\n样例1\n\n', ''), source))
-        self.assertTrue(check.validate(good.replace('## 输入与前置条件', '## 临时替代主题'), source))
-        self.assertTrue(check.validate(good.replace('## 输入与前置条件', '## 核心约束'), source))
+        self.assertTrue(check.validate(good.replace('## 干嘛用的\n\n样例1\n\n', ''), source))
+        self.assertTrue(check.validate(good.replace('## 怎么做的', '## 临时替代主题'), source))
+        self.assertTrue(check.validate(good.replace('## 怎么做的', '## 通过标准'), source))
         self.assertTrue(check.validate(good + '\n## 未声明主题\n正文\n', source))
-        reordered = good.replace('## 核心约束', '## 交换主题').replace('## 产出边界与交付', '## 核心约束').replace('## 交换主题', '## 产出边界与交付')
+        reordered = good.replace('## 怎么做的', '## 交换主题').replace('## 通过标准', '## 怎么做的').replace('## 交换主题', '## 通过标准')
         self.assertTrue(check.validate(reordered, source))
         for broken in (
             good.replace('### 模式选择', '#### 模式选择'),
@@ -1475,7 +1475,7 @@ B3：拟入口为“审批中心 → 批量审批”，fixture-v2尚未部署该
     def test_ascii_colon_fields_do_not_take_over_skill_yaml(self):
         source = (ROOT / 'skill-authoring-standard/references/skill-template.md').read_text()
         good = filled(check.template_blocks(source)['document'])
-        good = good.replace('description: 样例1', 'description: 样例1\nlicense: MIT')
+        good = good.replace('name: 样例1', 'name: 样例1\nlicense: MIT')
         self.assertEqual([], check.validate(good, source))
         ascii_contract = CONTRACT.replace('范围：', '范围:').replace('结论：', '结论:')
         report = GOOD.replace('范围：', '范围:').replace('结论：', '结论:')

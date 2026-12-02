@@ -1,0 +1,5 @@
+interface:
+  display_name: "测试规范与验证要求"
+  short_description: "衔接开发前编码约束与开发后符合性验证，统一测试范围、可复现用例与证据判定"
+policy:
+  allow_implicit_invocation: true

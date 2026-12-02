@@ -9,7 +9,7 @@ description: 审查本地暂存、未暂存改动或指定远端 PR（编号或 
 
 审查本地差异或指定 PR 的正确性、可维护性及规范遵循。只要求审查时不改代码、不提交或发布评论；修复与外部发布须有对应授权。
 
-参考：[编码规范](~/ai-agent-config/config/force/coding-standards.md) · [测试规范](~/ai-agent-config/config/force/testing-standards.md) · [文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[编码规范](../development-testing-standard/references/coding-standards.md) · [测试规范](../development-testing-standard/SKILL.md) · [文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 ## 输入与前置条件
 

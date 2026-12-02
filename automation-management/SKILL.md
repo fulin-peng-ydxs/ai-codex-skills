@@ -9,7 +9,7 @@ description: 创建、更新、精简和验证 Codex 自动化任务，或诊断
 
 管理 Codex 自动化配置、提示词和运行故障。配置字段与操作以当前 `automation_update` 工具 schema 为准；业务规则由调用的技能及项目规范维护。
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md)。自动化需要文档产物时引用对应业务技能的输出契约。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。自动化需要文档产物时引用对应业务技能的输出契约。
 
 ## 输入与前置条件
 

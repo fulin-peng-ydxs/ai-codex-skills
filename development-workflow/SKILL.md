@@ -7,7 +7,7 @@ description: 在用户要求生成或更新开发计划、拆解任务，或开�
 
 ## 职责与边界
 
-参考：[编码规范](~/ai-agent-config/config/force/coding-standards.md) · [测试规范](~/ai-agent-config/config/force/testing-standards.md) · [需求与开发交接规则](~/ai-agent-config/config/force/requirement/requirement-development-handoff.md)。
+参考：[编码规范](../development-testing-standard/references/coding-standards.md) · [测试规范](../development-testing-standard/SKILL.md) · [需求与开发交接规则](~/ai-agent-config/config/force/requirement/requirement-development-handoff.md)。
 
 计划维护已确认需求的技术方案、任务、依赖、验证安排与进度；业务规则引用上游，任务记录保留必要实际结果和证据入口，完整实施证据由已有实施记录维护，长期事实归架构文档。不因编写计划自动创建留痕或执行开发。
 

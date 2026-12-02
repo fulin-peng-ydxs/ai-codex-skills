@@ -9,7 +9,7 @@ description: 核查本次开发改动的业务闭环，检查入口、状态、�
 
 判断本次改动放回完整业务链路后是否成立，以业务功能为核查单位，代码缺陷作为业务影响的证据。只做核查及获准的报告维护，不修改业务代码。
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md) · [协作规则](~/ai-agent-config/config/force/collaboration-rule.md)。具体检查项见 [核查维度](references/audit-dimensions.md)，正式产物见 [报告模板](references/report-template.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md) · [协作规则](../ai-behavior-standard/SKILL.md)。具体检查项见 [核查维度](references/audit-dimensions.md)，正式产物见 [报告模板](references/report-template.md)。
 
 ## 输入与前置条件
 

@@ -7,7 +7,7 @@ description: 基于系统当前代码、配置与构建部署材料，生成或�
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 面向开发者解释一个明确技术主题的当前实现、工作原理、依赖与约束，帮助定位代码、接入扩展和判断变更影响。主题可以是功能模块，也可以是系统架构、部署架构、配置装配、鉴权、缓存、调度等技术解析，不要求对应单一目录或独立运行单元。
 

@@ -98,6 +98,19 @@ class NamingTests(unittest.TestCase):
         for name, ui in [("code-other-analysis", {"display_name": "别的名称"}), ("code-third-analysis", {"default_prompt": "使用 $code-third-analysis-extra。"}), ("code-fourth-analysis", {"default_prompt": 123})]:
             self.assertTrue(MODULE.validate_skill(self.skill(name, ui=ui)))
 
+    def test_policy_only_config_does_not_require_interface(self):
+        path = self.skill()
+        (path / 'agents').mkdir()
+        config = path / 'agents/openai.yaml'
+        for value in [{}, {'policy': {'allow_implicit_invocation': False}}]:
+            with self.subTest(value=value):
+                config.write_text(yaml.safe_dump(value))
+                self.assertEqual([], MODULE.validate_skill(path))
+        for value in [None, [], {'interface': None}, {'interface': []}]:
+            with self.subTest(value=value):
+                config.write_text(yaml.safe_dump(value))
+                self.assertTrue(MODULE.validate_skill(path))
+
     def test_malformed_yaml_and_wrong_metadata_type(self):
         path = self.skill()
         for content in ["---\nname: [\n---\n# 样本分析\n", "---\n- code-sample\n---\n# 样本分析\n", "# 样本分析\n"]:

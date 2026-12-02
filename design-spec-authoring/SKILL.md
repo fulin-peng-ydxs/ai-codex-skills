@@ -7,7 +7,7 @@ description: 在用户要求创建、初始化、补齐或修订 DESIGN.md 等�
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md) · [测试与门禁维护](~/ai-agent-config/config/force/testing-standards.md#验证选择与门禁维护) · [交互设计清单](~/ai-agent-config/config/force/frontend/interaction-design.md) · [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md) · [测试与门禁维护](../development-testing-standard/references/testing-standards.md#验证选择与门禁维护) · [交互设计清单](~/ai-agent-config/config/force/frontend/interaction-design.md) · [前端验证规范](../development-testing-standard/references/frontend-verification.md)。
 
 将项目的界面决策沉淀为可指导后续开发的 `DESIGN.md`。默认输出到目标项目根目录，用户指定其他路径时遵循指定路径。
 

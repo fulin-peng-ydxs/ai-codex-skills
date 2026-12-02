@@ -7,7 +7,7 @@ description: 基于仓库事实生成、重构或局部更新 README.md，提供
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 README 回答“这是什么、如何开始、常用任务怎么做、深入内容在哪里”。结构、内容与读者检查使用 [输出契约](references/output-contract.md)。
 
@@ -23,7 +23,7 @@ README 保留自足使用与开发定位所需的摘要、步骤和目录导航�
 
 - 按 [验证门禁的原则](../ai-constraint-doc-authoring/references/verification-gate.md#门禁原则) 判断命令证据复用与本次实测要求，符合复用条件时直接引用并注明来源。材料可组合取证，不要求先有 AGENTS。
 - 内容缺失、失效、冲突或证据不足时，先查相关材料与执行证据；需要发现命令可用 [命令检测脚本](../ai-constraint-doc-authoring/scripts/detect_project_commands.py)，需要补齐执行证据或新增、修订命令时按 [验证门禁](../ai-constraint-doc-authoring/references/verification-gate.md) 执行。静态发现不证明执行成功，验证失败或无法执行按其中的“失败处理”推进。
-- 来源冲突无法消解、需改变有效项目约束或修改超出授权时，说明具体差异和影响后按 [全局确认机制](~/ai-agent-config/config/force/collaboration-rule.md#需要先确认时) 请求决定；等待期间继续不受影响的内容。确需维护 AI 协作入口且已有授权时使用 [约束文档技能](../ai-constraint-doc-authoring/SKILL.md)，不因编写 README 自动补建入口。
+- 来源冲突无法消解、需改变有效项目约束或修改超出授权时，说明具体差异和影响后按 [全局确认机制](../ai-behavior-standard/SKILL.md#第三步判断授权与必要确认) 请求决定；等待期间继续不受影响的内容。确需维护 AI 协作入口且已有授权时使用 [约束文档技能](../ai-constraint-doc-authoring/SKILL.md)，不因编写 README 自动补建入口。
 
 ## 执行流程
 

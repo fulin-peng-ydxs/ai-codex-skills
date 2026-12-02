@@ -11,7 +11,7 @@
 | 英文调用标识 | 技能目录名与 frontmatter 的 `name` 完全一致，用于稳定调用和引用 | `frontend-ux-audit` |
 | 中文名称 | `SKILL.md` 正文一级标题，使用“对象 + 任务”，不加角色词 | 页面体验审核 |
 | UI 名称 | 配置 `agents/openai.yaml` 的 `interface.display_name` 时，与中文名称完全一致 | 页面体验审核 |
-| 触发说明 | `description` 维护触发场景、工作模式及必要边界，不把这些信息全部堆进名称 | 仅审核指定页面或当前改动 |
+| 触发说明 | `description` 按[描述与调用策略](skill-template.md#描述与调用策略)维护适用条件、不适用条件和自动调用声明，不把这些信息全部堆进名称 | 适用条件：审核指定页面或当前改动；不适用条件：实施修改；允许自动调用：true |
 
 没有 UI 元数据时不为命名额外创建；配置了 `default_prompt` 时须通过 `$英文调用标识` 引用当前技能，保持其他策略及依赖字段不变。
 
@@ -32,14 +32,14 @@
 
 | 一级领域 | 负责范围 | 示例 |
 | --- | --- | --- |
-| `ai` | AI 协作指令、提示词与约束内容 | `ai-instruction-refactoring` |
+| `ai` | AI 行为与协作约束、提示词和指令内容 | `ai-behavior-standard`、`ai-instruction-refactoring` |
 | `automation` | 自动化任务的配置、验证与排障 | `automation-management` |
 | `backend` | 后端实现与运行风险 | `backend-memory-risk-analysis` |
 | `business` | 业务链路事实与功能闭环核查 | `business-feature-audit` |
 | `code` | 跨技术栈的代码质量审查 | `code-review` |
 | `config` | 工具或服务配置的集成与同步 | `config-codex-sync`、`config-project-mcp-sync` |
 | `design` | 设计规范与设计契约合规 | `design-spec-authoring`、`design-compliance-audit` |
-| `development` | 开发计划、实施与交付流程 | `development-workflow` |
+| `development` | 开发计划、实施、测试验证与交付流程 | `development-workflow`、`development-testing-standard` |
 | `frontend` | 界面呈现、页面原型、体验与前端实现复用 | `frontend-design`、`frontend-prototype-design`、`frontend-ux-audit` |
 | `git` | Git 提交消息与提交推送流程 | `git-commit-message-authoring`、`git-push` |
 | `investment` | 投资研究知识与跟踪维护 | `investment-ai-trend-knowledge-maintenance` |

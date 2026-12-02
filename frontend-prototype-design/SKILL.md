@@ -7,7 +7,7 @@ description: 根据自然语言需求、页面闭环或已有页面制作和更�
 
 ## 职责与边界
 
-参考：[测试规范](~/ai-agent-config/config/force/testing-standards.md) · [需求与开发交接规则](~/ai-agent-config/config/force/requirement/requirement-development-handoff.md) · [交互设计清单](~/ai-agent-config/config/force/frontend/interaction-design.md) · [前端验证规范](~/ai-agent-config/config/force/frontend/frontend-verification.md)。
+参考：[测试规范](../development-testing-standard/SKILL.md) · [需求与开发交接规则](~/ai-agent-config/config/force/requirement/requirement-development-handoff.md) · [交互设计清单](~/ai-agent-config/config/force/frontend/interaction-design.md) · [前端验证规范](../development-testing-standard/references/frontend-verification.md)。
 
 制作评审用 HTML 或结构图原型，覆盖布局、模拟交互、状态及开发交接；不承担生产实现或正式需求编写。需要新的呈现方案时配合 `frontend-design`。
 

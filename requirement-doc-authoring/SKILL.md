@@ -7,7 +7,7 @@ description: 在用户明确要求创建、补充、更新或保存正式需求�
 
 ## 职责与边界
 
-参考：[测试规范](~/ai-agent-config/config/force/testing-standards.md) · [需求与开发交接规则](~/ai-agent-config/config/force/requirement/requirement-development-handoff.md)。
+参考：[测试规范](../development-testing-standard/SKILL.md) · [需求与开发交接规则](~/ai-agent-config/config/force/requirement/requirement-development-handoff.md)。
 
 编制可追溯、可验收的正式需求，使用 [产物模板](references/requirement-template.md)；内部实现拆分和实施验证记录由开发阶段承接。
 

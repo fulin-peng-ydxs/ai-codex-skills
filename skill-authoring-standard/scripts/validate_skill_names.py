@@ -100,9 +100,11 @@ def validate_skill(path):
     if ui_path.exists():
         try:
             ui = yaml.safe_load(ui_path.read_text(encoding="utf-8"))
-            if not isinstance(ui, dict) or not isinstance(ui.get("interface"), dict):
-                errors.append("UI 元数据须包含 interface 映射")
-            else:
+            if not isinstance(ui, dict):
+                errors.append("openai.yaml 须为映射")
+            elif "interface" in ui and not isinstance(ui["interface"], dict):
+                errors.append("interface 存在时须为映射")
+            elif "interface" in ui:
                 interface = ui["interface"]
                 if "display_name" in interface and interface["display_name"] != title:
                     errors.append("display_name 与正文中文名称不一致")

@@ -9,7 +9,7 @@ metadata:
 
 ## 职责与边界
 
-参考：[文档编写规范](~/ai-agent-config/config/force/document-output.md) · [通用协作规则](~/ai-agent-config/config/force/collaboration-rule.md)。
+参考：[文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md) · [通用协作规则](../ai-behavior-standard/SKILL.md)。
 
 对分析对象默认只读。通过当前时刻的只读快照回答磁盘还剩多少空间、哪些目录占用最高、主要存放什么，以及哪些内容值得优先清理。
 

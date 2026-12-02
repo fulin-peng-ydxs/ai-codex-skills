@@ -7,7 +7,7 @@ description: 初始化运维工作空间、接入服务器、盘点服务，按�
 
 ## 职责与边界
 
-参考：[确认机制](~/ai-agent-config/config/force/collaboration-rule.md#需要先确认时) · [文档编写规范](~/ai-agent-config/config/force/document-output.md)。
+参考：[确认机制](../ai-behavior-standard/SKILL.md#第三步判断授权与必要确认) · [文档内容与维护要求](../ai-instruction-refactoring/references/document-standards.md)。
 
 本技能维护执行顺序和授权节点。[工作空间](references/workspace.md) 定义初始化、清单和手册；[命令策略](references/command-policy.md) 定义场景默认行为、例外模式、通配写法及分类结果处理；[宿主接入](references/host-integration.md) 定义Hook注册、命令确认衔接与通道验证；[留痕](references/records.md) 定义审阅与执行证据的分工、关联和归档。环境事实保存在目标项目。
 
