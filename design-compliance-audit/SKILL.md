@@ -24,7 +24,7 @@ description: 适用条件：审核 DESIGN 等设计契约本身的有效性及�
 
 保存和局部更新按文档规范处理；继续审核或复测执行以下适用步骤。
 
-确定审查范围：按前置条件继承范围，默认同时检查 DESIGN 与实现；用户只要求一项时说明另一项未覆盖。代码审查从差异追踪受影响页面、组件、样式、测试和文档。
+默认同时检查 DESIGN 与实现；用户只要求一项时说明另一项未覆盖。代码审查从差异追踪受影响页面、组件、样式、测试和文档。
 
 ### 第二步：定位设计事实源
 
@@ -60,7 +60,7 @@ description: 适用条件：审核 DESIGN 等设计契约本身的有效性及�
 - 检查页面文件、组件、样式、主题变量、路由/页面注册、布局声明、组件元数据、配置字段、空/加载/错误状态、弹窗/抽屉、响应式和测试是否遵循 DESIGN。
 - 按受影响契约选择证据，逐项记录规则成立、源码遵循及实际验证情况。
 
-按[交互设计清单](../frontend-design/references/interaction-design.md)选择受影响能力，使用[前端验证规范](../development-testing-standard/references/frontend-verification.md)核对证据；门禁维护沿用[通用要求](../development-testing-standard/references/testing-standards.md#验证选择与门禁维护)。
+按[交互设计清单](../frontend-design/references/interaction-design.md)选择受影响能力，使用[前端验证规范](../development-testing-standard/references/frontend-verification.md)核对证据。
 
 ### 第五步：判定问题与合规结论
 
@@ -90,6 +90,6 @@ description: 适用条件：审核 DESIGN 等设计契约本身的有效性及�
 - 核对每项发现的证据能支持对应的文档或实现结论，修复方向针对实际契约缺口或偏离，不以个人偏好代替规则。
 - 按清单和前端验证规范区分契约成立、源码遵循和实际验证，列明已运行、未运行及原因；必改违规未解决不判通过，证据不足不冒充验证通过。
 - 核对两个结论与授权范围一致：未审查部分不判通过，无实现时按清单标记无法判断，不把规划规则当现有实现事实。
-- 只审查时不改实现或规范；获准修复后复核受影响契约和页面，规范修订不能用于迁就违规实现。
+- 获准修复后复核受影响契约和页面，规范修订不能用于迁就违规实现。
 
 完整报告或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/references/report-template.md`；字段内容按同一模板核对。

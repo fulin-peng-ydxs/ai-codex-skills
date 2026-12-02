@@ -17,7 +17,7 @@ metadata:
 
 结合空间不足、卡顿、风扇高速或指定对象，确定目标卷、目录、应用及进程范围。磁盘扫描未指定路径时使用主目录；识别可访问范围、采样时点和工具口径，不能将局部扫描报告成全盘统计。
 
-完整报告生成前读取[报告模板](references/output-template.md)，按所需证据组织采集；摘要与局部分析沿用用户范围，保存或局部更新保留已有成果和有效证据。
+完整报告生成前读取[报告模板](references/output-template.md)，按所需证据组织采集。
 
 ### 第二步：采集资源快照并定位高占用对象
 
@@ -46,5 +46,5 @@ metadata:
 
 - 范围、采样时点、单位、统计口径与聚合关系可核对；用途与持续性的结论有相应证据，瞬时峰值、原因推断、测量缺口和实际异常区分清楚。
 - 建议对应具体对象、风险和收益依据；预计释放量不重复累计，实际清理量和进程处理结果有前后同口径证据。未执行的动作只列为建议，实际操作符合授权并说明未处理项与残留影响。
-- 默认对话交付，用户要求保存时按指定路径或通用目录规则落盘。完整报告符合[唯一模板](references/output-template.md)，并运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <报告路径> --template <本技能目录>/references/output-template.md`；摘要或局部分析按请求交付，既有报告仅保存或局部更新不强制重排全文。
+- 默认对话交付，用户要求保存时按指定路径或通用目录规则落盘。完整报告符合已读取的模板，并运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <报告路径> --template <本技能目录>/references/output-template.md`；摘要或局部分析按请求交付。
 - 格式检查与采样事实、操作授权分别核实；证据不足时说明无法确定的结论、影响和必要补测，不宣称诊断或处理已达成未经证实的效果。

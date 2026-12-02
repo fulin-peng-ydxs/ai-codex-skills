@@ -9,8 +9,6 @@ description: 适用条件：创建、初始化、补齐或修订 DESIGN.md，基
 
 将项目的界面决策沉淀为可指导后续开发的 `DESIGN.md`。默认输出到目标项目根目录，用户指定其他路径时遵循指定路径。
 
-[输出契约与模板](references/design-md-template.md)，依据和能力覆盖见 [规范编写清单](references/spec-authoring-checklist.md)。
-
 ## 怎么做的
 
 ### 第一步：确定文档范围与有效基线
@@ -58,7 +56,7 @@ description: 适用条件：创建、初始化、补齐或修订 DESIGN.md，基
 
 有冲突或缺少关键选择时，先形成可审阅的推荐方案，说明现状证据、不宜固化的实现、拟补齐或修改的规则及影响；已有文档说明保留、合并、修正或重写的范围。已有授权覆盖的选择直接执行；仅澄清影响可用性的未知信息或确认尚未授权的关键决策。非关键缺口记录，不阻塞其余已确定内容。
 
-涉及任务界面时，读取[交互设计清单](../frontend-design/references/interaction-design.md)选择适用内容；验证及门禁维护使用[通用要求](../development-testing-standard/references/testing-standards.md#验证选择与门禁维护)与[前端验证规范](../development-testing-standard/references/frontend-verification.md)。
+涉及任务界面时，读取[交互设计清单](../frontend-design/references/interaction-design.md)选择适用内容；页面验证要求按[前端验证规范](../development-testing-standard/references/frontend-verification.md)确定。
 
 ### 第四步：写入设计契约与维护入口
 
@@ -79,7 +77,7 @@ description: 适用条件：创建、初始化、补齐或修订 DESIGN.md，基
 
 
 
-- 默认使用中文标题和说明，沿用项目名称和定位；保留项目实际 token、字段与组件命名及被工具消费的格式兼容性，不因套模板重命名或重置版本；不复制其他品牌的身份和叙事。
+- 沿用项目名称和定位；保留项目实际 token、字段与组件命名及被工具消费的格式兼容性，不因套模板重命名或重置版本；不复制其他品牌的身份和叙事。
 - 规则写清适用对象、动作与可观察判据，避免只有数值、组件名或“统一风格”等形容词。
 - 只写当前范围需要的已有或已确认规划能力；不为填满模板发明大量组件或无关平台要求。
 - 未确认、未实现、未验证与不适用分别标注，不用“无代码”否定初始化，也不用建议内容冒充项目事实。
@@ -98,4 +96,4 @@ DESIGN 维护界面与交互契约、适用范围和维护要求；架构机制�
 
 完整规范或整体重构后运行 `python3 <skills-root>/skill-authoring-standard/scripts/validate_document_template.py <产物路径> --template <本技能目录>/references/design-md-template.md`；字段内容按同一模板核对。
 
-按下文完成可执行性复核，说明文件位置、模式、依据文件、更新策略、事实归纳与新增决策、实际验证及剩余缺口。默认在回复中交付这些信息，不另建过程报告。
+交付说明文件位置、模式、依据文件、更新策略、事实归纳与新增决策，以及上述可执行性复核结果和剩余缺口。

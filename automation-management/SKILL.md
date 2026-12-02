@@ -15,7 +15,7 @@ description: 适用条件：创建、更新、精简和验证 Codex 自动化，
 
 发现当前可用的自动化工具，读取已有配置，确定创建、更新或诊断目标。已有同目标任务优先更新，避免重复。只补充无法从会话及配置获得的目标、频率/时区、对象、所需能力和汇报/失败要求。
 
-定位已有任务时查看 `${CODEX_HOME:-$HOME/.codex}/automations/*/automation.toml`；已知 ID 用工具 `mode: view` 读取。诊断仅使用实际存在的记录和字段，不假设各版本日志布局一致。中文会话优先使用中文任务名称、提示词和汇报。
+定位已有任务时查看 `${CODEX_HOME:-$HOME/.codex}/automations/*/automation.toml`；已知 ID 用工具 `mode: view` 读取。诊断仅使用实际存在的记录和字段，不假设各版本日志布局一致。
 
 Git 目录监测的配置可参考[示例](references/git-directory-monitor.md)，仅复用适用参数，不继承示例的时间、范围或推送授权。
 

@@ -32,7 +32,7 @@
 | 技能入口 | 用途 |
 | --- | --- |
 | [ai-behavior-standard](ai-behavior-standard/SKILL.md) | 由全局 AGENTS 默认指引调用，统一判断、授权、执行保护、自审与交付要求。 |
-| [development-testing-standard](development-testing-standard/SKILL.md) | 统一编码约束、前端复用治理、本地改动与远端 PR 审查、测试安排及执行，按证据判定开发质量。 |
+| [development-testing-standard](development-testing-standard/SKILL.md) | 统一编码约束、代码复用治理、本地改动与远端 PR 审查、测试安排及执行，按证据判定开发质量。 |
 
 ### 需求设计与开发交付
 
