@@ -55,7 +55,7 @@ servers:
 
 手册按实际产物使用 [成果要求](record-requirements.md) 的 `index`、`unit` 或 `access` 块。沿服务器、服务、管理入口定位精确操作；监听和进程存在不能证明公网可达或业务健康。
 
-需要解释装配、网络/存储或生命周期机制时，复用 `project-module-architecture-doc-authoring` 更新已有权威正文；无正文且本次确需解释时才新建 `OPS_ROOT/architecture.md`。提供已授权取得的材料与证据，未知不反推；普通盘点不强制另写架构文档。
+需要解释装配、网络/存储或生命周期机制时，按[技术机制说明要求](../project-module-architecture-doc-authoring/rules.md)更新已有权威正文；无正文且本次确需解释时才新建 `OPS_ROOT/architecture.md`。提供已授权取得的材料与证据，未知不反推；普通盘点不强制另写架构文档。
 
 ## 更新与验收
 
