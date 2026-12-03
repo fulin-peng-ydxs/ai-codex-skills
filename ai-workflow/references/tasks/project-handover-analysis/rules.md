@@ -8,7 +8,7 @@
 
 ## 系统地图与完整性
 
-按[项目发现](project-discovery.md)识别根仓/子仓、主线/历史、插件和生成物；`scripts/scan_project_handover.py <project-root> --format markdown` 只提供候选，关键事实回查源码与配置。依赖缓存、压缩包或大型二进制仅在其为唯一交付物且已要求检查时读取。
+按[项目发现](project-discovery.md)识别根仓/子仓、主线/历史、插件和生成物；`scripts/scan_project_handover.py <project-root> --format markdown` 只提供候选，关键事实回查源码与配置。依赖缓存、构建产物、压缩包或大型二进制仅在其为唯一交付物且已要求检查时读取。
 
 完整性判断使用[完整性证据](evidence-completeness-security.md)。系统地图关联业务能力、代码包、客户端、服务、存储/中间件和外部系统，区分构建/运行/数据/配置/部署/可选依赖；多版本或拼装冲突有证据，不凭名称选主线。
 

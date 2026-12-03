@@ -73,4 +73,6 @@ state的“研究截止”与报告同名字段一致，表示当前版本使用
 
 ## 发布状态内容
 
-state 只保留证券主体/交易所/代码、带时区的研究截止、方法版本、唯一 report.md 链接，以及 report.md、evidence/research.json 的真实 SHA-256 和实际链接。报告状态、缺口、下次检查及自动化结果在 report/research 维护。由发布工具生成状态，机器协议以脚本输入为准，不固定 Markdown 章节或表格。
+state 只保留证券主体/交易所/代码、带时区的研究截止、方法版本、唯一 report.md 链接，以及 report.md、evidence/research.json 的真实 SHA-256 和实际链接。报告状态、缺口、下次检查及自动化结果在 report/research 维护。
+
+调用方准备候选 state，发布工具校验并发布，不生成正文。候选中必须恰好有一行 `- 研究截止：<带时区的 ISO 8601 时间>`，例如 `- 研究截止：2026-12-03T12:00:00+08:00`；这是[发布工具](../../../scripts/publish_state.py)解析的机器字段，不能改为普通段落或表格，其余 Markdown 排版自由。
