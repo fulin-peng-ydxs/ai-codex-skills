@@ -29,6 +29,6 @@
 
 ## 技术栈特有记录
 
-落地前按 [输出契约](../content-requirements.md#内容选择与表达) 区分长期规则与本次验证汇报，命令必须通过 [验证门禁](../../../common/project-command-rules.md)。Java 项目补充仓库声明的 JDK 要求、Maven/Gradle wrapper 使用规则，以及经验证的服务 profile、端口与生命周期配置。
+Java 项目补充仓库声明的 JDK 要求、Maven/Gradle wrapper 使用规则，以及经验证的服务 profile、端口与生命周期配置。
 
 除非仓库确实同时支持 Maven 和 Gradle，否则不要在文档中混写两套命令。

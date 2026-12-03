@@ -26,6 +26,6 @@
 
 ## 技术栈特有记录
 
-落地前按 [输出契约](../content-requirements.md#内容选择与表达) 区分长期规则与本次验证汇报，命令必须通过 [验证门禁](../../../common/project-command-rules.md)。Vue / Node 项目补充 `.nvmrc`、`.node-version`、`engines`、`volta` 或 README 中的 Node 要求、包管理器与锁文件策略，以及经验证的开发服务器端口和代理行为。
+Vue / Node 项目补充 `.nvmrc`、`.node-version`、`engines`、`volta` 或 README 中的 Node 要求、包管理器与锁文件策略，以及经验证的开发服务器端口和代理行为。
 
 `package.json` 中存在脚本只是候选命令证据，不代表已验证可用。

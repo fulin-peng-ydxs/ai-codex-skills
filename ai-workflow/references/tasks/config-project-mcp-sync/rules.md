@@ -40,7 +40,7 @@ python3 "${CODEX_HOME:-$HOME/.codex}/skills/ai-workflow/scripts/sync_project_mcp
 - 单个服务握手失败后仍验证其余候选；清理管道时可预期的断管错误不覆盖原失败结果，继续释放其余资源。
 - 脚本直接启动的 stdio 握手不等于 Codex 宿主加载验证；`env_vars` 的宿主传递及 `experimental_environment` 的实际生效须有对应宿主证据，不能由配置写入或脚本握手推定。
 
-## 注册与握手判据
+## 注册与握手结果
 
 分别报告已有、新增、参数更新、失败与跳过项，区分预览和实际写入。无新增时仍列出项目注册状态，不能将“没有需要注册的 MCP”误报为参数无变化或握手通过。
 

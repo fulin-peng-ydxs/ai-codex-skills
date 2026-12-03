@@ -27,6 +27,6 @@
 
 ## 技术栈特有记录
 
-落地前按 [输出契约](../content-requirements.md#内容选择与表达) 区分长期规则与本次验证汇报，命令必须通过 [验证门禁](../../../common/project-command-rules.md)。Python 项目补充 `pyproject.toml` 声明的 Python 要求范围、测试路径及范围；外部服务只有配置或文档能证明项目依赖时才写入。
+Python 项目补充 `pyproject.toml` 声明的 Python 要求范围、测试路径及范围；外部服务只有配置或文档能证明项目依赖时才写入。
 
 不要根据目录名猜框架命令；必须从代码、脚本或文档确认入口。
