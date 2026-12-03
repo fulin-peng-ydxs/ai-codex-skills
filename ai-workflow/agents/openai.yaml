@@ -1,5 +1,5 @@
 interface:
   display_name: "通用任务工作流"
-  short_description: "按范围、方案、实施、验收及回查推进任务，在对应节点使用专业规则"
+  short_description: "默认轻量执行，手动调用进入多 Agent 协作，共用规范并保留过程依据"
 policy:
   allow_implicit_invocation: true

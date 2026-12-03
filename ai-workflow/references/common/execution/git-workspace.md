@@ -12,4 +12,4 @@
 
 ## 提交消息
 
-执行 `git commit` 前，复用[提交消息编写流程](../tasks/git-commit-message-authoring/rules.md)，基于已确定范围生成提交消息。
+执行 `git commit` 前，复用[提交消息编写流程](../../tasks/git-commit-message-authoring/rules.md)，基于已确定范围生成提交消息。

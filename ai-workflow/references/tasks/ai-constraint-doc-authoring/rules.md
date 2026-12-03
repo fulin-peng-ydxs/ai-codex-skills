@@ -16,7 +16,7 @@
 
 项目规则来自现有协作入口、README、设计/架构、源码及构建、启动、测试配置，只选稳定且影响 Agent 判断或操作的事实。技术栈补充按实际选择[Python](languages/python.md)、[Vue/Node](languages/vue.md)、[Java](languages/java.md)。
 
-命令候选可由 `scripts/detect_project_commands.py <repo-root>` 发现；候选不证明可运行。正式日常命令的来源、执行证据和落地条件使用[项目命令要求](../../common/project-command-rules.md)，导航修改不触发无关命令执行。
+命令候选可由 `scripts/detect_project_commands.py <repo-root>` 发现；候选不证明可运行。正式日常命令的来源、执行证据和落地条件使用[项目命令要求](../../common/verification/project-command-rules.md)，导航修改不触发无关命令执行。
 
 ### 内容选择与表达
 
@@ -42,7 +42,7 @@
 
 ### 命令呈现与落地
 
-命令证据及正式落地门禁由[项目命令规则](../../common/project-command-rules.md)维护。本入口只承载有依据的精确命令或其权威正文，包含目的、执行条件及目录、成功判据和所需清理；复杂操作可展开必要步骤，已有完整正文则引用。
+命令证据及正式落地门禁由[项目命令规则](../../common/verification/project-command-rules.md)维护。本入口只承载有依据的精确命令或其权威正文，包含目的、执行条件及目录、成功判据和所需清理；复杂操作可展开必要步骤，已有完整正文则引用。
 
 失败、未验证候选、获准交付限制及补验入口按实际状态说明，不因占据“常用命令”位置而暗示可用。命令变化先维护权威正文再同步消费者。语言相关差异见本目录 `languages/` 中当前技术栈对应的参考。
 
