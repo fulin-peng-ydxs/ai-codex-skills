@@ -52,7 +52,9 @@ description: 适用条件：按范围确定、方案选择、实施和验收组�
 
 查清现状、差距和依赖，按所选专项“实施方案”章作专业判断，并结合“实施要求”和“结果验收”章，确定本次取舍、处理对象、动作约束及满足原要求的判定方式。前提和例外继续生效；只有“已读取/按规范执行”而无具体处理，仍算缺项。方案判断不意味着必须另写方案文档。
 
-代码和配置按[复用与兼容要求](references/common/implementation/coding-standards.md)确定共享入口和消费者；按[验证选择](references/common/verification/validation-rules.md#验证选择与门禁维护)明确检查方法、条件及能证明完成的结果。
+代码和配置按[复用与兼容要求](references/common/implementation/coding-standards.md)确定共享入口和消费者。
+
+各类任务按[验证选择](references/common/verification/validation-rules.md#验证选择与门禁维护)明确检查方法、条件及能证明完成的结果。
 
 方案应足以开始第一项操作，并说明后续依赖、关键取舍和失败出口。确定必要确认的内容和触发条件；依赖实际结果的确认，在实施产生结果后、其约束的后续动作前完成。关键选择未定时继续独立部分；确需用户决定时给出已查明的选项与影响。
 
