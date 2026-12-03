@@ -76,3 +76,5 @@ cd /Users/pengshuaifeng/.codex/skills/prompt-flow
 - [service.test.mjs](service.test.mjs)：在临时项目和隔离端口验证启停、并发启动、端口/PID 保护、暂停进程退出及停服期间保存。
 
 在本目录运行 `npm test`。测试不会修改日常数据文件。前端为原生 HTML、CSS、JavaScript，无构建步骤；修改后刷新浏览器即可。
+
+左侧栏右边缘可拖拽调整宽度，双击恢复默认，键盘方向键或 Home/End 也可调整；宽度在当前浏览器保存，刷新后保持。分类和流程名称支持换行完整展示。

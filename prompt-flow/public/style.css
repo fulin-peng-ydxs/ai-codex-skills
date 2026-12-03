@@ -364,3 +364,18 @@ h1 { font-size: 26px; }
 .category-actions { display: flex; align-items: center; flex-shrink: 0; }
 .category-actions .icon-button { width: 24px; height: 28px; padding: 4px; }
 .category-actions svg { width: 14px; height: 14px; }
+
+/* Resizable sidebar; names remain readable at every chosen width. */
+.workspace { grid-template-columns: var(--sidebar-width, 240px) 8px minmax(0, 1fr); }
+.sidebar { min-width: 0; border-right: 0; }
+#sidebar-divider { position: relative; cursor: col-resize; touch-action: none; background: var(--sidebar-bg); }
+#sidebar-divider::after { content: ''; position: absolute; width: 2px; height: 44px; top: calc(50% - 22px); left: 3px; border-radius: 2px; background: var(--line-strong); }
+#sidebar-divider:hover, #sidebar-divider.dragging { background: var(--accent-soft); }
+#sidebar-divider:hover::after, #sidebar-divider.dragging::after { background: var(--blue); }
+.category-heading strong, .flow-item strong { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 20px; }
+.flow-item .flow-copy { flex: 1; }
+.category-heading { align-items: center; }
+.category-chevron { width: 16px; height: 20px; display: flex; align-items: center; justify-content: center; }
+.category-chevron svg { width: 14px; height: 14px; display: block; transition: transform .15s ease; }
+.category-heading[aria-expanded="true"] .category-chevron svg { transform: rotate(90deg); }
+.category-heading small { line-height: 20px; }

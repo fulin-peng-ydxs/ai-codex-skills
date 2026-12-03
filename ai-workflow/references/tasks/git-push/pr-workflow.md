@@ -112,7 +112,7 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 1. 工作区、暂存区及未跟踪文件须干净；当前分支只能是本次返回分支或工作分支。相关分支在其他 worktree 使用、源 SHA 变化或返回分支偏离已保存进度时停止，不接纳无关变更。
 2. 在切换或移动原分支前检查最新 upstream：相等则无需移动，落后则仅快进；恢复时也先做此检查，不能先重放旧意图再检查。原分支不是 PR 目标且安全领先自身 upstream 时，允许保持领先：upstream 必须是原分支祖先，全部本地领先提交须在 `allowed_commits` 中，并已进入核实的 PR 合并提交。此时不要求本地 HEAD 与 upstream 相等，不把目标 main 强行合入原分支。历史分叉或未审阅的领先提交仍停止，不 reset、rebase 或制造额外 merge commit。
 3. 删除依据是本轮源提交已进入 PR 目标，不要求它是当前返回分支的祖先。复用收尾脚本及[删除保护钩子](../../../scripts/guard_branch_delete.py)，保留 Git 原生 worktree 占用检查、事务内源 SHA 与占用复核及仓库已有引用事务 Hook 的拒绝结果；不使用 `-D` 或底层引用强删，不改变分支的持久 upstream。
-4. 脚本管理本次专用验证 worktree，正常完成后用 Git 原生方式移除，不强制删除；有文件改动、非预期 HEAD、被锁定或身份不符时保留并报告。记录和删除凭证保留为恢复依据；不批量清理其他分支、worktree 或远端引用。
+4. 脚本自动在已核实的 PR 合并提交上创建本次专用 detached 验证 worktree，用于按 PR 目标执行原生安全删除，不承接开发改动。用户明确禁止创建 worktree 时，不调用会创建它的完整收尾脚本。正常完成后用 Git 原生方式移除专用 worktree，不强制删除；有文件改动、非预期 HEAD、被锁定或身份不符时保留并报告。记录和删除凭证保留为恢复依据；不批量清理其他分支、worktree 或远端引用。
 
 复用本地收尾脚本，传入实际状态文件的绝对路径和仓库目录：
 

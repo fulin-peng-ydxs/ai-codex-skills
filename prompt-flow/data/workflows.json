@@ -1,12 +1,16 @@
 {
   "version": 1,
-  "categories": [],
+  "categories": [
+    "系统开发",
+    "内容审查"
+  ],
   "flows": [
     {
       "id": "d943327b-f3c2-4e3b-842a-118def0979de",
       "name": "基础环境生成",
       "description": "为项目提供Agent初始化环境配置",
       "color": "blue",
+      "category": "系统开发",
       "nodes": [
         {
           "id": "678b1d29-ffb9-413c-b63f-0f425ba9023f",
@@ -18,6 +22,12 @@
           "id": "a46af647-a383-4127-a54d-27afcc30f4c9",
           "name": "生成页面约束文件",
           "description": "生成页面DESIGN约束文件",
+          "prompts": []
+        },
+        {
+          "id": "90d5b053-c32d-4161-8fde-f08aaa35fa6c",
+          "name": "MCP配置生成",
+          "description": "接入项目所需要的MCP能力",
           "prompts": []
         }
       ]

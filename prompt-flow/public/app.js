@@ -156,7 +156,7 @@ function renderSidebar() {
   list.innerHTML = categoryGroups().map((name, index) => {
     const entries = matches.filter((entry) => flowCategory(entry) === name);
     const closed = !search && collapsedCategories.has(name);
-    return `<section class="flow-group" data-category="${escape(name)}"><div class="category-header"><button class="category-heading" title="${escape(name || '未分类')}" aria-expanded="${!closed}" aria-controls="category-items-${index}"><span class="category-chevron" aria-hidden="true">${closed ? '›' : '⌄'}</span><strong>${escape(name || '未分类')}</strong><small>${entries.length}</small></button>${name ? `<div class="category-actions">${iconButton('rename-category', `重命名分类：${name}`, 'edit')}${iconButton('remove-category', `删除分类：${name}`, 'trash')}</div>` : ''}</div><div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>${entries.map((entry) => `<button class="flow-item ${entry.id === flowId ? 'active' : ''}" data-flow="${escape(entry.id)}" aria-current="${entry.id === flowId ? 'page' : 'false'}"><span class="flow-icon ${entry.color}">${icon('flow')}</span><span class="flow-copy"><strong>${escape(entry.name)}</strong><small>${entry.nodes.length} 个节点 · ${promptCount(entry)} 个提示词</small></span></button>`).join('') || '<div class="category-empty">拖入流程</div>'}</div></section>`;
+    return `<section class="flow-group" data-category="${escape(name)}"><div class="category-header"><button class="category-heading" title="${escape(name || '未分类')}" aria-expanded="${!closed}" aria-controls="category-items-${index}"><span class="category-chevron" aria-hidden="true">${icon('right')}</span><strong>${escape(name || '未分类')}</strong><small>${entries.length}</small></button>${name ? `<div class="category-actions">${iconButton('rename-category', `重命名分类：${name}`, 'edit')}${iconButton('remove-category', `删除分类：${name}`, 'trash')}</div>` : ''}</div><div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>${entries.map((entry) => `<button class="flow-item ${entry.id === flowId ? 'active' : ''}" data-flow="${escape(entry.id)}" aria-current="${entry.id === flowId ? 'page' : 'false'}"><span class="flow-icon ${entry.color}">${icon('flow')}</span><span class="flow-copy"><strong>${escape(entry.name)}</strong><small>${entry.nodes.length} 个节点 · ${promptCount(entry)} 个提示词</small></span></button>`).join('') || '<div class="category-empty">拖入流程</div>'}</div></section>`;
   }).join('');
   list.scrollTop = scroll;
   list.querySelectorAll('.category-heading').forEach((button) => button.addEventListener('click', () => {
@@ -680,6 +680,7 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('beforeunload', (event) => {
   if (dirty || saving) { event.preventDefault(); event.returnValue = ''; }
 });
+initSidebarResize();
 $('#search-icon').innerHTML = icon('search');
 load();
 
@@ -866,4 +867,48 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore 
     if (drag && strip.hasPointerCapture(drag.pointerId)) strip.releasePointerCapture(drag.pointerId);
     drag = null;
   };
+}
+
+
+function initSidebarResize() {
+  const workspace = document.querySelector('.workspace');
+  const divider = $('#sidebar-divider');
+  let preferred = 240;
+  try { const saved = Number(localStorage.getItem('prompt-flow-sidebar-width')); if (saved >= 180 && saved <= 480) preferred = saved; } catch {}
+  const maximum = () => Math.max(180, Math.min(480, window.innerWidth - 360));
+  const apply = () => {
+    const width = Math.min(preferred, maximum());
+    workspace.style.setProperty('--sidebar-width', `${width}px`);
+    divider.setAttribute('aria-valuemin', '180');
+    divider.setAttribute('aria-valuemax', String(maximum()));
+    divider.setAttribute('aria-valuenow', String(Math.round(width)));
+  };
+  const persist = () => { try { localStorage.setItem('prompt-flow-sidebar-width', String(preferred)); } catch {} };
+  let drag;
+  divider.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    drag = { x: event.clientX, width: document.querySelector('.sidebar').getBoundingClientRect().width };
+    divider.setPointerCapture(event.pointerId);
+    divider.classList.add('dragging');
+  });
+  divider.addEventListener('pointermove', (event) => {
+    if (!drag || !divider.hasPointerCapture(event.pointerId)) return;
+    preferred = Math.max(180, Math.min(maximum(), drag.width + event.clientX - drag.x));
+    apply();
+  });
+  const end = () => { drag = null; divider.classList.remove('dragging'); persist(); };
+  divider.addEventListener('pointerup', end);
+  divider.addEventListener('pointercancel', end);
+  divider.addEventListener('lostpointercapture', end);
+  divider.addEventListener('dblclick', () => { preferred = 240; apply(); persist(); });
+  divider.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const width = Number(divider.getAttribute('aria-valuenow'));
+    preferred = event.key === 'Home' ? 180 : event.key === 'End' ? maximum() : Math.max(180, Math.min(maximum(), width + (event.key === 'ArrowLeft' ? -10 : 10)));
+    apply(); persist();
+  });
+  window.addEventListener('resize', apply);
+  apply();
 }
