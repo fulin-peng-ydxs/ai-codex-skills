@@ -1,0 +1,15 @@
+{
+  "name": "prompt-flow",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bash ./start.sh",
+    "stop": "bash ./start.sh stop",
+    "restart": "bash ./start.sh restart",
+    "status": "bash ./start.sh status",
+    "logs": "bash ./start.sh logs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=18" }
+}

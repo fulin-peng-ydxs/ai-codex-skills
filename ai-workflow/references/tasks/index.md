@@ -23,8 +23,8 @@
 | 仅生成提交消息 | [提交消息要求](git-commit-message-authoring/rules.md) |
 | Git 提交、推送与 PR | [Git 写入要求](git-push/rules.md) |
 | Codex 自动化 | [Codex 自动化要求](automation-management/rules.md) |
-| 技能与用户入口分发 | [配置分发要求](config-codex-sync/rules.md) |
-| 项目本地 MCP 接入 | [项目MCP注册要求](config-project-mcp-sync/rules.md) |
+| ai-workflow 同步到 Claude，AGENTS 同步到 Codex/Claude | [工作流与入口同步](config-codex-sync/rules.md) |
+| 项目 MCP 创建、注册、模板复用与沉淀 | [MCP 创建与注册](config-project-mcp-sync/rules.md) |
 | 股票研究、跟踪与专项计算 | [股票研究要求](investment-stock-analysis/rules.md) |
 | 本工作流维护与能力扩展 | [工作流维护要求](workflow-maintenance/rules.md) |
 | 代码、本地差异或 PR 审查 | [代码审查细则](code-review/rules.md) |

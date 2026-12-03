@@ -1,0 +1,112 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+
+const source = await readFile(new URL('./public/theme.js', import.meta.url), 'utf8');
+
+// Run the shipped first-paint script against controlled browser event boundaries.
+// Visual appearance and native radio interaction are verified in the browser.
+function browser({ saved = null, dark = false, denied = false, mediaAvailable = true } = {}) {
+  const storage = new Map(saved === null ? [] : [['prompt-flow-theme', saved]]);
+  const listeners = new Set();
+  const windowEvents = {};
+  const documentEvents = {};
+  const button = {
+    setAttribute(name, value) { this[name] = value; },
+    addEventListener(name, handler) { this[name] = handler; },
+  };
+  const hint = { textContent: '' };
+  const meta = { setAttribute(name, value) { this[name] = value; } };
+  const root = { dataset: {} };
+  const media = {
+    matches: dark,
+    addEventListener(name, handler) { assert.equal(name, 'change'); listeners.add(handler); },
+    removeEventListener(name, handler) { listeners.delete(handler); },
+  };
+  let mounted = false;
+  const context = {
+    window: {
+      matchMedia: mediaAvailable ? () => media : undefined,
+      localStorage: {
+        getItem(key) { if (denied) throw new Error('denied'); return storage.get(key) ?? null; },
+        setItem(key, value) { if (denied) throw new Error('denied'); storage.set(key, value); },
+      },
+      addEventListener(name, handler) { windowEvents[name] = handler; },
+    },
+    document: {
+      documentElement: root,
+      querySelector(selector) { return selector.startsWith('meta') ? meta : !mounted ? null : selector === '#theme-toggle' ? button : hint; },
+
+      addEventListener(name, handler) { documentEvents[name] = handler; },
+    },
+  };
+  vm.runInNewContext(source, context);
+  return {
+    root, meta, storage, listeners, hint,
+    mount() { mounted = true; documentEvents.DOMContentLoaded(); },
+    choose(value) {
+      for (let count = 0; root.dataset.themeMode !== value && count < 3; count++) button.click();
+      assert.equal(root.dataset.themeMode, value);
+      assert.match(button['aria-label'], /点击切换/);
+    },
+    system(value) { media.matches = value; [...listeners].forEach((handler) => handler()); },
+    sync(value, key = 'prompt-flow-theme') { windowEvents.storage({ key, newValue: value }); },
+  };
+}
+
+test('first paint restores intent; automatic mode responds to system changes', () => {
+  const page = browser({ dark: true });
+  assert.equal(page.root.dataset.themeMode, 'system');
+  assert.equal(page.root.dataset.theme, 'dark');
+  assert.equal(page.meta.content, '#161a22');
+  page.mount();
+  page.system(false);
+  assert.equal(page.root.dataset.theme, 'light');
+  assert.match(page.hint.textContent, /跟随系统.*白天/);
+  page.system(true);
+  assert.equal(page.root.dataset.theme, 'dark');
+});
+
+test('manual intent persists, detaches system listener, and survives refresh', () => {
+  const page = browser();
+  page.mount();
+  page.choose('dark');
+  assert.equal(page.storage.get('prompt-flow-theme'), 'dark');
+  assert.equal(page.listeners.size, 0);
+  page.system(false);
+  assert.equal(page.root.dataset.theme, 'dark');
+  const reloaded = browser({ saved: page.storage.get('prompt-flow-theme'), dark: false });
+  assert.equal(reloaded.root.dataset.theme, 'dark');
+  page.choose('light');
+  page.system(true);
+  assert.equal(page.root.dataset.theme, 'light');
+  page.choose('system');
+  assert.equal(page.root.dataset.theme, 'dark');
+  assert.equal(page.listeners.size, 1);
+  page.choose('system');
+  assert.equal(page.listeners.size, 1);
+});
+
+test('cross-window preferences and cleared storage update the same controller', () => {
+  const page = browser({ saved: 'dark' });
+  page.mount();
+  page.sync('light');
+  assert.equal(page.root.dataset.theme, 'light');
+  page.sync('dark', 'unrelated-key');
+  assert.equal(page.root.dataset.theme, 'light');
+  page.sync(null, null);
+  assert.equal(page.root.dataset.themeMode, 'system');
+  page.system(true);
+  assert.equal(page.root.dataset.theme, 'dark');
+});
+
+test('invalid or unavailable preferences fall back safely without blocking controls', () => {
+  assert.equal(browser({ saved: 'invalid', dark: true }).root.dataset.theme, 'dark');
+  assert.equal(browser({ mediaAvailable: false }).root.dataset.theme, 'light');
+  const page = browser({ denied: true });
+  page.mount();
+  page.choose('dark');
+  assert.equal(page.root.dataset.theme, 'dark');
+  assert.match(page.hint.textContent, /偏好无法保存/);
+});

@@ -1,0 +1,125 @@
+import http from 'node:http';
+import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { validateStore } from './schema.mjs';
+
+const root = dirname(fileURLToPath(import.meta.url));
+const maxBytes = 5 * 1024 * 1024;
+const revision = (text) => createHash('sha256').update(text).digest('hex');
+const assets = new Map([
+  ['/', ['public/index.html', 'text/html']],
+  ['/app.js', ['public/app.js', 'text/javascript']],
+  ['/theme.js', ['public/theme.js', 'text/javascript']],
+  ['/style.css', ['public/style.css', 'text/css']],
+  ['/category-store.mjs', ['category-store.mjs', 'text/javascript']],
+  ['/schema.mjs', ['schema.mjs', 'text/javascript']],
+]);
+
+// A single server owns this file. Writes are serialized and atomically replace it.
+export function createApp({ dataFile = join(root, 'data/workflows.json') } = {}) {
+  let queue = Promise.resolve();
+  const send = (res, status, value) => {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(value));
+  };
+  const read = async () => {
+    const text = await readFile(dataFile, 'utf8');
+    return { data: validateStore(JSON.parse(text)), revision: revision(text) };
+  };
+  return http.createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    const host = req.headers.host || '';
+    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host)) return send(res, 403, { error: '仅允许本机访问' });
+    if (req.headers.origin && req.headers.origin !== `http://${host}`) return send(res, 403, { error: '来源不匹配' });
+    const path = new URL(req.url, `http://${host}`).pathname;
+    try {
+      if (path === '/api/health' && req.method === 'GET') {
+        await read();
+        return send(res, 200, { service: 'prompt-flow', pid: process.pid, ready: true });
+      }
+      if (path === '/api/store' && req.method === 'GET') return send(res, 200, await read());
+      if (path === '/api/store' && req.method === 'PUT') {
+        if (!req.headers['content-type']?.startsWith('application/json')) return send(res, 415, { error: '请提交 JSON' });
+        const chunks = [];
+        let bytes = 0;
+        for await (const chunk of req) {
+          bytes += chunk.length;
+          if (bytes > maxBytes) return send(res, 413, { error: '文件不能超过 5 MB' });
+          chunks.push(chunk);
+        }
+        let payload;
+        try {
+          payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          validateStore(payload.data);
+        } catch (error) {
+          return send(res, 400, { error: error.message });
+        }
+        const write = queue.then(async () => {
+          const current = await read();
+          if (payload.revision !== current.revision) {
+            send(res, 409, { error: '文件已被其他窗口修改。请先导出当前草稿，再重新加载。' });
+            return;
+          }
+          // Normalize storage to the documented hierarchy; unknown import fields are ignored.
+          const clean = {
+            version: 1,
+            ...(payload.data.categoryOrder !== undefined ? { categoryOrder: payload.data.categoryOrder } : {}),
+            ...(payload.data.categories !== undefined ? { categories: payload.data.categories } : {}),
+            flows: payload.data.flows.map(({ id, name, description, color, category, nodes }) => ({
+              id, name, description, color,
+              ...(category !== undefined ? { category } : {}),
+              nodes: nodes.map(({ id, name, description, prompts }) => ({
+                id, name, description,
+                prompts: prompts.map(({ id, name, content }) => ({ id, name, content })),
+              })),
+            })),
+          };
+          const text = JSON.stringify(clean, null, 2) + '\n';
+          await mkdir(dirname(dataFile), { recursive: true });
+          await writeFile(`${dataFile}.tmp`, text, { mode: 0o600 });
+          await rename(`${dataFile}.tmp`, dataFile);
+          send(res, 200, { revision: revision(text) });
+        });
+        queue = write.catch(() => {});
+        await write;
+        return;
+      }
+      if (['GET', 'HEAD'].includes(req.method) && assets.has(path)) {
+        const [file, type] = assets.get(path);
+        const content = await readFile(join(root, file));
+        res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` });
+        res.end(req.method === 'HEAD' ? undefined : content);
+        return;
+      }
+      send(res, 404, { error: '未找到内容' });
+    } catch (error) {
+      console.error('Request failed:', error.code || error.message);
+      if (!res.headersSent) send(res, 500, { error: '无法读写数据文件，请检查文件格式及目录权限。当前编辑仍保留在页面中。' });
+      else res.end();
+    }
+  });
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const port = Number(process.env.PORT || 4173);
+  const server = createApp();
+  let stopping = false;
+  const shutdown = () => {
+    if (stopping) return;
+    stopping = true;
+    console.log('正在停止：等待已接收的请求及 JSON 写入完成。');
+    server.close(() => console.log('服务已停止。'));
+    server.closeIdleConnections();
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+  server.on('error', (error) => {
+    console.error(`启动失败：${error.code === 'EADDRINUSE' ? '端口已占用，请使用 PORT 指定其他端口' : error.message}`);
+    process.exitCode = 1;
+  });
+  server.listen(port, '127.0.0.1', () => console.log(`Prompt Flow · http://127.0.0.1:${port}`));
+}

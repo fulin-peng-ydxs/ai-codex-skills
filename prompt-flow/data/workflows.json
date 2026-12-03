@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "categories": [],
+  "flows": [
+    {
+      "id": "d943327b-f3c2-4e3b-842a-118def0979de",
+      "name": "基础环境生成",
+      "description": "为项目提供Agent初始化环境配置",
+      "color": "blue",
+      "nodes": [
+        {
+          "id": "678b1d29-ffb9-413c-b63f-0f425ba9023f",
+          "name": "生成基础约束文件",
+          "description": "生成AGENT、REDME文件",
+          "prompts": []
+        },
+        {
+          "id": "a46af647-a383-4127-a54d-27afcc30f4c9",
+          "name": "生成页面约束文件",
+          "description": "生成页面DESIGN约束文件",
+          "prompts": []
+        }
+      ]
+    }
+  ]
+}

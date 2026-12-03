@@ -276,6 +276,7 @@ def plan_registrations(
     candidates: list[Candidate],
     registrations: dict[str, Registration],
     project_name: str,
+    selected_names: set[str] | None = None,
 ) -> tuple[list[Registration], list[Registration], list[Registration]]:
     additions: list[Registration] = []
     updates: list[Registration] = []
@@ -283,13 +284,18 @@ def plan_registrations(
     candidate_names = {item.name for item in candidates}
     if len(candidate_names) != len(candidates):
         raise ValueError("MCP 候选名称重复")
+    if selected_names is not None and not selected_names <= candidate_names:
+        raise ValueError("未找到指定 MCP 候选：" + "、".join(sorted(selected_names - candidate_names)))
+    selected = [candidate for candidate in candidates if selected_names is None or candidate.name in selected_names]
+    # Keep all candidates in ownership resolution and name reservation so a
+    # partial registration cannot claim an unselected service's existing alias.
     matches = match_registrations(candidates, registrations, project_name)
     # Reserve every candidate's generated base, not just its declared name.
     bases = {f"{project_name}-{name}" for name in candidate_names}
     reserved = candidate_names | bases | {name.replace("_", "-") for name in candidate_names | bases}
     planned = dict(registrations)
 
-    for candidate in candidates:
+    for candidate in selected:
         existing = registrations[matches[candidate.name]] if candidate.name in matches else None
         if existing is not None:
             if candidate.source == ".mcp.json":
@@ -310,7 +316,7 @@ def plan_registrations(
         additions.append(registration)
         project_regs.append(registration)
 
-    if (len({item.name for item in project_regs}) != len(candidates)
+    if (len({item.name for item in project_regs}) != len(selected)
             or {item.name for item in additions} & {item.name for item in updates}):
         raise ValueError("MCP 注册计划不是一对一映射，未写入配置")
     registrations.update(planned)
@@ -544,9 +550,10 @@ def parameter_summary(registration: Registration) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="同步并验证当前项目的本地 Codex MCP 服务。")
+    parser = argparse.ArgumentParser(description="为当前项目注册或更新 Codex MCP 服务并验证。")
     parser.add_argument("--project", default=os.getcwd(), help="包含 .codex-mcp 或 .mcp.json 的项目根目录。")
     parser.add_argument("--config", default=str(codex_home() / "config.toml"), help="Codex config.toml 路径。")
+    parser.add_argument("--server", action="append", help="仅注册/验证指定项目候选名，可重复；省略时处理全部候选。")
     parser.add_argument("--dry-run", action="store_true", help="只报告将要新增或更新的注册项，不写入 config.toml。")
     parser.add_argument("--no-validate", action="store_true", help="不启动 MCP 服务做验证。")
     parser.add_argument("--timeout", type=float, default=8.0, help="每次 JSON-RPC 请求的超时时间，单位秒。")
@@ -560,16 +567,18 @@ def main() -> int:
 
     try:
         candidates = discover_candidates(project)
-        if not candidates:
+        if not candidates and not args.server:
             print(f"未在项目下发现 MCP 候选项：{project}")
             return 0
 
         config_text = config_path.read_text(encoding="utf-8")
         registrations = parse_registrations(config_text)
-        additions, updates, project_regs = plan_registrations(candidates, registrations, project.name)
+        additions, updates, project_regs = plan_registrations(
+            candidates, registrations, project.name, set(args.server) if args.server else None,
+        )
         write_registrations(config_path, config_text, additions, updates, args.dry_run)
     except (OSError, ValueError, TypeError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
-        print(f"同步 MCP 配置失败：{exc}", file=sys.stderr)
+        print(f"注册 MCP 配置失败：{exc}", file=sys.stderr)
         return 2
 
     print(f"项目：{project}")
@@ -592,7 +601,7 @@ def main() -> int:
     updated_names = {item.name for item in updates}
 
     print("")
-    print("当前项目 MCP 注册列表：")
+    print("所选项目 MCP 注册列表：" if args.server else "当前项目 MCP 注册列表：")
     for registration in project_regs:
         if registration.name in added_names:
             marker = "新增"

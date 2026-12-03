@@ -66,6 +66,80 @@ class SyncProjectMcpTest(unittest.TestCase):
             self.assertEqual(registered["cwd"], str(run_sh.parent.resolve()))
             self.assertNotIn("127.0.0.1", result.stdout)
 
+    def test_selected_services_leave_other_project_registrations_untouched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / '.mcp.json').write_text(json.dumps({'mcpServers': {
+                'redis': {'command': 'python3', 'args': ['redis-server.py'], 'env': {'ROLE': 'redis'}},
+                'dm': {'command': 'python3', 'args': ['dm-server.py'], 'env': {'ROLE': 'dm'}},
+                'taos': {'command': 'python3', 'args': ['taos-server.py']},
+            }}))
+            config = project / 'config.toml'
+            unrelated = '[mcp_servers.dm]\ncommand = "python3"\nargs = ["dm-old.py"]\nenabled = false\n'
+            config.write_text(unrelated)
+            preview = self.run_sync(project, config, '--server', 'redis', '--server', 'taos', '--dry-run')
+            self.assertEqual(preview.returncode, 0, preview.stdout + preview.stderr)
+            self.assertEqual(config.read_text(), unrelated)
+            self.assertNotIn('- dm:', preview.stdout)
+            result = self.run_sync(project, config, '--server', 'redis', '--server', 'taos')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            registered = tomllib.loads(config.read_text())['mcp_servers']
+            self.assertEqual(set(registered), {'redis', 'dm', 'taos'})
+            self.assertEqual(registered['dm'], {'command': 'python3', 'args': ['dm-old.py'], 'enabled': False})
+            self.assertEqual(registered['redis']['args'], ['redis-server.py'])
+            self.assertEqual(registered['taos']['args'], ['taos-server.py'])
+
+    def test_unknown_selected_service_fails_before_write_or_backup(self):
+        for declarations in ({}, {'redis': {'command': 'python3', 'args': ['redis.py']}}):
+            with self.subTest(declarations=declarations), tempfile.TemporaryDirectory() as directory:
+                project = Path(directory)
+                (project / '.mcp.json').write_text(json.dumps({'mcpServers': declarations}))
+                config = project / 'config.toml'
+                original = 'model = "test"\n'
+                config.write_text(original)
+                before = set(project.iterdir())
+                selection = ['--server', 'missing']
+                if declarations:
+                    selection += ['--server', 'redis']
+                result = self.run_sync(project, config, *selection)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertEqual(config.read_text(), original)
+                self.assertEqual(set(project.iterdir()), before)
+                self.assertIn('missing', result.stderr)
+
+    def test_selected_service_does_not_claim_unselected_declared_alias(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            other = project.name + '-alpha'
+            (project / '.mcp.json').write_text(json.dumps({'mcpServers': {
+                'alpha': {'command': 'python3', 'args': ['alpha.py']},
+                other: {'command': 'python3', 'args': ['other.py']},
+            }}))
+            config = project / 'config.toml'
+            config.write_text(f'[mcp_servers."{other}"]\ncommand = "python3"\nargs = ["other.py"]\n')
+            result = self.run_sync(project, config, '--server', 'alpha')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            registrations = tomllib.loads(config.read_text())['mcp_servers']
+            self.assertEqual(registrations[other]['args'], ['other.py'])
+            self.assertEqual(registrations['alpha']['args'], ['alpha.py'])
+
+    def test_validation_starts_only_selected_service(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            server = project / 'server.py'
+            server.write_text('import json,sys\nfrom pathlib import Path\nPath(sys.argv[1]).write_text("started")\nfor line in sys.stdin:\n request=json.loads(line)\n if "id" in request:\n  result={"protocolVersion":"2024-11-05","capabilities":{}} if request["method"]=="initialize" else {"tools":[]}\n  print(json.dumps({"jsonrpc":"2.0","id":request["id"],"result":result}),flush=True)\n')
+            (project / '.mcp.json').write_text(json.dumps({'mcpServers': {
+                name: {'command': sys.executable, 'args': [str(server), str(project / (name + '.started'))]}
+                for name in ('redis', 'dm')
+            }}))
+            config = project / 'config.toml'
+            config.write_text('model = "test"\n')
+            result = subprocess.run([sys.executable, str(SCRIPT), '--project', str(project), '--config', str(config), '--server', 'redis', '--dry-run'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((project / 'redis.started').exists())
+            self.assertFalse((project / 'dm.started').exists())
+            self.assertEqual(config.read_text(), 'model = "test"\n')
+
     def test_updates_parameters_and_preserves_codex_options_and_unrelated_servers(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
