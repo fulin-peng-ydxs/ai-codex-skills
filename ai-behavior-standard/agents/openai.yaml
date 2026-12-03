@@ -1,5 +1,0 @@
-interface:
-  display_name: "通用行为规范与要求"
-  short_description: "默认约束沟通判断、授权边界、任务执行、自审与交付，按需承接专项规范"
-policy:
-  allow_implicit_invocation: true

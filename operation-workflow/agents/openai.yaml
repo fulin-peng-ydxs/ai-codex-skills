@@ -1,3 +1,0 @@
-interface:
-  display_name: "运维操作"
-  short_description: "接入服务器，用命令通配策略判定权限，按获批方案执行、验证并归档"

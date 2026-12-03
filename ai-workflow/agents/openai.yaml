@@ -1,0 +1,5 @@
+interface:
+  display_name: "通用任务工作流"
+  short_description: "按范围、方案、实施、验收及回查推进任务，在对应节点使用专业规则"
+policy:
+  allow_implicit_invocation: true

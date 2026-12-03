@@ -1,6 +1,0 @@
-interface:
-  display_name: "开发计划与实施"
-  short_description: "自动承接开发与计划请求，默认普通模式，支持专业模式和可追溯实施验证"
-  default_prompt: "使用 $development-workflow 生成可追溯的开发计划，未指定时采用普通模式直接承接自然语言需求，依据页面需求和既有方案判断是否需要原型；完整计划遵循技能的唯一固定模板，说明实现依据、任务依赖及可操作的验证安排。"
-policy:
-  allow_implicit_invocation: true

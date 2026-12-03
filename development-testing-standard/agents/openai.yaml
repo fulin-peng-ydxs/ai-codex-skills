@@ -1,6 +1,0 @@
-interface:
-  display_name: "开发质量与验证规范"
-  short_description: "统一编码约束、代码复用治理、代码审查和测试验证，形成有证据的质量结论"
-  default_prompt: "使用 $development-testing-standard 处理当前任务的编码约束、复用治理、代码审查或测试验证，给出对应结果与证据限制。"
-policy:
-  allow_implicit_invocation: true

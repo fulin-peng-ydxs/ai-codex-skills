@@ -1,5 +1,0 @@
-interface:
-  display_name: "技能编写规范"
-  short_description: "统一自有技能名称、职责边界、执行流程和交付验证结构，支持按任务裁剪"
-policy:
-  allow_implicit_invocation: true

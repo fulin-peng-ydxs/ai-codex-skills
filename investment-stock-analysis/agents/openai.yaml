@@ -1,4 +1,0 @@
-interface:
-  display_name: "股票质量与估值分析"
-  short_description: "完整研究、跟踪与专项分析，核实公开证据并维护唯一最新报告"
-  default_prompt: "使用 $investment-stock-analysis 按我的范围分析指定股票或更新已有研究，并说明证据与结论边界。"

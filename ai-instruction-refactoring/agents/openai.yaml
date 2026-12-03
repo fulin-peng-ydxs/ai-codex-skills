@@ -1,6 +1,0 @@
-interface:
-  display_name: "文档规范与重构"
-  short_description: "统一文档编写、审查、精简与维护标准，保留有效内容并降低维护成本"
-  default_prompt: "使用 $ai-instruction-refactoring 按统一文档标准处理当前内容，检查必要性、完整性、约束合理性、结构表达与维护范围。"
-policy:
-  allow_implicit_invocation: true
