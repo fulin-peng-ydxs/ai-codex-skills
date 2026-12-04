@@ -20,6 +20,8 @@
 
 ## 证据边界
 
+容器、模拟请求和真实 HTTP 分别证明不同机制；按本次声明选择足够的证据。
+
 ### 容器与代理
 
 注意验证方式的证明范围：默认事务代理模式下，同类内部调用不会触发事务拦截；直接实例化对象或仅用 Mock 不能证明代理生效。[事务代理说明](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html)
