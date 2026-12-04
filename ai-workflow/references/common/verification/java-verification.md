@@ -1,6 +1,10 @@
 # Java 验证规范
 
+## 用途与适用条件
+
 用于 Java 编译与运行机制的验证；覆盖选择、用例与结果判定沿用[通用测试标准](validation-rules.md)。
+
+## 机制与检查方法
 
 按受影响机制选择表中的行及行内检查；Spring、Maven 相关要求仅在项目使用且对应机制受影响或用作验证入口时适用。
 
@@ -14,7 +18,13 @@
 | Controller、DTO、序列化、校验或过滤器 | 通过请求处理链验证参数绑定、序列化、校验分组、过滤器顺序及异常转换后的响应 |
 | JDK、依赖、打包或类加载 | 核对编译目标与运行 JDK、运行时依赖；类路径配置、资源入包、SPI 发现配置或产物启动装配受影响时，从实际产物验证 |
 
+## 证据边界
+
+### 容器与代理
+
 注意验证方式的证明范围：默认事务代理模式下，同类内部调用不会触发事务拦截；直接实例化对象或仅用 Mock 不能证明代理生效。[事务代理说明](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html)
+
+### 请求处理与真实 HTTP
 
 验证请求映射、参数绑定、序列化或校验时，可用包含受影响配置与组件的请求处理链测试；[MockMvc](https://docs.spring.io/spring-framework/reference/testing/mockmvc/overview.html) 可在不监听 HTTP 端口的情况下验证 Spring MVC 请求处理。直接调用 Controller 方法不能替代这些检查，模拟请求也不能证明网络、真实容器或完整业务链路；需要真实 HTTP 的条件见下文。
 
