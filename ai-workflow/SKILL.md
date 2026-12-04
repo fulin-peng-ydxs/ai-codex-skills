@@ -17,7 +17,7 @@ description: 适用条件：组织需求分析、方案制定、实施和验收�
 
 - **明确目标与边界。** 读取用户请求、有效项目规则及当前成果，确定目标、交付用途、允许动作、保持项和缺口。
 - **承接有效输入。** 按[事实与授权要求](references/common/execution/behavior-rules.md)使用有依据的资料，沿用有效结论、约束、确认和未决事项。同目录材料不自动成为上游，已有分析不因进入新节点重跑。
-- **选择适用规则。** 按[规则选用与路径](#规则选用与路径)确定专项及共用要求，识别专业边界、审查对象、副作用和输入依赖。涉及文档时读取[文档要求](references/common/authoring/document-rules.md)，仓库任务核对[工作区基线](references/common/execution/git-workspace.md#基线与已有工作)。
+- **选择适用规则。** 按[规则选用与路径](#规则选用与路径)确定专项及共用要求，识别专业边界、审查对象、副作用和输入依赖。对话回复和文档交付共用[内容组织与表达要求](references/common/authoring/document-rules.md)，按其中的适用条件使用文档交付及文件管理要求；仓库任务核对[工作区基线](references/common/execution/git-workspace.md#基线与已有工作)。
 
 ### 2. 审查处理范围
 
