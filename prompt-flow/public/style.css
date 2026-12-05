@@ -693,39 +693,62 @@ button:active:not(:disabled) { transform: none; opacity: .65; }
 .category-heading[aria-expanded="false"] .category-chevron { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .category-header .category-heading { transition: none; } }
 
-/* Keep original icon colors separate from the restrained glass surfaces. */
+/* Approved glass-material-preview: identical materials, existing product geometry. */
 :root {
-  --wallpaper: radial-gradient(ellipse at 8% 5%, #ffffff 0%, #ffffff00 60%), radial-gradient(ellipse at 95% 90%, #e7edf2 0%, #e7edf200 58%), linear-gradient(135deg, #f9fbfd 0%, #ffffff 45%, #f0f4f8 100%);
-  --glass: #ffffff30;
-  --glass-editor: #fffffff0;
-  --glass-sheen: linear-gradient(135deg, #fffffff0 0%, #ffffff90 22%, #ffffff10 55%, #dce6ef30 100%);
-  --glass-edge: #ffffffa3;
-  --glass-shadow: 0 8px 24px #40566b0c, 0 1px 4px #40566b08, inset 0 1px 0 #ffffff, inset 1px 0 0 #ffffffcc, inset 0 -1px 0 #c7d4df30;
-  --glass-selected: #ffffffa8;
-  --input: #ffffff70; --input-focus: #ffffffa8;
-  --control-glass: #ffffff70; --control-glass-hover: #ffffffe0; --control-glass-edge: #ffffffb8;
+  --wallpaper: #f7f9fc;
+  --text: #23272c; --text-secondary: #626972; --muted: #737b85;
+  --glass: rgba(255,255,255,.24);
+  --glass-editor: rgba(255,255,255,.97);
+  --glass-sheen: linear-gradient(125deg,#ffffffdb,#ffffff35 28%,#ffffff08 62%,#ffffff50);
+  --glass-edge: rgba(255,255,255,.88);
+  --glass-inner-edge: rgba(255,255,255,.9);
+  --glass-shadow: 0 12px 38px #293e5b12, 0 1px 4px #293e5b0c, inset 0 1px 0 var(--glass-inner-edge), inset 1px 0 0 var(--glass-inner-edge);
+  --material-ribbon: linear-gradient(130deg,#cbd8e8,#f7fbff 40%,#b4c6dc 75%,#e4edf7);
+  --material-ribbon-alt: linear-gradient(155deg,#c6d6dc,#ffffff 48%,#cfdae6);
+  --line: #34445c18;
+  --glass-selected: #e1e8efb8;
+  --input: rgba(255,255,255,.52); --input-focus: rgba(255,255,255,.52);
+  --control-glass: rgba(255,255,255,.52); --control-glass-hover: #ffffffe0; --control-glass-edge: #ffffffb8;
   --control-glass-shadow: inset 0 1px 0 #ffffffd9, 0 1px 3px #26364712;
-  --tab-selected: #dce5ece8; --tab-marker: #526c80; --tab-edge: #8399aa;
+  --tab-selected: #e1e8efb8; --tab-marker: #758b9e; --tab-edge: #758b9e;
   --item-hover: #dce5ec66; --item-hover-edge: #94a7b84d; --button-hover-ink: #29495f;
   --icon-blue: #0071e3; --icon-blue-bg: #eaf3ff; --icon-green: #248565; --icon-green-bg: #e4f4ed; --icon-purple: #7957ca; --icon-purple-bg: #f0eafb; --icon-orange: #ad6a20; --icon-orange-bg: #fff0df;
   --danger: #b13c32; --success: #278766;
 }
 :root[data-theme="dark"] {
-  --wallpaper: radial-gradient(ellipse at 8% 8%, #475664 0%, #2b35434d 38%, transparent 65%), radial-gradient(ellipse at 94% 90%, #304353 0%, transparent 58%), linear-gradient(135deg, #202a35, #0e141c 52%, #202c38);
-  --glass: #151c244d;
-  --glass-editor: #1c2129f2;
-  --glass-sheen: linear-gradient(135deg, #e2efff20 0%, #d9e8fc0c 28%, #ffffff00 58%, #bdceda06 100%);
-  --glass-edge: #ffffff26;
-  --glass-shadow: 0 12px 36px #05090e38, 0 2px 6px #05090e20, inset 0 1px 0 #ffffff30, inset 1px 0 0 #ffffff10, inset 0 -1px 0 #ffffff08;
-  --glass-selected: #c0d5ff25;
-  --input: #0e172d42; --input-focus: #192538a8;
-  --control-glass: #d5e2f012; --control-glass-hover: #d5e2f024; --control-glass-edge: #ffffff28;
+  --wallpaper: #0b1018;
+  --text: #edf1f5; --text-secondary: #c0c7d1; --muted: #a6afbb;
+  --glass: rgba(17,25,37,.34);
+  --glass-editor: rgba(20,26,35,.97);
+  --glass-sheen: linear-gradient(125deg,#d9e9ff24,#ffffff04 36%,#ffffff00 65%,#a9d2ff0a);
+  --glass-edge: #d6e8ff2e;
+  --glass-inner-edge: #e1eeff30;
+  --glass-shadow: 0 16px 42px #00000050, 0 1px 4px #00000030, inset 0 1px 0 var(--glass-inner-edge), inset 1px 0 0 var(--glass-inner-edge);
+  --material-ribbon: linear-gradient(130deg,#172b44,#53748e 40%,#17273e 75%,#34435f);
+  --material-ribbon-alt: linear-gradient(155deg,#1d3442,#365a6f 48%,#161e31);
+  --line: #dae7ff20;
+  --glass-selected: #5c738954;
+  --input: #d9e8ff0b; --input-focus: #d9e8ff0b;
+  --control-glass: #d9e8ff0b; --control-glass-hover: #d5e2f024; --control-glass-edge: #ffffff28;
   --control-glass-shadow: inset 0 1px 0 #ffffff16, 0 1px 3px #00000025;
-  --tab-selected: #4a5a69e6; --tab-marker: #cadbe8; --tab-edge: #8fa4b6;
+  --tab-selected: #5c738954; --tab-marker: #a5bacb; --tab-edge: #a5bacb;
   --item-hover: #c7d8e514; --item-hover-edge: #b9ccdc38; --button-hover-ink: #e0edf5;
   --icon-blue: #6bb0ff; --icon-blue-bg: #243e60; --icon-green: #86d5b4; --icon-green-bg: #203f37; --icon-purple: #c2a7ff; --icon-purple-bg: #3a2f51; --icon-orange: #edbc79; --icon-orange-bg: #463728;
   --danger: #ffaaa0; --success: #7bd1aa;
 }
+/* Background objects sit behind the interactive shell and never capture input. */
+.material-backdrop { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.workspace { position: relative; z-index: 1; }
+.material-ribbon { position: absolute; border: 1px solid #ffffff24; box-shadow: inset 14px 12px 38px #ffffff26, 0 10px 26px #00000008; }
+.material-ribbon-left { width: 460px; height: 870px; left: -190px; top: -130px; border-radius: 48% 48% 44% 40%; background: var(--material-ribbon); transform: rotate(-34deg); }
+.material-ribbon-right { width: 410px; height: 920px; right: -260px; top: 15px; border-radius: 44%; background: var(--material-ribbon-alt); transform: rotate(32deg); }
+.material-light { position: absolute; width: 600px; height: 600px; left: 22%; top: -380px; background: radial-gradient(ellipse,#ffffff28,transparent 65%); }
+.sidebar, .topbar, .prompt-workspace .editor-layout > .inspector, dialog {
+  -webkit-backdrop-filter: blur(24px) saturate(115%);
+  backdrop-filter: blur(24px) saturate(115%);
+}
+/* The reading surface stays almost opaque; blur belongs to the glass shell. */
+.prompt-workspace .editor-card { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 8px 32px #0e22300c; }
 .brand-mark { background: linear-gradient(150deg, #5d9fff, #0063d8); box-shadow: 0 4px 12px #0071e32b, inset 0 1px 1px var(--surface); }
 .flow-icon { color: var(--icon-blue); background: var(--icon-blue-bg); }
 .flow-icon.green { color: var(--icon-green); background: var(--icon-green-bg); }

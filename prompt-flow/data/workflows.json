@@ -1,88 +1,92 @@
 {
   "version": 2,
-  "categories": [
-    "基础环境生成",
-    "功能开发",
-    "文档整理"
-  ],
   "categoryOrder": [
-    "基础环境生成",
-    "功能开发",
-    "文档整理",
+    "任务执行",
+    "配置Agent环境",
+    "规则审查",
     ""
+  ],
+  "categories": [
+    "配置Agent环境",
+    "任务执行",
+    "规则审查"
   ],
   "nodes": [
     {
       "id": "678b1d29-ffb9-413c-b63f-0f425ba9023f",
       "name": "生成基础约束文件",
       "description": "生成AGENT、REDME文件",
-      "prompts": [],
-      "category": "基础环境生成",
-      "color": "blue"
+      "color": "blue",
+      "category": "配置Agent环境",
+      "prompts": [
+        {
+          "id": "5e84ed86-5437-4352-a298-353b5e65866b",
+          "name": "全局规范的审查",
+          "content": "请审查{{审查对象及范围}}，判断其是否符合适用的专项规则和共用规范。本次只审查并提出修改建议，不修改被审对象。\n\n先按当前环境的工作入口确认对象的用途、类型和职责边界，发现并读取适用的专项规则、共用规范及必要引用。规则应按实际适用条件选择，不仅凭名称或关键词匹配，不用摘要替代必要正文。已读取且仍有效的内容直接复用；无法读取或存在歧义、冲突时，说明具体缺口及影响。\n\n以规则要求为检查主线，建立“要求—适用条件—对象位置—核查证据—判断”的对应关系，并据此逐项审查。复合要求拆开核对，条件性要求核实是否触发；除正文外，还要覆盖表格、示例、附录及必要关联内容。不能只检查显眼问题、熟悉维度或抽样后推定整体符合。\n\n每项要求分别判断为“符合、不符合、不适用、未能核实”。“符合”须有实际证据，“不适用”须有适用条件依据；资料不足、无法访问或尚未检查，不得判为符合或不适用。区分规则违反、可选优化和规则本身的歧义，不把个人偏好当作强制要求。\n\n完成后进行双向复核：从规则回查是否有要求未检查，从对象回查是否有内容未纳入适用规则审查；同时核对跨章节、跨文件的一致性及引用承接。发现遗漏就补查，发现判断有误就修正，不用“已全面审查”等声明替代覆盖证据。\n\n输出保持简洁：\n1. 总体结论：明确审查范围及符合程度，有未核实事项时限定结论。\n2. 问题清单：按影响程度列出具体位置、问题证据、对应规则及条款、实际影响和最小修改建议；相同根因合并，保留全部受影响位置。\n3. 覆盖与缺口：概括所用规则及已检查范围，列出未检查、未能核实和有争议的事项及原因。完整逐项对应关系默认不展开，需要时应能提供。\n\n无问题可报告无问题，但必须有覆盖依据；不得为凑数量制造问题，也不得把“审查已完成”表述为“对象全部符合”。",
+          "variableHeights": {
+            "审查对象及范围": 96
+          },
+          "variableValues": {
+            "审查对象及范围": ""
+          }
+        }
+      ]
     },
     {
       "id": "a46af647-a383-4127-a54d-27afcc30f4c9",
       "name": "生成页面约束文件",
       "description": "生成页面DESIGN约束文件",
-      "prompts": [],
-      "category": "基础环境生成",
-      "color": "blue"
+      "color": "blue",
+      "category": "配置Agent环境",
+      "prompts": []
     },
     {
       "id": "90d5b053-c32d-4161-8fde-f08aaa35fa6c",
       "name": "MCP配置生成",
       "description": "接入项目所需要的MCP能力",
-      "prompts": [],
-      "category": "基础环境生成",
-      "color": "blue"
+      "color": "blue",
+      "category": "配置Agent环境",
+      "prompts": []
     },
     {
       "id": "f632e25e-b496-4e81-bd0d-10364d932903",
       "name": "需求闭环",
       "description": "",
-      "prompts": [],
-      "category": "功能开发",
-      "color": "green"
+      "color": "green",
+      "category": "任务执行",
+      "prompts": []
     },
     {
       "id": "cdc5cb82-89a9-4930-8f6d-ee8e08cf7f89",
       "name": "开发方案",
       "description": "",
-      "prompts": [],
-      "category": "功能开发",
-      "color": "green"
+      "color": "green",
+      "category": "任务执行",
+      "prompts": []
     },
     {
       "id": "eb6b7b22-a2f1-4afe-bb0f-2006bc4c2812",
       "name": "开发实施",
       "description": "",
-      "prompts": [],
-      "category": "功能开发",
-      "color": "green"
+      "color": "green",
+      "category": "任务执行",
+      "prompts": []
     },
     {
       "id": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
       "name": "结果验收",
       "description": "",
-      "prompts": [],
-      "category": "功能开发",
-      "color": "green"
+      "color": "green",
+      "category": "任务执行",
+      "prompts": []
     },
     {
       "id": "bfc71d73-8a0b-4f63-9f51-a0c2ab99541a",
-      "name": "重复审查",
+      "name": "通用审查",
       "description": "文档边界清晰、内容精简",
-      "prompts": [],
-      "category": "文档整理",
-      "color": "orange"
-    },
-    {
-      "id": "672c7f86-5836-43af-9c5c-06bd572f9c2a",
-      "name": "编排清晰",
-      "description": "文档符合阅读者逻辑",
-      "prompts": [],
-      "category": "文档整理",
-      "color": "orange"
+      "color": "orange",
+      "category": "规则审查",
+      "prompts": []
     }
   ]
 }
