@@ -13,11 +13,11 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Exercise the shipped shell entry in a separate checkout and data directory.
 test('service script lifecycle, PID protection, conflicts and graceful save', { timeout: 90000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'prompt-flow-service-'));
-  for (const path of ['start.sh', 'scripts', 'server.mjs', 'schema.mjs', 'public']) {
+  for (const path of ['start.sh', 'scripts', 'server.mjs', 'schema.mjs', 'category-store.mjs', 'public']) {
     await cp(join(root, path), join(directory, path), { recursive: true });
   }
   await mkdir(join(directory, 'data'));
-  await writeFile(join(directory, 'data/workflows.json'), JSON.stringify({ version: 1, flows: [] }));
+  await writeFile(join(directory, 'data/workflows.json'), JSON.stringify({ version: 2, nodes: [] }));
   const occupied = http.createServer((req, res) => res.end('other service'));
   await new Promise((resolve) => occupied.listen(0, '127.0.0.1', resolve));
   const occupiedPort = occupied.address().port;
@@ -64,7 +64,7 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     assert.notEqual((await state()).pid, first.pid);
 
     const current = await (await fetch(`http://127.0.0.1:${port}/api/store`)).json();
-    const saved = { version: 1, flows: [{ id: 'saved', name: '停服期间完成保存', description: '', color: 'blue', nodes: [] }] };
+    const saved = { version: 2, nodes: [{ id: 'saved', name: '停服期间完成保存', description: '', color: 'blue', prompts: [] }] };
     const body = JSON.stringify({ revision: current.revision, data: saved });
     const previousStops = (await readFile(join(directory, 'logs/server.log'), 'utf8')).split('正在停止').length;
     let request;

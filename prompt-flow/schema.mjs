@@ -1,5 +1,5 @@
 // Shared by the browser import boundary and the file API. Array order is node order.
-export function validateStore(data) {
+function validateLegacyStore(data) {
   const fail = (message) => { throw new Error(message); };
   const string = (value, label, max, required = false) => {
     if (typeof value !== 'string' || value.length > max || (required && !value.trim())) {
@@ -49,4 +49,67 @@ export function validateStore(data) {
     }
   }
   return data;
+}
+
+
+export function validateStore(data) {
+  if (!data || data.version !== 2 || !Array.isArray(data.nodes)) throw new Error('需要 version 为 2 的分类/节点数据');
+  if (data.nodes.length > 10000) throw new Error('最多支持 10000 个节点');
+  const ids = new Set();
+  const text = (value, max, label, required = false) => {
+    if (typeof value !== 'string' || value.length > max || (required && !value.trim())) throw new Error(`${label}格式不正确`);
+  };
+  for (const key of ['categories', 'categoryOrder']) {
+    if (data[key] !== undefined) {
+      if (!Array.isArray(data[key]) || data[key].length > 1001) throw new Error('分类必须是数组且不超过 1001 项');
+      for (const name of data[key]) text(name, 120, '分类', key === 'categories');
+      if (new Set(data[key]).size !== data[key].length) throw new Error('分类不能重复');
+    }
+  }
+  const identity = (item) => {
+    if (!item || typeof item !== 'object') throw new Error('数据项必须是对象');
+    text(item.id, 100, '标识', true); text(item.name, 120, '名称', true);
+    if (ids.has(item.id)) throw new Error('数据中存在重复标识');
+    ids.add(item.id);
+  };
+  for (const node of data.nodes) {
+    identity(node); text(node.description, 2000, '节点描述');
+    if (node.category !== undefined) text(node.category, 120, '分类');
+    if (!['blue', 'purple', 'green', 'orange'].includes(node.color)) throw new Error('节点颜色不正确');
+    if (!Array.isArray(node.prompts) || node.prompts.length > 100) throw new Error('提示词必须是数组且不超过 100 项');
+    for (const prompt of node.prompts) {
+      identity(prompt); text(prompt.content, 100000, '提示词正文');
+      // Optional for existing files; each variable stores a plain string value.
+      if (prompt.variableHeights !== undefined) {
+        const heights = prompt.variableHeights;
+        if (!heights || typeof heights !== 'object' || Array.isArray(heights)) throw new Error('变量高度必须是对象');
+        for (const [name, height] of Object.entries(heights)) {
+          text(name, 100000, '变量名称', true);
+          if (!Number.isInteger(height) || height < 96 || height > 10000) throw new Error('变量高度必须是 96 到 10000 的整数');
+        }
+      }
+      if (prompt.variableValues !== undefined) {
+        const values = prompt.variableValues;
+        if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('变量值必须是对象');
+        for (const [name, value] of Object.entries(values)) {
+          text(name, 100000, '变量名称', true);
+          text(value, 100000, '变量值');
+        }
+      }
+    }
+  }
+  return data;
+}
+
+export function migrateStore(input) {
+  if (input?.version === 2) return validateStore(input);
+  validateLegacyStore(input);
+  const categories = [], nodes = [];
+  for (const flow of input.flows) {
+    let name = flow.name.trim(), suffix = 2;
+    while (categories.includes(name)) name = `${flow.name.trim().slice(0, 110)} (${suffix++})`;
+    categories.push(name);
+    for (const node of flow.nodes) nodes.push({ ...node, category: name, color: flow.color, prompts: node.prompts.map((prompt) => ({ ...prompt })) });
+  }
+  return validateStore({ version: 2, categories, categoryOrder: [...categories, ''], nodes });
 }

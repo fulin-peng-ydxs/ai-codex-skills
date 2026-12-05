@@ -66,16 +66,13 @@ export function createApp({ dataFile = join(root, 'data/workflows.json') } = {})
           }
           // Normalize storage to the documented hierarchy; unknown import fields are ignored.
           const clean = {
-            version: 1,
+            version: 2,
             ...(payload.data.categoryOrder !== undefined ? { categoryOrder: payload.data.categoryOrder } : {}),
             ...(payload.data.categories !== undefined ? { categories: payload.data.categories } : {}),
-            flows: payload.data.flows.map(({ id, name, description, color, category, nodes }) => ({
+            nodes: payload.data.nodes.map(({ id, name, description, color, category, prompts }) => ({
               id, name, description, color,
               ...(category !== undefined ? { category } : {}),
-              nodes: nodes.map(({ id, name, description, prompts }) => ({
-                id, name, description,
-                prompts: prompts.map(({ id, name, content }) => ({ id, name, content })),
-              })),
+              prompts: prompts.map(({ id, name, content, variableValues, variableHeights }) => ({ id, name, content, ...(variableHeights !== undefined ? { variableHeights } : {}), ...(variableValues !== undefined ? { variableValues } : {}) })),
             })),
           };
           const text = JSON.stringify(clean, null, 2) + '\n';
