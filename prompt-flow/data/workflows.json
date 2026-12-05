@@ -63,6 +63,27 @@
           "prompts": []
         }
       ]
+    },
+    {
+      "id": "58de5ffe-8054-4520-9825-4c179786fd90",
+      "name": "文档整理",
+      "description": "",
+      "color": "orange",
+      "category": "系统开发",
+      "nodes": [
+        {
+          "id": "bfc71d73-8a0b-4f63-9f51-a0c2ab99541a",
+          "name": "重复审查",
+          "description": "文档边界清晰、内容精简",
+          "prompts": []
+        },
+        {
+          "id": "672c7f86-5836-43af-9c5c-06bd572f9c2a",
+          "name": "编排清晰",
+          "description": "文档符合阅读者逻辑",
+          "prompts": []
+        }
+      ]
     }
   ]
 }
