@@ -37,7 +37,7 @@
 
 ### 原型呈现与模拟
 
-按[交互设计清单](../../common/implementation/interaction-design.md)处理适用的任务状态和交互边界。
+按[交互设计清单](../frontend-design/interaction-design.md)处理适用的任务状态和交互边界。
 
 布局重构或同类页面批量调整时，先制作或修改代表性页面，用 HTML 实际渲染与交互或结构图状态走读核对所选场景的任务路径与区域边界，修正问题后推广至其他受影响页面。
 
