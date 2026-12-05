@@ -143,4 +143,4 @@ Codex问询桥接依赖已安装CLI和可读的原生会话历史；缺少有效
 
 普通本地命令仍服从宿主原权限；任意可执行程序、文件工具、SQL/API及持续write_stdin输入未形成完整覆盖。不提供同账号防篡改或系统级隔离。脚本捕获的错误统一阻止，但宿主对脚本启动失败、超时或未覆盖路径可能继续执行；因此必须分别验证适配器和真实宿主。
 
-协议与限制见[Codex Hooks](https://learn.chatgpt.com/docs/hooks)、[Claude Hooks](https://code.claude.com/docs/en/hooks)。验收按上述初始化接入步骤执行；模拟事件不能冒充真实客户端验收。Windows/PowerShell不属于当前支持的命令入口。
+协议与限制见[Codex Hooks](https://learn.chatgpt.com/docs/hooks)、[Claude Hooks](https://code.claude.com/docs/en/hooks)。接入判据与取证条件使用上述初始化接入步骤，核验已有结果，只补受影响或缺少有效证据的部分，不因验收重新初始化；模拟事件不能冒充真实客户端验收。Windows/PowerShell不属于当前支持的命令入口。

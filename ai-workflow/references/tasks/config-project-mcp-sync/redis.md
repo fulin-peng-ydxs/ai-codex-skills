@@ -37,4 +37,4 @@ SET/DEL 等写操作受写入开关控制，`dry_run` 默认 `true`。`execute_c
 
 ## 故障定位
 
-`ERR AUTH ... without any password configured` 表示配置密码与服务端无密码状态不匹配，核实后使用空字符串；`NOAUTH` 表示服务端要求认证，应补齐正确密码。连接超时核对实际 Redis 地址、端口和服务状态；编译问题核对 JDK 与 `JAVA_HOME`。
+`ERR AUTH ... without any password configured` 表示配置密码与服务端无密码状态不匹配，核实后使用空字符串；`NOAUTH` 表示服务端要求认证，应补齐正确密码。

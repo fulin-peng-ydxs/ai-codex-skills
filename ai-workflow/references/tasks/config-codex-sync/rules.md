@@ -17,7 +17,7 @@
 | `ai-workflow` 整包 | Codex 的 `skills/ai-workflow/` | Claude 的 `skills/ai-workflow/` |
 | 协作入口 | 本包根 [AGENTS.md](../../../AGENTS.md) | Codex 的 `AGENTS.md`、Claude 的 `CLAUDE.md` |
 
-默认根目录为 `~/.codex/`、`~/.claude/`；用户指定位置或有效环境配置优先。目标副本不反向作为维护源，其他技能、宿主配置和自动化不在同步范围。
+默认根目录为 `~/.codex/`、`~/.claude/`；用户指定位置或有效环境配置优先。目标副本不反向作为维护源。
 
 同步后的文件状态与宿主加载状态分别判断；文件更新不等于宿主已重新加载。
 

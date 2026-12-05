@@ -1,4 +1,6 @@
-# Python 验证
+# Python 项目命令识别
+
+用于维护项目协作入口时识别 Python 技术栈、命令候选及需记录的项目差异。
 
 ## 识别
 
@@ -11,11 +13,11 @@
 - `README.md`、启动脚本、Docker 文件或进程配置：确认服务生命周期。
 - 测试配置：确认测试路径和命令范围。
 
-## 验证
+## 命令选择
 
 优先使用仓库明确指定的 Python 命令；未指定时再使用 `python`。
 
-常见命令：
+按实际项目入口核实以下命令候选：
 
 - 环境：`python --version`
 - 包工具：`python -m pip --version`
@@ -23,10 +25,8 @@
 - 测试：`python -m pytest -q` 或配置中明确的测试路径。
 - Lint：仅当 Ruff 已配置或声明依赖时执行 `python -m ruff check .`。
 - 构建：仅当项目声明可打包且 `build` 可用或已声明时执行 `python -m build`。
-- 本地启动：优先使用仓库脚本；否则只有从代码确认入口后，才使用 `python -m <package>.cli serve`、`uvicorn module:app`、`fastapi dev`、`python manage.py runserver` 等框架命令。
+- 本地启动：优先使用仓库脚本；否则只有从代码确认入口后，才使用 `python -m <package>.cli serve`、`uvicorn module:app`、`fastapi dev`、`python manage.py runserver` 等框架命令，不根据目录名猜测。
 
 ## 技术栈特有记录
 
 Python 项目补充 `pyproject.toml` 声明的 Python 要求范围、测试路径及范围；外部服务只有配置或文档能证明项目依赖时才写入。
-
-不要根据目录名猜框架命令；必须从代码、脚本或文档确认入口。

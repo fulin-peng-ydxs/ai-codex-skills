@@ -1,4 +1,6 @@
-# Java 验证
+# Java 项目命令识别
+
+用于维护项目协作入口时识别 Java 技术栈、命令候选及需记录的项目差异。
 
 ## 识别
 
@@ -10,7 +12,7 @@
 - Gradle 构建文件：确认 toolchain、插件、任务和 wrapper。
 - `.java-version`、`.sdkmanrc`、Docker 文件、README 和启动脚本。
 
-## 验证
+## 命令选择
 
 优先使用 wrapper：
 
@@ -19,7 +21,7 @@
 
 只有没有 wrapper 且仓库文档允许时，才使用全局 `mvn` 或 `gradle`。
 
-常见命令：
+按实际项目入口核实以下命令候选：
 
 - 环境：`java -version`
 - 构建工具：`./mvnw -version`、`mvn -version`、`./gradlew --version` 或 `gradle --version`

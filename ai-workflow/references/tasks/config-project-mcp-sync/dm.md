@@ -39,4 +39,4 @@ javac -encoding UTF-8 -cp "$DM_JDBC_JAR" -d build/classes src/main/java/com/gzzn
 
 ## 故障定位
 
-找不到驱动时检查项目 `pom.xml` 中的 `com.dm:dm8-jdbc` 或 `com.dameng:Dm8JdbcDriver`，在依赖获取授权内执行 `mvn dependency:resolve`，或使用已有驱动绝对路径。连接超时核对实际 DM 地址与端口；认证或模式访问失败核对同一数据源的用户、密码和模式权限。`health_check` 返回已连接但 `SET SCHEMA` 失败时，不算目标模式健康通过。
+找不到驱动时检查项目 `pom.xml` 中的 `com.dm:dm8-jdbc` 或 `com.dameng:Dm8JdbcDriver`，在依赖获取授权内执行 `mvn dependency:resolve`，或使用已有驱动绝对路径。模式访问失败须核对同一数据源的模式权限。`health_check` 返回已连接但 `SET SCHEMA` 失败时，不算目标模式健康通过。

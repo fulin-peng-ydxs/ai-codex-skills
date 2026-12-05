@@ -1,4 +1,6 @@
-# Vue / Node 验证
+# Vue / Node 项目命令识别
+
+用于维护项目协作入口时识别 Vue / Node 技术栈、命令候选及需记录的项目差异。
 
 ## 识别
 
@@ -10,11 +12,11 @@
 - 锁文件以确认包管理器：`package-lock.json`、`npm-shrinkwrap.json`、`pnpm-lock.yaml`、`yarn.lock`、`bun.lockb`、`bun.lock`。
 - `vite.config.*`、`nuxt.config.*`、`.nvmrc`、`.node-version`、`volta`、`engines`、README 和启动脚本。
 
-## 验证
+## 命令选择
 
 使用锁文件对应的包管理器。不要因为本机装了其他包管理器就切换。
 
-常见命令：
+按实际项目入口核实以下命令候选：
 
 - 环境：`node --version`
 - 包管理器：`npm --version`、`pnpm --version`、`yarn --version` 或 `bun --version`
@@ -27,5 +29,3 @@
 ## 技术栈特有记录
 
 Vue / Node 项目补充 `.nvmrc`、`.node-version`、`engines`、`volta` 或 README 中的 Node 要求、包管理器与锁文件策略，以及经验证的开发服务器端口和代理行为。
-
-`package.json` 中存在脚本只是候选命令证据，不代表已验证可用。
