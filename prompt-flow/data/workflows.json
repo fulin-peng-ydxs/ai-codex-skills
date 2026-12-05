@@ -78,7 +78,13 @@
       "description": "",
       "color": "green",
       "category": "任务执行",
-      "prompts": []
+      "prompts": [
+        {
+          "id": "da33b71e-3b17-410e-b567-2d9c3d6e8d03",
+          "name": "功能开发报告",
+          "content": ""
+        }
+      ]
     },
     {
       "id": "bfc71d73-8a0b-4f63-9f51-a0c2ab99541a",
