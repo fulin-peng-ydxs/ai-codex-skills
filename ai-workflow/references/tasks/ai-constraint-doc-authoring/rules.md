@@ -17,7 +17,7 @@
 ### 项目依据与命令
 
 - **从实际入口和实现核实项目依据。** 读取现有协作入口、README、设计/架构、源码及构建、启动、测试配置。技术栈补充按实际选择[Python](languages/python.md)、[Vue/Node](languages/vue.md)、[Java](languages/java.md)。
-- **核实命令候选的可用性。** 命令候选可由 `scripts/detect_project_commands.py <repo-root>` 发现；候选不证明可运行。正式日常命令的来源、执行证据和落地条件使用[项目命令要求](../../common/verification/project-command-rules.md)，导航修改不触发无关命令执行。
+- **核实命令候选的可用性。** 命令候选可由 `scripts/detect_project_commands.py <repo-root>` 发现；候选不证明可运行。正式日常命令的来源、执行证据和落地条件使用[项目命令落地要求](../../common/verification/project-command-rules.md)，导航修改不触发无关命令执行。
 
 ### 项目条件与覆盖
 
