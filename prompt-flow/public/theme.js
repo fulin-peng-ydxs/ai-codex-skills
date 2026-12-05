@@ -2,6 +2,9 @@
 // Like stocks, keep the three-way preference separate from the effective palette.
 (() => {
   const storageKey = 'prompt-flow-theme';
+  const paletteKey = 'prompt-flow-palette';
+  const normalizePalette = (value) => value === 'purple' ? 'purple' : 'mist';
+  let palette = 'mist';
   const normalize = (value) => ['light', 'dark', 'system'].includes(value) ? value : 'system';
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
   let mode = 'system';
@@ -9,6 +12,7 @@
   let listening = false;
   try {
     mode = normalize(window.localStorage.getItem(storageKey));
+    palette = normalizePalette(window.localStorage.getItem(paletteKey));
   } catch {
     storageAvailable = false;
   }
@@ -17,7 +21,14 @@
     const dark = mode === 'dark' || (mode === 'system' && media?.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.dataset.themeMode = mode;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#161a22' : '#f5f6fa');
+    document.documentElement.dataset.palette = palette;
+    const paletteName = document.querySelector('#palette-name');
+    if (paletteName) paletteName.textContent = palette === 'purple' ? '深空紫' : '冷雾';
+    document.querySelector('#palette-trigger')?.setAttribute('aria-label', `颜色主题：${palette === 'purple' ? '深空紫' : '冷雾'}`);
+    document.querySelectorAll('[data-palette-option]').forEach((option) => {
+      option.setAttribute('aria-checked', String(option.dataset.paletteOption === palette));
+    });
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? (palette === 'purple' ? '#050308' : '#0b1018') : (palette === 'purple' ? '#faf8fd' : '#f7f9fc'));
     const button = document.querySelector('#theme-toggle');
     const names = { light: '白天', dark: '夜间', system: '自动' };
     const next = { light: 'dark', dark: 'system', system: 'light' };
@@ -29,7 +40,8 @@
     const hint = document.querySelector('#theme-hint');
     if (hint) {
       const text = mode === 'system' ? `跟随系统 · 当前${dark ? '夜间' : '白天'}` : `已使用${dark ? '夜间' : '白天'}外观`;
-      hint.textContent = storageAvailable ? text : `${text}；偏好无法保存，刷新后需重新选择`;
+      const appearance = `${palette === 'purple' ? '深空紫' : '冷雾'}；${text}`;
+      hint.textContent = storageAvailable ? appearance : `${appearance}；偏好无法保存，刷新后需重新选择`;
     }
   }
 
@@ -51,6 +63,38 @@
   apply();
   document.addEventListener('DOMContentLoaded', () => {
     render();
+    const trigger = document.querySelector('#palette-trigger');
+    const menu = document.querySelector('#palette-menu');
+    const options = [...document.querySelectorAll('[data-palette-option]')];
+    function positionMenu() {
+      const rect = trigger.getBoundingClientRect();
+      menu.style.top = `${rect.bottom + 10}px`;
+      menu.style.left = `${Math.max(8, Math.min(rect.right - 216, window.innerWidth - 224))}px`;
+    }
+    menu?.addEventListener('beforetoggle', (event) => {
+      if (event.newState === 'open') positionMenu();
+    });
+    menu?.addEventListener('toggle', (event) => {
+      trigger.setAttribute('aria-expanded', String(event.newState === 'open'));
+      if (event.newState === 'open') options.find((option) => option.dataset.paletteOption === palette)?.focus();
+    });
+    window.addEventListener('resize', () => { if (menu?.matches(':popover-open')) positionMenu(); });
+    options.forEach((option, index) => {
+      option.addEventListener('click', () => {
+        palette = normalizePalette(option.dataset.paletteOption);
+        try {
+          window.localStorage.setItem(paletteKey, palette);
+          storageAvailable = true;
+        } catch { storageAvailable = false; }
+        render();
+        menu.hidePopover();
+        trigger.focus();
+      });
+      option.addEventListener('keydown', (event) => {
+        const target = { ArrowDown: (index + 1) % options.length, ArrowUp: (index + options.length - 1) % options.length, Home: 0, End: options.length - 1 }[event.key];
+        if (target !== undefined) { event.preventDefault(); options[target].focus(); }
+      });
+    });
     document.querySelector('#theme-toggle')?.addEventListener('click', () => {
       mode = { light: 'dark', dark: 'system', system: 'light' }[mode];
       try {
@@ -63,9 +107,12 @@
     });
   });
   window.addEventListener('storage', (event) => {
-    if (event.key === storageKey || event.key === null) {
-      mode = normalize(event.newValue);
-      apply();
+    if (event.key === null) {
+      mode = 'system'; palette = 'mist'; apply();
+    } else if (event.key === storageKey) {
+      mode = normalize(event.newValue); apply();
+    } else if (event.key === paletteKey) {
+      palette = normalizePalette(event.newValue); render();
     }
   });
 })();

@@ -7,8 +7,9 @@ const source = await readFile(new URL('./public/theme.js', import.meta.url), 'ut
 
 // Run the shipped first-paint script against controlled browser event boundaries.
 // Visual appearance and native radio interaction are verified in the browser.
-function browser({ saved = null, dark = false, denied = false, mediaAvailable = true } = {}) {
+function browser({ saved = null, palette = null, dark = false, denied = false, mediaAvailable = true } = {}) {
   const storage = new Map(saved === null ? [] : [['prompt-flow-theme', saved]]);
+  if (palette !== null) storage.set('prompt-flow-palette', palette);
   const listeners = new Set();
   const windowEvents = {};
   const documentEvents = {};
@@ -16,6 +17,10 @@ function browser({ saved = null, dark = false, denied = false, mediaAvailable = 
     setAttribute(name, value) { this[name] = value; },
     addEventListener(name, handler) { this[name] = handler; },
   };
+  const paletteName = { textContent: '' };
+  const trigger = { ...button, focus() { this.focused = true; } };
+  const menu = { ...button, hidePopover() { this.closed = true; } };
+  const options = ['mist', 'purple'].map(value => ({ ...button, dataset: { paletteOption: value }, focus() { this.focused = true; } }));
   const hint = { textContent: '' };
   const meta = { setAttribute(name, value) { this[name] = value; } };
   const root = { dataset: {} };
@@ -36,14 +41,16 @@ function browser({ saved = null, dark = false, denied = false, mediaAvailable = 
     },
     document: {
       documentElement: root,
-      querySelector(selector) { return selector.startsWith('meta') ? meta : !mounted ? null : selector === '#theme-toggle' ? button : hint; },
+      querySelector(selector) { return selector.startsWith('meta') ? meta : !mounted ? null : selector === '#theme-toggle' ? button : selector === '#palette-name' ? paletteName : selector === '#palette-trigger' ? trigger : selector === '#palette-menu' ? menu : hint; },
 
+      querySelectorAll() { return mounted ? options : []; },
       addEventListener(name, handler) { documentEvents[name] = handler; },
     },
   };
   vm.runInNewContext(source, context);
   return {
-    root, meta, storage, listeners, hint,
+    root, meta, storage, listeners, hint, paletteName, options, trigger, menu,
+    choosePalette(value) { options.find(option => option.dataset.paletteOption === value).click(); },
     mount() { mounted = true; documentEvents.DOMContentLoaded(); },
     choose(value) {
       for (let count = 0; root.dataset.themeMode !== value && count < 3; count++) button.click();
@@ -59,7 +66,7 @@ test('first paint restores intent; automatic mode responds to system changes', (
   const page = browser({ dark: true });
   assert.equal(page.root.dataset.themeMode, 'system');
   assert.equal(page.root.dataset.theme, 'dark');
-  assert.equal(page.meta.content, '#161a22');
+  assert.equal(page.meta.content, '#0b1018');
   page.mount();
   page.system(false);
   assert.equal(page.root.dataset.theme, 'light');
@@ -109,4 +116,51 @@ test('invalid or unavailable preferences fall back safely without blocking contr
   page.choose('dark');
   assert.equal(page.root.dataset.theme, 'dark');
   assert.match(page.hint.textContent, /偏好无法保存/);
+});
+
+
+test('palette restores before paint and persists without changing appearance mode', () => {
+  const page = browser({ saved: 'dark', palette: 'purple' });
+  assert.equal(page.root.dataset.palette, 'purple');
+  assert.equal(page.meta.content, '#050308');
+  page.mount();
+  assert.equal(page.paletteName.textContent, '深空紫');
+  page.choosePalette('mist');
+  assert.equal(page.root.dataset.themeMode, 'dark');
+  assert.equal(page.storage.get('prompt-flow-palette'), 'mist');
+  page.choosePalette('purple');
+  const reload = browser({ saved: page.storage.get('prompt-flow-theme'), palette: page.storage.get('prompt-flow-palette') });
+  assert.equal(reload.root.dataset.palette, 'purple');
+  page.choose('light');
+  assert.equal(page.root.dataset.palette, 'purple');
+  assert.equal(page.meta.content, '#faf8fd');
+});
+
+test('palette sync, invalid preferences and storage denial keep controls usable', () => {
+  assert.equal(browser({ palette: 'invalid' }).root.dataset.palette, 'mist');
+  const page = browser({ dark: true }); page.mount();
+  page.sync('purple', 'prompt-flow-palette');
+  assert.equal(page.paletteName.textContent, '深空紫');
+  assert.equal(page.root.dataset.themeMode, 'system');
+  page.system(false);
+  assert.equal(page.root.dataset.palette, 'purple');
+  assert.equal(page.root.dataset.theme, 'light');
+  page.sync(null, null);
+  assert.equal(page.paletteName.textContent, '冷雾');
+  const denied = browser({ denied: true }); denied.mount(); denied.choosePalette('purple');
+  assert.equal(denied.root.dataset.palette, 'purple');
+  assert.match(denied.hint.textContent, /偏好无法保存/);
+});
+
+ test('palette selection updates radio state, closes menu and restores trigger focus', () => {
+  const page = browser(); page.mount();
+  page.choosePalette('purple');
+  assert.equal(page.options[0]['aria-checked'], 'false');
+  assert.equal(page.options[1]['aria-checked'], 'true');
+  assert.equal(page.menu.closed, true);
+  assert.equal(page.trigger.focused, true);
+  let prevented = false;
+  page.options[0].keydown({key: 'ArrowDown', preventDefault() { prevented = true; }});
+  assert.equal(prevented, true);
+  assert.equal(page.options[1].focused, true);
 });
