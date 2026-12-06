@@ -3,13 +3,11 @@
   "categoryOrder": [
     "任务执行",
     "配置Agent环境",
-    "规则审查",
     ""
   ],
   "categories": [
     "配置Agent环境",
-    "任务执行",
-    "规则审查"
+    "任务执行"
   ],
   "nodes": [
     {
@@ -87,11 +85,11 @@
       ]
     },
     {
-      "id": "bfc71d73-8a0b-4f63-9f51-a0c2ab99541a",
-      "name": "通用审查",
-      "description": "文档边界清晰、内容精简",
-      "color": "orange",
-      "category": "规则审查",
+      "id": "585b2354-6b95-4e5e-8b85-7baddd5e0dd1",
+      "name": "优化检查",
+      "description": "基于实际结果对Agent的能力配置进行优化",
+      "color": "blue",
+      "category": "任务执行",
       "prompts": []
     }
   ]
