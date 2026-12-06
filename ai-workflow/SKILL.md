@@ -71,7 +71,7 @@ description: 适用条件：组织需求分析、方案制定、实施和验收�
 | 用户可见过程 | 按复杂度反馈关键进展、选择、异常和依据 | 增加节点、角色、审查及退回状态，由主 Agent 统一反馈 |
 | 过程交付 | 优先复用对话、工具结果和已有成果，不默认新建过程文件 | 执行中保存真实交接材料，交付统一、可打开的复盘入口 |
 
-协作派发前完整读取[多 Agent 协作要求](references/common/execution/multi-agent-collaboration.md)，按其角色、记录与交接条件执行。受派发子 Agent 按指定节点和角色工作，读取本技能或收到含技能名的任务不触发再次组队。
+协作派发前完整读取[多 Agent 协作要求](references/common/execution/multi-agent-collaboration.md)，按其角色、记录与交接条件执行。受派发子 Agent 读取本技能或收到含技能名的任务不触发再次组队。
 
 ### 规则选用与路径
 
