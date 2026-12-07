@@ -1,9 +1,11 @@
 import { validateStore, migrateStore } from '/schema.mjs';
+import { renderMarkdown } from '/markdown.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const paths = {
+  document: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>',
   flow: '<rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/><path d="M9 6h6a3 3 0 0 1 3 3v6M6 9v6a3 3 0 0 0 3 3h6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   edit: '<path d="m14 5 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14v6Z"/>',
@@ -19,7 +21,12 @@ const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 const iconButton = (action, label, glyph, disabled = false) => `<button class="icon-button" data-action="${action}" title="${label}" aria-label="${label}" ${disabled ? 'disabled' : ''}>${icon(glyph)}</button>`;
 const id = () => crypto.randomUUID();
 let data = null;
-let revision = '';
+// Persistence state is shared in shape, while each document keeps its own revision and draft.
+const draft = (endpoint, label) => ({ endpoint, label, revision: '', dirty: false, editVersion: 0, saving: false, conflict: false, failure: '', loaded: false, loading: false });
+const storeDraft = draft('/api/store', '节点');
+const guideDraft = { ...draft('/api/guide', '使用指南'), content: '' };
+let guideSelected = true;
+let guideView = 'preview';
 let nodeId, promptId;
 const collapsedCategories = new Set();
 try { for (const name of JSON.parse(localStorage.getItem('prompt-flow-collapsed') || '[]')) collapsedCategories.add(name); } catch {}
@@ -29,10 +36,6 @@ const categoryGroups = () => {
   const names = new Set([...categories(), ...(data.nodes.some((entry) => !flowCategory(entry)) ? [''] : [])]);
   return [...new Set([...(data.categoryOrder || []).filter((name) => names.has(name)), ...names])];
 };
-let dirty = false;
-let editVersion = 0;
-let saving = false;
-let conflict = false;
 let saveTimer, toastTimer;
 let view = 'edit';
 let promptTabsObserver;
@@ -58,18 +61,24 @@ function notify(message) {
   toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 2800);
 }
 
-function status(text, className = '') {
-  $('#save-status').textContent = text;
-  $('#save-status').className = className;
+function updateSaveFeedback() {
+  const resources = [storeDraft, guideDraft];
+  const failures = resources.filter((entry) => entry.failure);
+  const saving = resources.some((entry) => entry.saving);
+  const pending = resources.some((entry) => entry.dirty);
+  const loading = resources.some((entry) => entry.loading);
+  $('#save-status').textContent = failures.length ? '部分内容尚未保存或加载' : saving ? '正在保存…' : pending ? '等待保存…' : loading ? '正在加载…' : '所有更改已保存';
+  $('#save-status').className = failures.length ? 'failed' : pending || saving || loading ? '' : 'saved';
+  $('#error-banner').textContent = failures.map((entry) => `${entry.label}：${entry.failure}`).join(' ');
+  $('#error-banner').hidden = !failures.length;
+  const loadFailed = resources.some((entry) => entry.failure && !entry.loaded);
+  $('#retry-save').textContent = loadFailed ? '重试加载' : '重试保存';
+  $('#retry-save').hidden = !loadFailed && !resources.some((entry) => entry.dirty && entry.failure && !entry.conflict);
+  $('#reload-data').hidden = !resources.some((entry) => entry.conflict);
 }
 
-function error(message) {
-  $('#error-banner').textContent = message;
-  $('#error-banner').hidden = !message;
-}
-
-async function request(options = {}) {
-  const response = await fetch('/api/store', { ...options, signal: AbortSignal.timeout(10000) });
+async function request(endpoint, options = {}) {
+  const response = await fetch(endpoint, { ...options, signal: AbortSignal.timeout(10000) });
   const result = await response.json();
   if (!response.ok) {
     const failure = new Error(result.error || '请求失败');
@@ -79,67 +88,76 @@ async function request(options = {}) {
   return result;
 }
 
-// One in-flight snapshot at a time; edits made during a write are saved next.
-async function save() {
-  clearTimeout(saveTimer);
-  if (!dirty || saving || conflict || !data) return;
-  saving = true;
-  const snapshotVersion = editVersion;
-  status('正在保存…');
+// One in-flight snapshot per resource; edits during a write are saved next.
+async function persist(resource, payload) {
+  if (!resource.dirty || resource.saving || resource.conflict || !resource.loaded) return;
+  resource.saving = true;
+  const snapshotVersion = resource.editVersion;
+  updateSaveFeedback();
   let succeeded = false;
   try {
-    const result = await request({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, revision }) });
-    revision = result.revision;
-    dirty = editVersion !== snapshotVersion;
-    status(dirty ? '等待保存…' : '所有更改已保存', dirty ? '' : 'saved');
-    error('');
-    $('#retry-save').hidden = true;
-    $('#reload-data').hidden = true;
+    const result = await request(resource.endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, revision: resource.revision }) });
+    resource.revision = result.revision;
+    resource.dirty = resource.editVersion !== snapshotVersion;
+    resource.failure = '';
     succeeded = true;
   } catch (failure) {
-    conflict = failure.status === 409;
-    status('更改尚未保存', 'failed');
-    error(conflict ? failure.message : `${failure.message} 请重试保存，或导出 JSON 保留当前草稿。`);
-    $('#retry-save').hidden = conflict;
-    $('#reload-data').hidden = !conflict;
+    resource.conflict = failure.status === 409;
+    const backup = resource === guideDraft ? '下载指南' : '导出 JSON';
+    resource.failure = resource.conflict ? failure.message : `${failure.message} 请重试保存，或${backup}保留当前草稿。`;
   } finally {
-    saving = false;
-    if (dirty && succeeded) saveTimer = setTimeout(save, 150);
+    resource.saving = false;
+    updateSaveFeedback();
+    if (resource.dirty && succeeded) {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, 150);
+    }
   }
 }
 
-function changed(renderAll = true) {
-  dirty = true;
-  editVersion++;
-  if (!conflict) status('等待保存…');
+async function save() {
+  clearTimeout(saveTimer);
+  await Promise.all([persist(storeDraft, { data }), persist(guideDraft, { content: guideDraft.content })]);
+}
+
+function changed(renderAll = true, resource = storeDraft) {
+  resource.dirty = true;
+  resource.editVersion++;
+  updateSaveFeedback();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 600);
   if (renderAll) render();
 }
 
-async function load() {
+async function loadResource(resource) {
+  if (resource.loading || resource.saving) return;
+  resource.loading = true;
+  updateSaveFeedback();
   try {
-    status('正在加载…');
-    const result = await request();
-    data = validateStore(result.data);
-    revision = result.revision;
-    dirty = false;
-    conflict = false;
-    error('');
-    $('#reload-data').hidden = true;
-    $('#retry-save').hidden = true;
-    status('所有更改已保存', 'saved');
-    render();
+    const result = await request(resource.endpoint);
+    if (resource === storeDraft) data = validateStore(result.data);
+    else guideDraft.content = result.content;
+    resource.revision = result.revision;
+    resource.dirty = false;
+    resource.conflict = false;
+    resource.failure = '';
+    resource.loaded = true;
   } catch (failure) {
-    status('加载失败', 'failed');
-    error(failure.message);
-    $('#main-content').innerHTML = '<div class="empty"><h2>暂时无法打开工作空间</h2><p>请检查本地服务是否启动，以及 JSON 文件是否有效。</p><button class="button" data-action="load">重新加载</button></div>';
+    resource.failure = failure.message;
+  } finally {
+    resource.loading = false;
+    updateSaveFeedback();
+    render();
   }
 }
+
+const load = () => loadResource(storeDraft);
 
 function renderSidebar() {
   cleanupFlowDrag?.();
   cleanupCategoryDrag?.();
+  $('#guide-entry').setAttribute('aria-current', guideSelected ? 'page' : 'false');
+  if (!data) { $('#flow-list').innerHTML = ''; return; }
   const list = $('#flow-list'), scroll = list.scrollTop;
   const search = $('#search').value.trim().toLocaleLowerCase();
   const matches = data.nodes.filter((entry) => [entry.name, flowCategory(entry), entry.description, ...entry.prompts.flatMap((p) => [p.name, p.content])].join(' ').toLocaleLowerCase().includes(search));
@@ -147,7 +165,7 @@ function renderSidebar() {
   list.innerHTML = categoryGroups().map((name, index) => {
     const entries = matches.filter((entry) => flowCategory(entry) === name);
     const closed = !search && collapsedCategories.has(name);
-    return `<section class="flow-group" data-category="${escape(name)}"><div class="category-header"><button class="category-heading" title="${escape(name || '未分类')}" aria-expanded="${!closed}" aria-controls="category-items-${index}"><span class="category-chevron" aria-hidden="true">${icon('right')}</span><strong>${escape(name || '未分类')}</strong><small>${entries.length}</small></button><div class="category-actions">${iconButton('category-new-node', `新建节点：${name || '未分类'}`, 'plus')}${name ? `${iconButton('rename-category', `重命名分类：${name}`, 'edit')}${iconButton('remove-category', `删除分类：${name}`, 'trash')}` : ''}</div></div><div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>${entries.map((entry) => `<div class="flow-item ${entry.id === nodeId ? 'active' : ''}" data-flow="${escape(entry.id)}" ><button class="node-select" data-flow="${escape(entry.id)}" aria-current="${entry.id === nodeId ? 'page' : 'false'}"><span class="flow-icon ${entry.color}">${icon('flow')}</span><span class="flow-copy"><strong>${escape(entry.name)}</strong><small>${promptCount(entry)} 个提示词</small></span></button><div class="node-actions">${iconButton('sidebar-rename-node', `重命名节点：${entry.name}`, 'edit')}${iconButton('sidebar-delete-node', `删除节点：${entry.name}`, 'trash')}</div></div>`).join('') || '<div class="category-empty">拖入节点</div>'}</div></section>`;
+    return `<section class="flow-group" data-category="${escape(name)}"><div class="category-header"><button class="category-heading" title="${escape(name || '未分类')}" aria-expanded="${!closed}" aria-controls="category-items-${index}"><span class="category-chevron" aria-hidden="true">${icon('right')}</span><strong>${escape(name || '未分类')}</strong><small>${entries.length}</small></button><div class="category-actions">${iconButton('category-new-node', `新建节点：${name || '未分类'}`, 'plus')}${name ? `${iconButton('rename-category', `重命名分类：${name}`, 'edit')}${iconButton('remove-category', `删除分类：${name}`, 'trash')}` : ''}</div></div><div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>${entries.map((entry) => `<div class="flow-item ${!guideSelected && entry.id === nodeId ? 'active' : ''}" data-flow="${escape(entry.id)}" ><button class="node-select" data-flow="${escape(entry.id)}" aria-current="${!guideSelected && entry.id === nodeId ? 'page' : 'false'}"><span class="flow-icon ${entry.color}">${icon('flow')}</span><span class="flow-copy"><strong>${escape(entry.name)}</strong><small>${promptCount(entry)} 个提示词</small></span></button><div class="node-actions">${iconButton('sidebar-rename-node', `重命名节点：${entry.name}`, 'edit')}${iconButton('sidebar-delete-node', `删除节点：${entry.name}`, 'trash')}</div></div>`).join('') || '<div class="category-empty">拖入节点</div>'}</div></section>`;
   }).join('');
   list.scrollTop = scroll;
   list.querySelectorAll('.category-heading').forEach((button) => button.addEventListener('click', () => {
@@ -295,6 +313,12 @@ function render() {
   promptTabsObserver?.disconnect();
   ensureSelection();
   renderSidebar();
+  if (guideSelected) { renderGuide(); return; }
+  if (!data) {
+    $('#breadcrumb').textContent = '我的节点';
+    $('#main-content').innerHTML = '<div class="empty"><h2>暂时无法打开节点</h2><p>请检查本地服务和数据文件后重试。</p><button class="button" data-action="load">重新加载节点</button></div>';
+    return;
+  }
   const n = node(), p = prompt();
   $('#breadcrumb').textContent = n ? `${flowCategory(n) || '未分类'} / ${n.name}` : '提示词工作台';
   if (!n) {
@@ -305,6 +329,17 @@ function render() {
   renderVariables();
   initPromptTabs();
   initEditorResize();
+}
+
+function renderGuide() {
+  $('#breadcrumb').textContent = '使用指南';
+  if (!guideDraft.loaded) {
+    $('#main-content').innerHTML = guideDraft.loading
+      ? '<div class="empty">正在读取使用指南…</div>'
+      : '<div class="empty"><h2>暂时无法打开使用指南</h2><p>请检查指南数据及本地服务后重试。</p><button class="button" data-action="load-guide">重新加载指南</button></div>';
+    return;
+  }
+  $('#main-content').innerHTML = `<section class="prompt-workspace guide-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('document')}使用指南</strong><span>工作台指南 · 独立文档</span></div><div class="editor-toolbar"><div class="segmented"><button data-action="guide-edit" class="${guideView === 'edit' ? 'active' : ''}">编辑</button><button data-action="guide-preview" class="${guideView === 'preview' ? 'active' : ''}">预览</button></div><div class="guide-actions"><button class="button" data-action="download-guide">下载指南</button><button class="button" data-action="copy-guide">${icon('copy')}复制正文</button></div></div>${guideView === 'edit' ? `<textarea id="guide-content" aria-label="使用指南正文" spellcheck="false" placeholder="使用 Markdown 维护 AI 场景使用指南。">${escape(guideDraft.content)}</textarea>` : `<article class="markdown-preview" aria-label="使用指南预览">${renderMarkdown(guideDraft.content) || '<p class="field-hint">指南暂无内容，点击“编辑”开始维护。</p>'}</article>`}<div class="editor-bottom"><span><span id="guide-char-count">${guideDraft.content.length}</span> 字符</span><span>自动保存到本地工作台</span></div></section></section>`;
 }
 
 function variableNames() {
@@ -374,7 +409,7 @@ function editEntity(kind, creating, fixedCategory) {
       if (category) data.categories = [...new Set([...categories(), category])];
       collapsedCategories.delete(category);
       try { localStorage.setItem('prompt-flow-collapsed', JSON.stringify([...collapsedCategories])); } catch {}
-      if (creating) { item.prompts = []; data.nodes.push(item); nodeId = item.id; $('#search').value = ''; }
+      if (creating) { guideSelected = false; item.prompts = []; data.nodes.push(item); nodeId = item.id; $('#search').value = ''; }
     } else if (creating) {
       item.content = ''; node().prompts.push(item); promptId = item.id; view = 'edit';
     }
@@ -394,13 +429,17 @@ function removeEntity(kind, target) {
 
 function exportData() {
   if (!data) return notify('请先加载工作空间');
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  download(JSON.stringify(data, null, 2), `prompt-flow-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+  notify(storeDraft.dirty ? '已导出当前草稿' : '已导出全部节点');
+}
+
+function download(content, filename, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `prompt-flow-${new Date().toISOString().slice(0, 10)}.json`;
+  anchor.download = filename;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  notify(dirty ? '已导出当前草稿' : '已导出全部节点');
 }
 
 async function copy(text) {
@@ -413,6 +452,12 @@ async function copy(text) {
 }
 
 const actions = {
+  'open-guide': () => { guideSelected = true; render(); },
+  'load-guide': () => loadResource(guideDraft),
+  'guide-edit': () => { guideView = 'edit'; render(); },
+  'guide-preview': () => { guideView = 'preview'; render(); },
+  'copy-guide': () => copy(guideDraft.content),
+  'download-guide': () => download(guideDraft.content, '使用指南.md', 'text/markdown;charset=utf-8'),
   'clear-variables': () => {
     const current = prompt();
     if (!current) return;
@@ -448,9 +493,12 @@ const actions = {
   preview: () => { view = 'preview'; render(); },
   export: exportData,
   import: () => $('#import-file').click(),
-  retry: save,
+  retry: () => Promise.all([save(), ...[storeDraft, guideDraft].filter((entry) => entry.failure && !entry.loaded).map(loadResource)]),
   load,
-  reload: () => openModal('<h2>重新加载已保存的数据？</h2><p>当前页面尚未保存的修改将被替换。请先取消并导出 JSON 保留草稿，再继续。</p>', load, '重新加载'),
+  reload: () => {
+    const conflicted = [storeDraft, guideDraft].filter((entry) => entry.conflict);
+    openModal('<h2>重新加载冲突的内容？</h2><p>冲突内容的未保存修改将被替换。请先导出节点 JSON 或下载指南，再继续。</p>', () => Promise.all(conflicted.map(loadResource)), '重新加载');
+  },
 };
 
 document.addEventListener('click', (event) => {
@@ -458,10 +506,11 @@ document.addEventListener('click', (event) => {
   if (!button || button.disabled) return;
   if (button.dataset.action) {
     const action = button.dataset.action;
-    if (!data && !['load', 'cancel'].includes(action)) return notify('工作空间尚未加载，请先重试');
+    if (!data && !['load', 'cancel', 'open-guide', 'load-guide', 'guide-edit', 'guide-preview', 'copy-guide', 'download-guide', 'retry', 'reload'].includes(action)) return notify('工作空间尚未加载，请先重试');
     actions[action]?.();
   }
   if (button.dataset.flow) {
+    guideSelected = false;
     nodeId = button.dataset.flow;
     const term = $('#search').value.trim().toLocaleLowerCase();
     if (term) promptId = node().prompts.find((p) => `${p.name} ${p.content}`.toLocaleLowerCase().includes(term))?.id;
@@ -472,6 +521,11 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('input', (event) => {
   if (event.target.id === 'search') { if (data) renderSidebar(); }
+  if (event.target.id === 'guide-content') {
+    guideDraft.content = event.target.value;
+    $('#guide-char-count').textContent = guideDraft.content.length;
+    changed(false, guideDraft);
+  }
   if (event.target.id === 'prompt-content') {
     const before = variableNames().join('\0');
     prompt().content = event.target.value;
@@ -517,7 +571,7 @@ $('#import-file').addEventListener('change', async (event) => {
       data.nodes.push(...imported.nodes);
       data.categories = nextCategories;
       data.categoryOrder = [...new Set([...categoryGroups(), ...(imported.categoryOrder || [])])];
-      if (imported.nodes.length) nodeId = imported.nodes[0].id;
+      if (imported.nodes.length) { nodeId = imported.nodes[0].id; guideSelected = false; }
       $('#search').value = '';
       changed(); notify('节点已导入，正在保存');
     }, '导入节点');
@@ -540,11 +594,13 @@ document.addEventListener('keydown', (event) => {
   }
 });
 window.addEventListener('beforeunload', (event) => {
-  if (dirty || saving) { event.preventDefault(); event.returnValue = ''; }
+  if ([storeDraft, guideDraft].some((entry) => entry.dirty || entry.saving)) { event.preventDefault(); event.returnValue = ''; }
 });
 initSidebarResize();
 $('#search-icon').innerHTML = icon('search');
+$('#guide-icon').innerHTML = icon('document');
 load();
+loadResource(guideDraft);
 
 function scrollPromptTabs(direction) {
   const strip = document.querySelector('.prompt-tab-strip');

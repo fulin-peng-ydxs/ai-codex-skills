@@ -1,10 +1,75 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './server.mjs';
 import { validateStore } from './schema.mjs';
+
+test('workspace guide persists separately, detects editor and window conflicts, and protects rejected writes', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'prompt-guide-test-'));
+  const dataFile = join(directory, 'workflows.json');
+  const guideFile = join(directory, 'guide.json');
+  const readGuideContent = async () => JSON.parse(await readFile(guideFile, 'utf8')).content;
+  const data = { version: 2, nodes: [] };
+  const original = '# 使用指南\n\n保留现有说明。\n';
+  await writeFile(dataFile, JSON.stringify(data));
+  await writeFile(guideFile, JSON.stringify({ version: 1, content: original }), { mode: 0o600 });
+  const server = createApp({ dataFile });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const get = async (path) => (await fetch(`${url}/api/${path}`)).json();
+  const put = (path, payload, headers = {}) => fetch(`${url}/api/${path}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(payload),
+  });
+  try {
+    const guide = await get('guide');
+    const store = await get('store');
+    assert.equal(guide.content, original);
+    const content = '# AI 场景使用指南\r\n\r\n- **维护指南**：中文 🌱 {{保留原文}}\r\n';
+    assert.equal((await put('guide', { content, revision: guide.revision, path: dataFile })).status, 200);
+    assert.equal(await readGuideContent(), content);
+    assert.equal((await stat(guideFile)).mode & 0o777, 0o600);
+    assert.equal((await get('store')).revision, store.revision);
+    assert.deepEqual((await get('store')).data, data);
+    assert.equal((await put('store', { data, revision: store.revision })).status, 200);
+    assert.equal(await readGuideContent(), content);
+    assert.equal((await put('guide', { content: '过期版本', revision: guide.revision })).status, 409);
+    const latest = await get('guide');
+    await writeFile(guideFile, JSON.stringify({ version: 1, content: '# 外部编辑器更新\n' }));
+    assert.equal((await put('guide', { content: '不得覆盖外部修改', revision: latest.revision })).status, 409);
+    assert.equal(await readGuideContent(), '# 外部编辑器更新\n');
+    const external = await get('guide');
+    for (const invalid of [null, 5, {}, []]) {
+      assert.equal((await put('guide', { content: invalid, revision: external.revision })).status, 400);
+    }
+    assert.equal((await put('guide', { content: '禁止跨站写入', revision: external.revision }, { Origin: 'https://untrusted.example' })).status, 403);
+    assert.equal((await put('guide', { content: 'x'.repeat(5 * 1024 * 1024), revision: external.revision })).status, 413);
+    assert.equal(await readGuideContent(), '# 外部编辑器更新\n');
+    const writes = await Promise.all([put('guide', { content: '窗口一', revision: external.revision }), put('guide', { content: '窗口二', revision: external.revision })]);
+    assert.deepEqual(writes.map((response) => response.status).sort(), [200, 409]);
+    const current = await get('guide');
+    assert.equal((await put('guide', { content: '', revision: current.revision })).status, 200);
+    assert.equal(await readGuideContent(), '');
+    assert.deepEqual(JSON.parse(await readFile(guideFile, 'utf8')), { version: 1, content: '' });
+    await assert.rejects(readFile(join(directory, 'README.md')), { code: 'ENOENT' });
+    for (const malformed of ['{broken', JSON.stringify({ version: 1, content: null }), JSON.stringify({ version: 2, content: 'wrong version' })]) {
+      await writeFile(guideFile, malformed);
+      assert.equal((await fetch(`${url}/api/guide`)).status, 500);
+      assert.equal((await put('guide', { content: '不得覆盖损坏数据', revision: current.revision })).status, 500);
+      assert.equal(await readFile(guideFile, 'utf8'), malformed);
+    }
+    await rm(guideFile);
+    assert.equal((await fetch(`${url}/api/guide`)).status, 500);
+    assert.deepEqual((await get('store')).data, data);
+    assert.equal((await fetch(`${url}/data/guide.json`)).status, 404);
+    assert.equal((await fetch(`${url}/markdown.mjs`)).status, 200);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test('JSON API persists hierarchy, serializes competing saves and protects rejected writes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'prompt-flow-test-'));

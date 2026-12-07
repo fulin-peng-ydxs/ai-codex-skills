@@ -15,10 +15,11 @@ const assets = new Map([
   ['/style.css', ['public/style.css', 'text/css']],
   ['/category-store.mjs', ['category-store.mjs', 'text/javascript']],
   ['/schema.mjs', ['schema.mjs', 'text/javascript']],
+  ['/markdown.mjs', ['public/markdown.mjs', 'text/javascript']],
 ]);
 
-// A single server owns this file. Writes are serialized and atomically replace it.
-export function createApp({ dataFile = join(root, 'data/workflows.json') } = {}) {
+// A single server owns these resources. Writes are serialized and atomically replace each file.
+export function createApp({ dataFile = join(root, 'data/workflows.json'), guideFile = join(dirname(dataFile), 'guide.json') } = {}) {
   let queue = Promise.resolve();
   const send = (res, status, value) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -27,6 +28,13 @@ export function createApp({ dataFile = join(root, 'data/workflows.json') } = {})
   const read = async () => {
     const text = await readFile(dataFile, 'utf8');
     return { data: validateStore(JSON.parse(text)), revision: revision(text) };
+  };
+  // The guide has its own workspace data file and revision, separate from ordinary nodes.
+  const readGuide = async () => {
+    const text = await readFile(guideFile, 'utf8');
+    const guide = JSON.parse(text);
+    if (guide?.version !== 1 || typeof guide.content !== 'string') throw new Error('使用指南数据格式无效');
+    return { content: guide.content, revision: revision(text) };
   };
   return http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -41,8 +49,11 @@ export function createApp({ dataFile = join(root, 'data/workflows.json') } = {})
         await read();
         return send(res, 200, { service: 'prompt-flow', pid: process.pid, ready: true });
       }
-      if (path === '/api/store' && req.method === 'GET') return send(res, 200, await read());
-      if (path === '/api/store' && req.method === 'PUT') {
+      const isGuide = path === '/api/guide';
+      const isResource = isGuide || path === '/api/store';
+      const readResource = isGuide ? readGuide : read;
+      if (isResource && req.method === 'GET') return send(res, 200, await readResource());
+      if (isResource && req.method === 'PUT') {
         if (!req.headers['content-type']?.startsWith('application/json')) return send(res, 415, { error: '请提交 JSON' });
         const chunks = [];
         let bytes = 0;
@@ -54,18 +65,20 @@ export function createApp({ dataFile = join(root, 'data/workflows.json') } = {})
         let payload;
         try {
           payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          validateStore(payload.data);
+          if (isGuide) {
+            if (typeof payload?.content !== 'string') throw new Error('使用指南正文必须是文本');
+          } else validateStore(payload.data);
         } catch (error) {
           return send(res, 400, { error: error.message });
         }
         const write = queue.then(async () => {
-          const current = await read();
+          const current = await readResource();
           if (payload.revision !== current.revision) {
-            send(res, 409, { error: '文件已被其他窗口修改。请先导出当前草稿，再重新加载。' });
+            send(res, 409, { error: isGuide ? '使用指南已被其他窗口或编辑器修改。请先下载指南，再重新加载。' : '文件已被其他窗口修改。请先导出当前草稿，再重新加载。' });
             return;
           }
           // Normalize storage to the documented hierarchy; unknown import fields are ignored.
-          const clean = {
+          const clean = isGuide ? { version: 1, content: payload.content } : {
             version: 2,
             ...(payload.data.categoryOrder !== undefined ? { categoryOrder: payload.data.categoryOrder } : {}),
             ...(payload.data.categories !== undefined ? { categories: payload.data.categories } : {}),
@@ -76,9 +89,10 @@ export function createApp({ dataFile = join(root, 'data/workflows.json') } = {})
             })),
           };
           const text = JSON.stringify(clean, null, 2) + '\n';
-          await mkdir(dirname(dataFile), { recursive: true });
-          await writeFile(`${dataFile}.tmp`, text, { mode: 0o600 });
-          await rename(`${dataFile}.tmp`, dataFile);
+          const target = isGuide ? guideFile : dataFile;
+          await mkdir(dirname(target), { recursive: true });
+          await writeFile(`${target}.tmp`, text, { mode: 0o600 });
+          await rename(`${target}.tmp`, target);
           send(res, 200, { revision: revision(text) });
         });
         queue = write.catch(() => {});
