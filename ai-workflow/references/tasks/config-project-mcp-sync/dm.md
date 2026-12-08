@@ -35,7 +35,7 @@ javac -encoding UTF-8 -cp "$DM_JDBC_JAR" -d build/classes src/main/java/com/gzzn
 
 提供 `health_check`、`list_tables`（表/视图）、`describe_table`（字段、类型、可空、备注）、`query_sql` 和 `execute_sql`。
 
-查询默认允许 SELECT/WITH，单次默认 200 行、上限默认 1000 行；写操作支持 INSERT/UPDATE/DELETE，`dry_run` 默认 `true`。UPDATE/DELETE 默认要求 WHERE，受影响行数超过 1000 时回滚。保留 `DM_MCP_MAX_QUERY_ROWS`、`DM_MCP_MAX_AFFECTED_ROWS`、`DM_MCP_REQUIRE_WHERE`、`DM_MCP_ALLOWED_QUERY_TYPES`、`DM_MCP_ALLOWED_WRITE_TYPES` 和 `DM_MCP_FORBIDDEN_SQL_KEYWORDS` 的有效配置；默认禁止 CREATE/ALTER/DROP/TRUNCATE/GRANT/REVOKE/MERGE/CALL/EXEC/COMMENT，不因接入放宽策略。
+查询支持 SELECT/WITH，结果受行数限制；写入能力限于 INSERT/UPDATE/DELETE，实际允许类型按有效配置核对。`dry_run` 默认 `true`；UPDATE/DELETE 默认要求 WHERE，超过受影响行数上限时回滚。安全配置项、默认限额、禁止关键字及校验细则见[模板实现](templates/dm/DmDbMcpServer.java)中的 `Config.fromEnv`、`callTool`、`querySql` 和 `executeSql`；接入时保留已有有效配置，不放宽策略。
 
 ## 故障定位
 
