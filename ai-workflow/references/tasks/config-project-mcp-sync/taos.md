@@ -9,18 +9,18 @@
 | [TaosDbMcpServer.java](templates/taos/TaosDbMcpServer.java) | `src/main/java/com/gzzn/mcp/taosdb/TaosDbMcpServer.java` |
 | [run.sh](templates/taos/run.sh) | `run.sh` |
 
-启动脚本内置本地 Maven 仓库的以下默认路径；环境变量覆盖优先，实际版本不同时定位对应的运行 JAR（排除 sources/javadoc），按项目兼容性选择，覆盖值写入服务 `env`：
+启动脚本内置本地 Maven 仓库的依赖路径，默认版本与路径以[启动脚本](templates/taos/run.sh)的 JAR 定义为准。下表说明覆盖变量及对应依赖；环境变量覆盖优先，实际版本不同时定位对应的运行 JAR（排除 sources/javadoc），按项目兼容性选择，覆盖值写入服务 `env`：
 
-| 覆盖变量 | 依赖与模板默认版本 |
+| 覆盖变量 | 对应依赖 |
 | --- | --- |
-| `TAOS_JDBC_JAR` | `com.taosdata.jdbc:taos-jdbcdriver:3.2.7` |
-| `HTTPCLIENT_JAR` | `org.apache.httpcomponents:httpclient:4.5.14` |
-| `HTTPCORE_JAR` | `org.apache.httpcomponents:httpcore:4.4.16` |
-| `COMMONS_LOGGING_JAR` | `commons-logging:commons-logging:1.2` |
-| `COMMONS_CODEC_JAR` | `commons-codec:commons-codec:1.15` |
-| `FASTJSON_JAR` | `com.alibaba:fastjson:1.2.83` |
-| `GUAVA_JAR` | `com.google.guava:guava:32.1.3-jre` |
-| `JAVA_WEBSOCKET_JAR` | `org.java-websocket:Java-WebSocket:1.5.4` |
+| `TAOS_JDBC_JAR` | `com.taosdata.jdbc:taos-jdbcdriver` |
+| `HTTPCLIENT_JAR` | `org.apache.httpcomponents:httpclient` |
+| `HTTPCORE_JAR` | `org.apache.httpcomponents:httpcore` |
+| `COMMONS_LOGGING_JAR` | `commons-logging:commons-logging` |
+| `COMMONS_CODEC_JAR` | `commons-codec:commons-codec` |
+| `FASTJSON_JAR` | `com.alibaba:fastjson` |
+| `GUAVA_JAR` | `com.google.guava:guava` |
+| `JAVA_WEBSOCKET_JAR` | `org.java-websocket:Java-WebSocket` |
 
 试编译在启动目录执行，`TAOS_JDBC_JAR` 须为已核实路径；运行时仍需表中完整依赖：
 

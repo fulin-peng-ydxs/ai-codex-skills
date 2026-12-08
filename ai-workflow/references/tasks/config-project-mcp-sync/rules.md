@@ -78,7 +78,7 @@ Codex 从实际技能安装位置调用，`--project` 使用已核实的项目�
 python3 "<本技能目录>/scripts/sync_project_mcp.py" --project "$PWD" --server "$MCP_SERVER_NAME"
 ```
 
-- **按完整同步字段比较配置，保留宿主专属选项。** 同步字段为 `command`、`args`、`env`、`env_vars`、`cwd`、`experimental_environment`；不能只按命令判断一致。保留 Codex 独有的超时、启停、审批等选项及无关注册。
+- **按完整同步字段比较配置，保留宿主专属选项。** 同步字段及更新判定以[注册脚本](../../../scripts/sync_project_mcp.py)中的 `MANAGED_STDIO_KEYS`、`merge_candidate` 和 `plan_registrations` 为准，不能只按命令判断一致。保留 Codex 独有的超时、启停、审批等选项及无关注册。
 - 实际修改前创建时间戳备份；新增追加，更新原位替换匹配配置块，不重写其他配置。
 - **只写入和握手所选服务。** `--server` 可重复指定，所有项目候选仍参与名称归属判断，但只写入和握手所选服务，避免占用未选服务的名称或历史别名；仅当请求包含当前项目全部服务时才省略。未找到指定候选时停止，不回退全量注册。
 - **仅在指定宿主和授权内配置 Claude。** 明确要求 Claude 时，使用上述项目声明。仅当请求包含免确认授权时，向已有项目 `.claude/settings.json` 的 `permissions.allow` 去重添加 `mcp__{实际服务名}__*`；保留已有设置，不改全局权限。文件不存在则不创建，说明需手动添加；通配项包含该服务的全部工具，不能把它等同于数据库写入许可。

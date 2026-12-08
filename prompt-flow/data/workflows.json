@@ -90,7 +90,13 @@
       "description": "基于实际结果对Agent的能力配置进行优化",
       "color": "blue",
       "category": "任务执行",
-      "prompts": []
+      "prompts": [
+        {
+          "id": "ee051f00-32fd-49fb-a510-e7133f13b3d1",
+          "name": "复用检查",
+          "content": ""
+        }
+      ]
     }
   ]
 }
