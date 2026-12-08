@@ -1,5 +1,5 @@
 interface:
   display_name: "通用任务工作流"
-  short_description: "普通模式轻量执行，手动调用进入多 Agent 协作并默认保存交接记录与复盘入口"
+  short_description: "默认普通模式；手动调用进入详细模式，在此基础上指定协作执行进入多 Agent 协作模式"
 policy:
   allow_implicit_invocation: true
