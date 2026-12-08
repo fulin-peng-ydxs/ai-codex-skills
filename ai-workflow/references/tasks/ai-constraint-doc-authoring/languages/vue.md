@@ -4,13 +4,15 @@
 
 ## 识别
 
+存在 `package.json` 时，结合 scripts、依赖、engines、入口源码及构建/启动配置识别 Node 组件及其用途，不以 Vue 依赖为必要条件。
+
 当 `package.json` 包含 `vue`、`@vitejs/plugin-vue`、`vue-router`、`pinia`、`nuxt`，存在 Vite Vue 配置，或 `src/` 下存在 Vue 单文件组件时，将组件视为 Vue 项目。
 
 需要读取：
 
 - `package.json` 的 scripts、dependencies、devDependencies。
 - 锁文件以确认包管理器：`package-lock.json`、`npm-shrinkwrap.json`、`pnpm-lock.yaml`、`yarn.lock`、`bun.lockb`、`bun.lock`。
-- `vite.config.*`、`nuxt.config.*`、`.nvmrc`、`.node-version`、`volta`、`engines`、README 和启动脚本。
+- `.nvmrc`、`.node-version`、README 和启动脚本，`package.json` 的 `volta`、`engines`，以及实际使用的构建配置，如 `vite.config.*`、`nuxt.config.*`。
 
 ## 命令选择
 
