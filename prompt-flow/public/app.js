@@ -1,6 +1,7 @@
 import { validateStore, migrateStore } from '/schema.mjs';
 import { renderMarkdown } from '/markdown.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
+import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -30,6 +31,19 @@ let guideView = 'preview';
 let nodeId, promptId;
 const collapsedCategories = new Set();
 try { for (const name of JSON.parse(localStorage.getItem('prompt-flow-collapsed') || '[]')) collapsedCategories.add(name); } catch {}
+const collapsedNodes = new Set();
+try { for (const id of JSON.parse(localStorage.getItem('prompt-flow-collapsed-nodes') || '[]')) collapsedNodes.add(id); } catch {}
+function saveCollapsedNodes() {
+  try { localStorage.setItem('prompt-flow-collapsed-nodes', JSON.stringify([...collapsedNodes])); } catch {}
+}
+
+function revealNode(id) {
+  const item = data.nodes.find((entry) => entry.id === id);
+  collapsedCategories.delete(flowCategory(item));
+  for (const ancestor of nodeAncestors(data.nodes, id)) collapsedNodes.delete(ancestor.id);
+  saveCollapsedNodes();
+  try { localStorage.setItem('prompt-flow-collapsed', JSON.stringify([...collapsedCategories])); } catch {}
+}
 const flowCategory = categoryName;
 const categories = () => categoryNames(data);
 const categoryGroups = () => {
@@ -160,12 +174,20 @@ function renderSidebar() {
   if (!data) { $('#flow-list').innerHTML = ''; return; }
   const list = $('#flow-list'), scroll = list.scrollTop;
   const search = $('#search').value.trim().toLocaleLowerCase();
-  const matches = data.nodes.filter((entry) => [entry.name, flowCategory(entry), entry.description, ...entry.prompts.flatMap((p) => [p.name, p.content])].join(' ').toLocaleLowerCase().includes(search));
-  $('#flow-count').textContent = matches.length === data.nodes.length ? data.nodes.length : `${matches.length} / ${data.nodes.length}`;
+  const { rows, matches } = nodeRows(data.nodes, { search, collapsed: collapsedNodes });
+  const matchCounts = new Map();
+  for (const entry of data.nodes) if (matches.has(entry.id)) matchCounts.set(flowCategory(entry), (matchCounts.get(flowCategory(entry)) || 0) + 1);
+  $('#flow-count').textContent = matches.size === data.nodes.length ? data.nodes.length : `${matches.size} / ${data.nodes.length}`;
+  const rowGroups = new Map();
+  for (const row of rows) {
+    const category = flowCategory(row.entry);
+    if (!rowGroups.has(category)) rowGroups.set(category, []);
+    rowGroups.get(category).push(row);
+  }
   list.innerHTML = categoryGroups().map((name, index) => {
-    const entries = matches.filter((entry) => flowCategory(entry) === name);
+    const entries = rowGroups.get(name) || [];
     const closed = !search && collapsedCategories.has(name);
-    return `<section class="flow-group" data-category="${escape(name)}"><div class="category-header"><button class="category-heading" title="${escape(name || '未分类')}" aria-expanded="${!closed}" aria-controls="category-items-${index}"><span class="category-chevron" aria-hidden="true">${icon('right')}</span><strong>${escape(name || '未分类')}</strong><small>${entries.length}</small></button><div class="category-actions">${iconButton('category-new-node', `新建节点：${name || '未分类'}`, 'plus')}${name ? `${iconButton('rename-category', `重命名分类：${name}`, 'edit')}${iconButton('remove-category', `删除分类：${name}`, 'trash')}` : ''}</div></div><div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>${entries.map((entry) => `<div class="flow-item ${!guideSelected && entry.id === nodeId ? 'active' : ''}" data-flow="${escape(entry.id)}" ><button class="node-select" data-flow="${escape(entry.id)}" aria-current="${!guideSelected && entry.id === nodeId ? 'page' : 'false'}"><span class="flow-icon ${entry.color}">${icon('flow')}</span><span class="flow-copy"><strong>${escape(entry.name)}</strong><small>${promptCount(entry)} 个提示词</small></span></button><div class="node-actions">${iconButton('sidebar-rename-node', `重命名节点：${entry.name}`, 'edit')}${iconButton('sidebar-delete-node', `删除节点：${entry.name}`, 'trash')}</div></div>`).join('') || '<div class="category-empty">拖入节点</div>'}</div></section>`;
+    return `<section class="flow-group" data-category="${escape(name)}"><div class="category-header"><button class="category-heading" title="${escape(name || '未分类')}" aria-expanded="${!closed}" aria-controls="category-items-${index}"><span class="category-chevron" aria-hidden="true">${icon('right')}</span><strong>${escape(name || '未分类')}</strong><small>${matchCounts.get(name) || 0}</small></button><div class="category-actions">${iconButton('category-new-node', `新建节点：${escape(name || '未分类')}`, 'plus')}${name ? `${iconButton('rename-category', `重命名分类：${escape(name)}`, 'edit')}${iconButton('remove-category', `删除分类：${escape(name)}`, 'trash')}` : ''}</div></div><div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>${entries.map(({ entry, depth, childCount, matched }) => `<div class="flow-item node-depth-${Math.min(depth, 4)} ${!guideSelected && entry.id === nodeId ? 'active' : ''} ${search && !matched ? 'search-ancestor' : ''}" data-flow="${escape(entry.id)}">${childCount ? `<button class="node-toggle" aria-label="${!search && collapsedNodes.has(entry.id) ? '展开' : '收起'}子节点：${escape(entry.name)}" aria-expanded="${Boolean(search) || !collapsedNodes.has(entry.id)}">${icon('right')}</button>` : '<span class="node-toggle-spacer" aria-hidden="true"></span>'}<button class="node-select" data-flow="${escape(entry.id)}" title="${escape(entry.name)}（第 ${depth + 1} 层）" aria-current="${!guideSelected && entry.id === nodeId ? 'page' : 'false'}"><span class="flow-icon ${entry.color}">${icon('flow')}</span><span class="flow-copy"><strong>${escape(entry.name)}</strong><small>${promptCount(entry)} 个提示词${childCount ? ` · ${childCount} 个子节点` : ''}</small></span></button><div class="node-actions">${iconButton('sidebar-new-child', `新建子节点：${escape(entry.name)}`, 'plus')}${iconButton('sidebar-edit-node', `编辑节点：${escape(entry.name)}`, 'edit')}${iconButton('sidebar-delete-node', `删除节点：${escape(entry.name)}`, 'trash')}</div></div>`).join('') || `<div class="category-empty">${search ? '没有匹配的节点' : '拖入节点'}</div>`}</div></section>`;
   }).join('');
   list.scrollTop = scroll;
   list.querySelectorAll('.category-heading').forEach((button) => button.addEventListener('click', () => {
@@ -182,12 +204,16 @@ function renderSidebar() {
   list.querySelectorAll('.node-actions button').forEach((button) => button.addEventListener('click', () => {
     const item = data.nodes.find((entry) => entry.id === button.closest('.flow-item').dataset.flow);
     if (button.dataset.action === 'sidebar-delete-node') removeEntity('node', item);
-    else openModal(`<h2>重命名节点</h2><label>名称<input name="name" required maxlength="120" value="${escape(item.name)}" autofocus></label>`, (form) => {
-      const name = form.get('name').trim();
-      if (!name) throw new Error('请输入节点名称');
-      item.name = name;
-      changed();
-    });
+    else if (button.dataset.action === 'sidebar-new-child') editEntity('node', true, flowCategory(item), item.id);
+    else editEntity('node', false, undefined, undefined, item);
+  }));
+  list.querySelectorAll('.node-toggle').forEach((button) => button.addEventListener('click', () => {
+    const id = button.closest('.flow-item').dataset.flow;
+    if ($('#search').value.trim()) return notify('搜索时展开匹配节点的路径，清空搜索后可折叠');
+    if (collapsedNodes.has(id)) collapsedNodes.delete(id); else collapsedNodes.add(id);
+    saveCollapsedNodes();
+    renderSidebar();
+    [...list.querySelectorAll('.node-toggle')].find((entry) => entry.closest('.flow-item').dataset.flow === id)?.focus();
   }));
   initFlowGroupDrag(list);
   cleanupCategoryDrag = initSortableList(list, {
@@ -224,24 +250,34 @@ function editCategory(name, deleting) {
 
 function initFlowGroupDrag(list) {
   const controller = new AbortController(), options = { signal: controller.signal };
+  const index = indexNodes(data.nodes);
   let drag, frame;
-  const clear = () => list.querySelectorAll('.drop-target, .drop-before, .drop-after').forEach((item) => item.classList.remove('drop-target', 'drop-before', 'drop-after'));
+  const clear = () => list.querySelectorAll('.drop-target, .drop-before, .drop-after, .drop-inside').forEach((item) => item.classList.remove('drop-target', 'drop-before', 'drop-after', 'drop-inside'));
   const target = () => {
     clear();
     const hit = document.elementFromPoint(drag.x, drag.y);
     const group = hit?.closest('.flow-group');
     drag.target = group && list.contains(group) ? group : null;
-    drag.before = null;
+    drag.destination = null;
     if (!drag.target) return;
-    group.classList.add('drop-target');
+    drag.destination = { category: group.dataset.category };
     const card = hit.closest('.flow-item');
-    if (card === drag.card) { clear(); drag.target = null; return; }
+    if (card && drag.branch.has(card.dataset.flow)) { drag.target = null; drag.destination = null; return; }
     if (card) {
+      const item = index.byId.get(card.dataset.flow);
       const box = card.getBoundingClientRect();
-      const before = drag.y < box.top + box.height / 2;
-      card.classList.add(before ? 'drop-before' : 'drop-after');
-      drag.before = before ? card.dataset.flow : card.nextElementSibling?.dataset.flow;
-    }
+      const fraction = (drag.y - box.top) / box.height;
+      if (fraction >= .25 && fraction <= .75) {
+        card.classList.add('drop-inside');
+        drag.destination.parentId = item.id;
+      } else {
+        const before = fraction < .25;
+        const siblings = (index.children.get(item.parentId || null) || []).filter((entry) => flowCategory(entry) === group.dataset.category && !drag.branch.has(entry.id));
+        card.classList.add(before ? 'drop-before' : 'drop-after');
+        drag.destination.parentId = item.parentId;
+        drag.destination.beforeId = before ? item.id : siblings[siblings.indexOf(item) + 1]?.id;
+      }
+    } else group.classList.add('drop-target');
   };
   const tick = () => {
     if (!drag?.active) return;
@@ -259,35 +295,26 @@ function initFlowGroupDrag(list) {
     const suppress = (event) => { event.preventDefault(); event.stopImmediatePropagation(); };
     document.addEventListener('click', suppress, { capture: true, once: true });
     setTimeout(() => document.removeEventListener('click', suppress, true), 0);
-    if (commit && done.target) {
-      const item = data.nodes.find((entry) => entry.id === done.card.dataset.flow);
-      const category = done.target.dataset.category;
-      const original = data.nodes.map((entry) => entry.id).join(',');
-      const previous = flowCategory(item);
-      // Keep empty categories available as drop destinations.
+    if (commit && done.destination) {
+      // Keep empty categories available after moving a whole branch to another category.
       const names = categories();
-      const rest = data.nodes.filter((entry) => entry !== item);
-      let index = done.before ? rest.findIndex((entry) => entry.id === done.before) : -1;
-      if (index < 0) {
-        index = rest.reduce((last, entry, i) => flowCategory(entry) === category ? i + 1 : last, rest.length);
-      }
-      rest.splice(index, 0, item);
-      if (category) item.category = category; else delete item.category;
-      data.nodes = rest;
-      if (previous !== category || original !== rest.map((entry) => entry.id).join(',')) {
-        data.categories = names;
-        collapsedCategories.delete(category);
-        try { localStorage.setItem('prompt-flow-collapsed', JSON.stringify([...collapsedCategories])); } catch {}
-        changed(false);
-      }
+      try {
+        if (moveNode(data, done.card.dataset.flow, done.destination)) {
+          data.categories = names;
+          revealNode(done.card.dataset.flow);
+          if (done.destination.parentId) collapsedNodes.delete(done.destination.parentId);
+          saveCollapsedNodes();
+          changed(false);
+        }
+      } catch (failure) { notify(failure.message); }
     }
     render();
   };
   list.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.node-actions')) return;
+    if (event.target.closest('.node-actions, .node-toggle')) return;
     const card = event.target.closest('.flow-item');
     if (!card || event.button !== 0 || !event.isPrimary) return;
-    drag = { card, id: event.pointerId, startY: event.clientY, x: event.clientX, y: event.clientY, active: false };
+    drag = { card, branch: subtreeIds(data.nodes, card.dataset.flow, index), id: event.pointerId, startY: event.clientY, x: event.clientX, y: event.clientY, active: false };
   }, options);
   list.addEventListener('pointermove', (event) => {
     if (!drag || drag.id !== event.pointerId) return;
@@ -320,7 +347,8 @@ function render() {
     return;
   }
   const n = node(), p = prompt();
-  $('#breadcrumb').textContent = n ? `${flowCategory(n) || '未分类'} / ${n.name}` : '提示词工作台';
+  $('#breadcrumb').textContent = n ? [flowCategory(n) || '未分类', ...nodeAncestors(data.nodes, n.id).map((entry) => entry.name), n.name].join(' / ') : '提示词工作台';
+  $('#breadcrumb').title = $('#breadcrumb').textContent;
   if (!n) {
     $('#main-content').innerHTML = '<div class="empty"><h2>从一个节点开始</h2><p>在分类下创建节点，再为节点整理多个提示词。</p><button class="button primary" data-action="new-node">添加节点</button></div>';
     return;
@@ -391,38 +419,76 @@ function openModal(html, submit, label = '保存', danger = false) {
   $('#dialog').showModal();
 }
 
-function editEntity(kind, creating, fixedCategory) {
+function editEntity(kind, creating, fixedCategory, fixedParentId, target) {
   const isNode = kind === 'node';
-  const label = isNode ? '节点' : '提示词';
-  const source = creating ? { category: fixedCategory ?? node()?.category ?? '' } : (isNode ? node() : prompt());
-  openModal(`<h2>${creating ? '新建' : '编辑'}${label}</h2><label>名称<input name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${isNode ? `<label>描述<textarea name="description" maxlength="2000">${escape(source.description || '')}</textarea></label>${fixedCategory !== undefined ? `<p class="field-hint">所属分类：${escape(fixedCategory || '未分类')}</p>` : `<label>分类<input name="category" list="category-options" maxlength="120" value="${escape(flowCategory(source))}" placeholder="选择已有分类或输入新分类"></label><datalist id="category-options">${categories().map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist><p class="field-hint">留空为未分类；输入新名称即可创建分类。</p>`}` : ''}`, (form) => {
+  const label = isNode ? (creating && fixedParentId ? '子节点' : '节点') : '提示词';
+  const source = creating ? { category: fixedCategory ?? node()?.category ?? '', parentId: fixedParentId } : (target || (isNode ? node() : prompt()));
+  const excluded = isNode && !creating ? subtreeIds(data.nodes, source.id) : new Set();
+  const parentOptions = isNode ? nodeRows(data.nodes).rows.filter(({ entry }) => !excluded.has(entry.id) && (fixedCategory === undefined || flowCategory(entry) === fixedCategory)) : [];
+  const locationFields = isNode ? `<label>描述<textarea name="description" maxlength="2000">${escape(source.description || '')}</textarea></label>${fixedParentId ? `<p class="field-hint">父节点：${escape(data.nodes.find((entry) => entry.id === fixedParentId).name)}</p>` : `<label>父节点<select name="parentId"><option value="">无（分类下的顶层节点）</option>${parentOptions.map(({ entry, depth }) => `<option value="${escape(entry.id)}" ${source.parentId === entry.id ? 'selected' : ''}>${escape(flowCategory(entry) || '未分类')} / ${'　'.repeat(Math.min(depth, 8))}${escape(entry.name)}</option>`).join('')}</select></label>`}${fixedCategory !== undefined ? `<p class="field-hint">所属分类：${escape(fixedCategory || '未分类')}</p>` : `<label>分类<input name="category" list="category-options" maxlength="120" value="${escape(flowCategory(source))}" placeholder="选择已有分类或输入新分类"></label><datalist id="category-options">${categories().map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist><p class="field-hint">子节点沿用父节点分类；顶层节点可填写新分类或留空。</p>`}<label>位置<select name="beforeId"></select></label>` : '';
+  openModal(`<h2>${creating ? '新建' : '编辑'}${label}</h2><label>名称<input name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${locationFields}`, (form) => {
     const name = form.get('name').trim();
     if (!name) throw new Error('请输入名称');
     if (creating && (isNode ? data.nodes.length >= 10000 : node().prompts.length >= 100)) throw new Error('数量已达上限');
     const item = creating ? { id: id(), name } : source;
-    item.name = name;
     if (isNode) {
+      const parentId = fixedParentId ?? (form.get('parentId') || undefined);
+      const parent = data.nodes.find((entry) => entry.id === parentId);
+      const category = parent ? flowCategory(parent) : (fixedCategory ?? form.get('category').trim());
+      const nextCategories = [...new Set([...categories(), ...(category ? [category] : [])])];
+      if (nextCategories.length > 1000) throw new Error('分类数量超过上限');
+      if (creating) {
+        Object.assign(item, { description: '', color: parent?.color || 'blue', prompts: [] });
+        data.nodes.push(item);
+      }
+      moveNode(data, item.id, { parentId, category, beforeId: form.get('beforeId') || undefined });
+      item.name = name;
       item.description = form.get('description').trim();
-      item.color = item.color || 'blue';
-      const category = fixedCategory !== undefined ? fixedCategory : form.get('category').trim();
-      if (category) item.category = category; else delete item.category;
-      if (category) data.categories = [...new Set([...categories(), category])];
-      collapsedCategories.delete(category);
-      try { localStorage.setItem('prompt-flow-collapsed', JSON.stringify([...collapsedCategories])); } catch {}
-      if (creating) { guideSelected = false; item.prompts = []; data.nodes.push(item); nodeId = item.id; $('#search').value = ''; }
-    } else if (creating) {
-      item.content = ''; node().prompts.push(item); promptId = item.id; view = 'edit';
+      data.categories = nextCategories;
+      revealNode(item.id);
+      if (creating) { guideSelected = false; nodeId = item.id; $('#search').value = ''; }
+    } else {
+      item.name = name;
+      if (creating) { item.content = ''; node().prompts.push(item); promptId = item.id; view = 'edit'; }
     }
     changed();
   });
+  if (!isNode) return;
+  const parentField = $('#dialog-content select[name="parentId"]');
+  const categoryField = $('#dialog-content input[name="category"]');
+  const positionField = $('#dialog-content select[name="beforeId"]');
+  const updateLocation = (initial = false) => {
+    const parentId = fixedParentId ?? (parentField?.value || undefined);
+    const parent = data.nodes.find((entry) => entry.id === parentId);
+    if (categoryField) {
+      categoryField.readOnly = Boolean(parent);
+      if (parent) categoryField.value = flowCategory(parent);
+    }
+    const category = parent ? flowCategory(parent) : (fixedCategory ?? categoryField.value.trim());
+    const siblings = data.nodes.filter((entry) => !excluded.has(entry.id) && (entry.parentId || undefined) === parentId && flowCategory(entry) === category);
+    positionField.innerHTML = `<option value="">同级末尾</option>${siblings.map((entry) => `<option value="${escape(entry.id)}">在「${escape(entry.name)}」之前</option>`).join('')}`;
+    if (initial && !creating) {
+      const currentSiblings = data.nodes.filter((entry) => (entry.parentId || undefined) === parentId && flowCategory(entry) === category);
+      positionField.value = currentSiblings[currentSiblings.indexOf(source) + 1]?.id || '';
+    }
+  };
+  parentField?.addEventListener('change', () => updateLocation());
+  categoryField?.addEventListener('input', () => updateLocation());
+  updateLocation(true);
 }
 
 function removeEntity(kind, target) {
   const item = target || (kind === 'node' ? node() : prompt());
+  const branch = kind === 'node' ? subtreeIds(data.nodes, item.id) : null;
   const label = kind === 'node' ? '节点及其中的提示词' : '提示词';
-  openModal(`<h2>删除${label}？</h2><p>“${escape(item.name)}”将被删除。需要时可先导出 JSON 备份。</p>`, () => {
-    if (kind === 'node') data.nodes = data.nodes.filter((entry) => entry.id !== item.id);
-    else node().prompts = node().prompts.filter((entry) => entry.id !== item.id);
+  const descendants = branch ? branch.size - 1 : 0;
+  openModal(`<h2>删除${label}？</h2><p>“${escape(item.name)}”${descendants ? `及其全部 ${descendants} 个子节点、其中的提示词` : ''}将被删除。需要时可先导出 JSON 备份。</p>`, () => {
+    if (kind === 'node') {
+      const removed = removeNode(data, item.id);
+      for (const id of removed) collapsedNodes.delete(id);
+      saveCollapsedNodes();
+      if (removed.has(nodeId)) nodeId = item.parentId;
+    } else node().prompts = node().prompts.filter((entry) => entry.id !== item.id);
     changed();
   }, '确认删除', true);
 }
@@ -567,11 +633,11 @@ $('#import-file').addEventListener('change', async (event) => {
     openModal(`<h2>导入 ${imported.nodes.length} 个节点？</h2><p>节点及提示词将追加到当前工作空间。同名分类会合并，原有内容保留。</p>`, () => {
       const nextCategories = [...new Set([...categories(), ...categoryNames(imported)])];
       if (nextCategories.length > 1000) throw new Error('分类数量超过上限');
-      for (const n of imported.nodes) { n.id = id(); for (const p of n.prompts) p.id = id(); }
-      data.nodes.push(...imported.nodes);
+      const importedNodes = copyImportedNodes(imported.nodes, id);
+      data.nodes.push(...importedNodes);
       data.categories = nextCategories;
       data.categoryOrder = [...new Set([...categoryGroups(), ...(imported.categoryOrder || [])])];
-      if (imported.nodes.length) { nodeId = imported.nodes[0].id; guideSelected = false; }
+      if (importedNodes.length) { nodeId = importedNodes[0].id; guideSelected = false; revealNode(nodeId); }
       $('#search').value = '';
       changed(); notify('节点已导入，正在保存');
     }, '导入节点');

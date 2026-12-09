@@ -60,7 +60,13 @@
       "description": "",
       "color": "green",
       "category": "任务执行",
-      "prompts": []
+      "prompts": [
+        {
+          "id": "16964eb3-05bf-453d-a6f5-2d227e4804bd",
+          "name": "开发方案交叉审查",
+          "content": ""
+        }
+      ]
     },
     {
       "id": "eb6b7b22-a2f1-4afe-bb0f-2006bc4c2812",
@@ -68,7 +74,13 @@
       "description": "",
       "color": "green",
       "category": "任务执行",
-      "prompts": []
+      "prompts": [
+        {
+          "id": "de92ba85-5992-46e5-aa5f-92f07210fd01",
+          "name": "默认开发实施",
+          "content": ""
+        }
+      ]
     },
     {
       "id": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
@@ -78,8 +90,18 @@
       "category": "任务执行",
       "prompts": [
         {
+          "id": "7e2fc665-6715-4096-b17f-53fa1fde754f",
+          "name": "1.实施结果交叉验证",
+          "content": ""
+        },
+        {
+          "id": "1ee9fbe2-eed8-4050-aa6e-7e9b61aa03af",
+          "name": "2.专项代码审查交叉验证",
+          "content": ""
+        },
+        {
           "id": "da33b71e-3b17-410e-b567-2d9c3d6e8d03",
-          "name": "功能开发报告",
+          "name": "3.功能开发报告",
           "content": ""
         }
       ]
@@ -97,6 +119,15 @@
           "content": ""
         }
       ]
+    },
+    {
+      "id": "4fae3065-3159-4f6b-acba-abad9d7beea5",
+      "name": "前端专项",
+      "description": "",
+      "color": "green",
+      "category": "任务执行",
+      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "prompts": []
     }
   ]
 }

@@ -14,6 +14,7 @@ const assets = new Map([
   ['/theme.js', ['public/theme.js', 'text/javascript']],
   ['/style.css', ['public/style.css', 'text/css']],
   ['/category-store.mjs', ['category-store.mjs', 'text/javascript']],
+  ['/node-store.mjs', ['node-store.mjs', 'text/javascript']],
   ['/schema.mjs', ['schema.mjs', 'text/javascript']],
   ['/markdown.mjs', ['public/markdown.mjs', 'text/javascript']],
 ]);
@@ -82,9 +83,10 @@ export function createApp({ dataFile = join(root, 'data/workflows.json'), guideF
             version: 2,
             ...(payload.data.categoryOrder !== undefined ? { categoryOrder: payload.data.categoryOrder } : {}),
             ...(payload.data.categories !== undefined ? { categories: payload.data.categories } : {}),
-            nodes: payload.data.nodes.map(({ id, name, description, color, category, prompts }) => ({
+            nodes: payload.data.nodes.map(({ id, name, description, color, category, parentId, prompts }) => ({
               id, name, description, color,
               ...(category !== undefined ? { category } : {}),
+              ...(parentId !== undefined ? { parentId } : {}),
               prompts: prompts.map(({ id, name, content, variableValues, variableHeights }) => ({ id, name, content, ...(variableHeights !== undefined ? { variableHeights } : {}), ...(variableValues !== undefined ? { variableValues } : {}) })),
             })),
           };

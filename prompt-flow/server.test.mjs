@@ -87,12 +87,22 @@ test('JSON API persists hierarchy, serializes competing saves and protects rejec
     const data = { version: 2, categories: ['内容创作', '空分类'], categoryOrder: ['空分类', '', '内容创作'], nodes: [
       { id: 'n2', name: '第二步先执行', description: '', color: 'blue', category: '内容创作', prompts: [{ id: 'p', name: '提示词', content: '中文跨字节保存：{{主题}} 🌱', variableValues: { 主题: '独立值一', 空值: '' }, variableHeights: { 主题: 240, 空值: 120 } }] },
       { id: 'n1', name: '第一步后执行', description: '', color: 'blue', prompts: [{ id: 'p2', name: '另一提示词', content: '{{主题}}', variableValues: { 主题: '独立值二' }, variableHeights: { 主题: 320 } }] },
+      { id: 'child-a', parentId: 'n2', name: '子节点一', description: '', color: 'blue', category: '内容创作', prompts: [] },
+      { id: 'child-b', parentId: 'n2', name: '子节点二', description: '', color: 'blue', category: '内容创作', prompts: [] },
+      { id: 'grandchild', parentId: 'child-a', name: '孙节点', description: '', color: 'blue', category: '内容创作', prompts: [] },
     ] };
     const saved = await put(data, first.revision);
     assert.equal(saved.status, 200);
     const next = await saved.json();
     assert.deepEqual(JSON.parse(await readFile(dataFile, 'utf8')), data);
     assert.deepEqual((await (await fetch(`${url}/api/store`)).json()).data, data);
+    for (const parentId of ['missing', 'child-a', 'grandchild', 'n1']) {
+      const invalid = structuredClone(data);
+      invalid.nodes[2].parentId = parentId;
+      assert.equal((await put(invalid, next.revision)).status, 400);
+      assert.deepEqual(JSON.parse(await readFile(dataFile, 'utf8')), data);
+    }
+    assert.equal((await fetch(`${url}/node-store.mjs`)).status, 200);
     const writes = await Promise.all([put(initial, next.revision), put(initial, next.revision)]);
     assert.deepEqual(writes.map((response) => response.status).sort(), [200, 409]);
     assert.equal((await put(data, first.revision)).status, 409);

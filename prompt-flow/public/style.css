@@ -811,6 +811,29 @@ button:active:not(:disabled) { transform: none; opacity: .65; }
 .guide-entry { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 10px; text-align: left; border: 1px solid transparent; border-radius: 10px; background: transparent; }
 .guide-entry:hover { background: var(--item-hover); }
 .guide-entry[aria-current="page"] { background: var(--glass-selected); border-color: var(--glass-edge); }
+
+/* Tree rows reuse the existing node controls and theme tokens. Deep trees cap
+   indentation so names and actions remain usable in the resizable sidebar. */
+.flow-item.node-depth-1 { margin-left: 10px; width: calc(100% - 10px); }
+.flow-item.node-depth-2 { margin-left: 20px; width: calc(100% - 20px); }
+.flow-item.node-depth-3 { margin-left: 30px; width: calc(100% - 30px); }
+.flow-item.node-depth-4 { margin-left: 40px; width: calc(100% - 40px); }
+.node-toggle, .node-toggle-spacer { flex: 0 0 16px; width: 16px; height: 28px; }
+.node-toggle { padding: 0; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--muted); }
+.node-toggle svg { width: 12px; height: 12px; }
+.node-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.node-toggle:hover { background: var(--item-hover); color: var(--text); }
+.flow-item.search-ancestor .flow-copy strong { color: var(--muted); }
+.flow-item.drop-inside { outline: 2px solid var(--blue); outline-offset: -2px; background: var(--accent-soft); }
+.flow-item.drop-before { border-top: 3px solid var(--blue); }
+.flow-item.drop-after { border-bottom: 3px solid var(--blue); }
+.sidebar { container-type: inline-size; }
+@container (max-width: 250px) {
+  .flow-item .flow-icon { display: none; }
+  .flow-item { flex-wrap: wrap; }
+  .flow-item .node-select { flex-basis: calc(100% - 24px); }
+  .flow-item .node-actions { margin-left: auto; }
+}
 .guide-entry > span:last-child { min-width: 0; }
 .guide-entry strong { display: block; font-size: var(--type-control); font-weight: 600; }
 .guide-entry small { display: block; margin-top: 3px; font-size: var(--type-caption); color: var(--muted); overflow-wrap: anywhere; }

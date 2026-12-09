@@ -1,4 +1,6 @@
-// Shared by the browser import boundary and the file API. Array order is node order.
+import { validateNodeHierarchy } from './node-store.mjs';
+
+// Shared by the browser import boundary and file API. Array order is sibling order.
 function validateLegacyStore(data) {
   const fail = (message) => { throw new Error(message); };
   const string = (value, label, max, required = false) => {
@@ -74,6 +76,7 @@ export function validateStore(data) {
   };
   for (const node of data.nodes) {
     identity(node); text(node.description, 2000, '节点描述');
+    if (node.parentId !== undefined) text(node.parentId, 100, '父节点标识', true);
     if (node.category !== undefined) text(node.category, 120, '分类');
     if (!['blue', 'purple', 'green', 'orange'].includes(node.color)) throw new Error('节点颜色不正确');
     if (!Array.isArray(node.prompts) || node.prompts.length > 100) throw new Error('提示词必须是数组且不超过 100 项');
@@ -98,6 +101,7 @@ export function validateStore(data) {
       }
     }
   }
+  validateNodeHierarchy(data.nodes);
   return data;
 }
 
