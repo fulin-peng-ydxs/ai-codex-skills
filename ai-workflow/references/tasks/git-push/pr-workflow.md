@@ -57,13 +57,15 @@ python3 scripts/github_pr.py diagnose PR_URL --expected-head VERIFIED_SOURCE_SHA
 python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expected-base TARGET --repo REPO_DIRECTORY --state GIT_PRIVATE_STATE --ci-timeout-seconds 1800 --completion validation --checks-scope all --progress
 ```
 
-预算在第一轮开始前核定并保存：先核对用户硬期限、仓库 CI job 限时及获准资源预算。未指定硬期限时，脚本根据 CI 限时预留排队和汇总时间；无可靠耗时来源时使用默认预算，并受资源上限约束。精确公式与默认值在等待前查[预算实现](../../../scripts/pr_state.py)的 `choose_budget`；需要调整资源上限时使用 `--max-wait-seconds`，不得超出获准预算。`--timeout-seconds` 表示用户明确的硬期限，优先于推算值并跨真实修复轮次保留；恢复时更小的显式期限可缩短剩余等待，更大的参数不能加时。仍在既定预算内的正常 CI 不重复请求确认。
+### 等待预算与恢复
 
-同一 `--state` 持久保存预算、源身份和结果；中断、网络重试或重启继续原预算，墙钟回退不能增加额度。明确获准延长才使用 `--extend-seconds`；真实修复并核实新源 SHA 后使用 `--new-round`，旧轮结果保留。仅调整查看或扩大验证目标不重置时间。脚本拒绝静默缩小已保存的检查范围、丢弃 run 或把验证目标改成只等合并；只有用户明确改变目标时才传 `--allow-goal-change`，保留新旧目标、原源身份、终态及已取得的完整结果作为恢复依据，原预算继续生效。状态文件与本地收尾串行写入，不同时运行监控和清理。
+- 预算在第一轮开始前核定并保存：先核对用户硬期限、仓库 CI job 限时及获准资源预算。未指定硬期限时，脚本根据 CI 限时预留排队和汇总时间；无可靠耗时来源时使用默认预算，并受资源上限约束。精确公式与默认值在等待前查[预算实现](../../../scripts/pr_state.py)的 `choose_budget`；需要调整资源上限时使用 `--max-wait-seconds`，不得超出获准预算。`--timeout-seconds` 表示用户明确的硬期限，优先于推算值并跨真实修复轮次保留；恢复时更小的显式期限可缩短剩余等待，更大的参数不能加时。仍在既定预算内的正常 CI 不重复请求确认。
+- 同一 `--state` 持久保存预算、源身份和结果；中断、网络重试或重启继续原预算，墙钟回退不能增加额度。明确获准延长才使用 `--extend-seconds`；真实修复并核实新源 SHA 后使用 `--new-round`，旧轮结果保留。仅调整查看或扩大验证目标不重置时间。脚本拒绝静默缩小已保存的检查范围、丢弃 run 或把验证目标改成只等合并；只有用户明确改变目标时才传 `--allow-goal-change`，保留新旧目标、原源身份、终态及已取得的完整结果作为恢复依据，原预算继续生效。状态文件与本地收尾串行写入，不同时运行监控和清理。
 
-单条网络请求不超过 30 秒且受剩余预算限制，默认每 60 秒查询一次，可按明确需要指定不超过 60 秒的间隔。脚本将 sleep 控制在 60 秒内，宿主每次等待不超过 60 秒。`--progress` 仅在状态、CI 步骤或阻塞变化时输出精简事件；无变化不重复展开快照。可用事件监听替代轮询，但监听仅唤醒，仍须读取真实状态并保持同一预算。
+### 查询与结果判定
 
-输出分开列出 `merge_status`、`validation_status`、`required_checks_status`、`additional_checks_status`、`cleanup_allowed` 及实际合并证据。必需检查、附加检查及所选验证范围分别核验来源身份；全部显示成功但身份仍有歧义时，对应状态为 `unverified`，不能报告 `passed`，已观察到的失败仍保留。取消、跳过、未执行、未报告和查询失败都不计为验证通过；依赖安装卡住不能称为测试正在执行。只有源/目标身份匹配且取得实际合并提交与时间时，`cleanup_allowed` 才为真。
+- 单条网络请求不超过 30 秒且受剩余预算限制，默认每 60 秒查询一次，可按明确需要指定不超过 60 秒的间隔。脚本将 sleep 控制在 60 秒内，宿主每次等待不超过 60 秒。`--progress` 仅在状态、CI 步骤或阻塞变化时输出精简事件；无变化不重复展开快照。可用事件监听替代轮询，但监听仅唤醒，仍须读取真实状态并保持同一预算。
+- 输出分开列出 `merge_status`、`validation_status`、`required_checks_status`、`additional_checks_status`、`cleanup_allowed` 及实际合并证据。必需检查、附加检查及所选验证范围分别核验来源身份；全部显示成功但身份仍有歧义时，对应状态为 `unverified`，不能报告 `passed`，已观察到的失败仍保留。取消、跳过、未执行、未报告和查询失败都不计为验证通过；依赖安装卡住不能称为测试正在执行。只有源/目标身份匹配且取得实际合并提交与时间时，`cleanup_allowed` 才为真。
 
 | 退出码 | 含义与处理 |
 | --- | --- |
