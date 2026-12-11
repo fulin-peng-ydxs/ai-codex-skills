@@ -19,7 +19,7 @@
 | 系统或部署总览 | 维护跨主题组成、装配和依赖关系；共享或局部机制引用所属专题 |
 | 模块或技术专题 | 解释职责范围内的实现、机制链路及限制；跨主题关系连接已有总览 |
 | [业务闭环说明](../business-closed-loop-analysis/rules.md) | 技术说明只保留必要摘要和机制实例；业务专属状态、角色操作及字段逐环消费引用闭环正文 |
-| [运维手册与执行证据](../operation-workflow/workspace.md#总览与手册) | 技术说明解释机制；环境运行基线、精确操作、逐次采样及调查细节引用运维资料 |
+| [运维手册](../operation-workflow/workspace.md#总览与手册)与[执行证据](../operation-workflow/records.md#记录内容) | 技术说明解释机制；环境运行基线与精确操作说明引用手册，实际执行、逐次采样及调查证据引用执行记录 |
 | [README](../project-readme-authoring/rules.md) | 使用路径和深入入口由 README 承载；完整机制在技术正文维护 |
 | [接手评估](../project-handover-analysis/rules.md) | 技术正文可供评估引用，专题更新不自动改写指定时点的接手判断与历史快照 |
 
