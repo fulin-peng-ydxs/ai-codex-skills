@@ -20,8 +20,8 @@
     <div class="workspace">
       <aside class="sidebar">
         <a class="brand" href="/" aria-label="Prompt Studio 首页"><span class="brand-mark">f<span>·</span></span><span>Prompt Studio<small>提示词工作台</small></span></a>
-        <label class="search"><span id="search-icon"></span><input id="search" placeholder="搜索分类、节点或提示词" aria-label="搜索分类、节点或提示词"><kbd>⌘ K</kbd></label>
-        <nav class="guide-nav" aria-label="工作台指南"><button id="guide-entry" class="guide-entry" data-action="open-guide" aria-current="page"><span id="guide-icon" aria-hidden="true"></span><span><strong>使用指南</strong><small>工作台指南 · 独立文档</small></span></button></nav>
+        <label class="search"><span id="search-icon"></span><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="search" placeholder="搜索分类、节点或提示词" aria-label="搜索分类、节点或提示词"><kbd>⌘ K</kbd></label>
+        <nav class="guide-nav" aria-label="工作台工具"><button id="guide-entry" class="guide-entry" data-action="open-guide" aria-current="page"><span id="guide-icon" aria-hidden="true"></span><span><strong>使用指南</strong><small>工作台指南 · 独立文档</small></span></button><button id="library-entry" class="guide-entry" data-action="open-library" aria-current="false"><span id="library-icon" aria-hidden="true"></span><span><strong>常用内容库</strong><small>跨提示词复用 · 选择填入</small></span></button></nav>
         <div class="section-label"><span>我的节点</span><span id="flow-count">0</span><button class="quiet" data-action="new-category" aria-label="新建分类" title="新建分类">＋</button></div>
         <nav id="flow-list" aria-label="节点列表"></nav>
         <button class="new-flow" data-action="new-node">＋ 新建节点</button>
@@ -39,7 +39,7 @@
       </main>
     </div>
     <input type="file" id="import-file" accept=".json,application/json" hidden>
-    <dialog id="dialog"><form id="dialog-form"><div id="dialog-content"></div><p id="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button" data-action="cancel">取消</button><button type="submit" class="button primary" id="dialog-submit">保存</button></div></form></dialog>
+    <dialog id="dialog"><form id="dialog-form" autocomplete="off"><div id="dialog-content"></div><p id="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button" data-action="cancel">取消</button><button type="submit" class="button primary" id="dialog-submit">保存</button></div></form></dialog>
     <div id="toast" role="status"></div>
   </body>
 </html>

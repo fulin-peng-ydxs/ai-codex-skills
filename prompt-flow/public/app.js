@@ -1,5 +1,6 @@
 import { validateStore, migrateStore } from '/schema.mjs';
 import { renderMarkdown } from '/markdown.mjs';
+import { MAX_COMMON_CONTENTS, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
 import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
 
@@ -24,9 +25,11 @@ const id = () => crypto.randomUUID();
 let data = null;
 // Persistence state is shared in shape, while each document keeps its own revision and draft.
 const draft = (endpoint, label) => ({ endpoint, label, revision: '', dirty: false, editVersion: 0, saving: false, conflict: false, failure: '', loaded: false, loading: false });
-const storeDraft = draft('/api/store', '节点');
+const storeDraft = draft('/api/store', '工作空间');
 const guideDraft = { ...draft('/api/guide', '使用指南'), content: '' };
-let guideSelected = true;
+let workspaceView = 'guide';
+let commonSearch = '';
+const commonContents = () => data?.commonContents || [];
 let guideView = 'preview';
 let nodeId, promptId;
 const collapsedCategories = new Set();
@@ -51,7 +54,7 @@ const categoryGroups = () => {
   return [...new Set([...(data.categoryOrder || []).filter((name) => names.has(name)), ...names])];
 };
 let saveTimer, toastTimer;
-let view = 'edit';
+let view = 'preview';
 let promptTabsObserver;
 let variableResizeObserver;
 let cleanupPromptDrag;
@@ -65,7 +68,7 @@ const promptCount = (item) => item.prompts.length;
 
 function ensureSelection() {
   if (!node()) nodeId = data?.nodes[0]?.id;
-  if (!prompt()) promptId = node()?.prompts[0]?.id;
+  if (!prompt()) { promptId = node()?.prompts[0]?.id; view = 'preview'; }
 }
 
 function notify(message) {
@@ -170,7 +173,8 @@ const load = () => loadResource(storeDraft);
 function renderSidebar() {
   cleanupFlowDrag?.();
   cleanupCategoryDrag?.();
-  $('#guide-entry').setAttribute('aria-current', guideSelected ? 'page' : 'false');
+  $('#guide-entry').setAttribute('aria-current', workspaceView === 'guide' ? 'page' : 'false');
+  $('#library-entry').setAttribute('aria-current', workspaceView === 'library' ? 'page' : 'false');
   if (!data) { $('#flow-list').innerHTML = ''; return; }
   const list = $('#flow-list'), scroll = list.scrollTop;
   const search = $('#search').value.trim().toLocaleLowerCase();
@@ -187,7 +191,7 @@ function renderSidebar() {
   list.innerHTML = categoryGroups().map((name, index) => {
     const entries = rowGroups.get(name) || [];
     const closed = !search && collapsedCategories.has(name);
-    return `<section class="flow-group" data-category="${escape(name)}"><div class="category-header"><button class="category-heading" title="${escape(name || '未分类')}" aria-expanded="${!closed}" aria-controls="category-items-${index}"><span class="category-chevron" aria-hidden="true">${icon('right')}</span><strong>${escape(name || '未分类')}</strong><small>${matchCounts.get(name) || 0}</small></button><div class="category-actions">${iconButton('category-new-node', `新建节点：${escape(name || '未分类')}`, 'plus')}${name ? `${iconButton('rename-category', `重命名分类：${escape(name)}`, 'edit')}${iconButton('remove-category', `删除分类：${escape(name)}`, 'trash')}` : ''}</div></div><div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>${entries.map(({ entry, depth, childCount, matched }) => `<div class="flow-item node-depth-${Math.min(depth, 4)} ${!guideSelected && entry.id === nodeId ? 'active' : ''} ${search && !matched ? 'search-ancestor' : ''}" data-flow="${escape(entry.id)}">${childCount ? `<button class="node-toggle" aria-label="${!search && collapsedNodes.has(entry.id) ? '展开' : '收起'}子节点：${escape(entry.name)}" aria-expanded="${Boolean(search) || !collapsedNodes.has(entry.id)}">${icon('right')}</button>` : '<span class="node-toggle-spacer" aria-hidden="true"></span>'}<button class="node-select" data-flow="${escape(entry.id)}" title="${escape(entry.name)}（第 ${depth + 1} 层）" aria-current="${!guideSelected && entry.id === nodeId ? 'page' : 'false'}"><span class="flow-icon ${entry.color}">${icon('flow')}</span><span class="flow-copy"><strong>${escape(entry.name)}</strong><small>${promptCount(entry)} 个提示词${childCount ? ` · ${childCount} 个子节点` : ''}</small></span></button><div class="node-actions">${iconButton('sidebar-new-child', `新建子节点：${escape(entry.name)}`, 'plus')}${iconButton('sidebar-edit-node', `编辑节点：${escape(entry.name)}`, 'edit')}${iconButton('sidebar-delete-node', `删除节点：${escape(entry.name)}`, 'trash')}</div></div>`).join('') || `<div class="category-empty">${search ? '没有匹配的节点' : '拖入节点'}</div>`}</div></section>`;
+    return `<section class="flow-group" data-category="${escape(name)}"><div class="category-header"><button class="category-heading" title="${escape(name || '未分类')}" aria-expanded="${!closed}" aria-controls="category-items-${index}"><span class="category-chevron" aria-hidden="true">${icon('right')}</span><strong>${escape(name || '未分类')}</strong><small>${matchCounts.get(name) || 0}</small></button><div class="category-actions">${iconButton('category-new-node', `新建节点：${escape(name || '未分类')}`, 'plus')}${name ? `${iconButton('rename-category', `重命名分类：${escape(name)}`, 'edit')}${iconButton('remove-category', `删除分类：${escape(name)}`, 'trash')}` : ''}</div></div><div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>${entries.map(({ entry, depth, childCount, matched }) => `<div class="flow-item node-depth-${Math.min(depth, 4)} ${workspaceView === 'prompts' && entry.id === nodeId ? 'active' : ''} ${search && !matched ? 'search-ancestor' : ''}" data-flow="${escape(entry.id)}">${childCount ? `<button class="node-toggle" aria-label="${!search && collapsedNodes.has(entry.id) ? '展开' : '收起'}子节点：${escape(entry.name)}" aria-expanded="${Boolean(search) || !collapsedNodes.has(entry.id)}">${icon('right')}</button>` : '<span class="node-toggle-spacer" aria-hidden="true"></span>'}<button class="node-select" data-flow="${escape(entry.id)}" title="${escape(entry.name)}（第 ${depth + 1} 层）" aria-current="${workspaceView === 'prompts' && entry.id === nodeId ? 'page' : 'false'}"><span class="flow-icon ${entry.color}">${icon('flow')}</span><span class="flow-copy"><strong>${escape(entry.name)}</strong><small>${promptCount(entry)} 个提示词${childCount ? ` · ${childCount} 个子节点` : ''}</small></span></button><div class="node-actions">${iconButton('sidebar-new-child', `新建子节点：${escape(entry.name)}`, 'plus')}${iconButton('sidebar-edit-node', `编辑节点：${escape(entry.name)}`, 'edit')}${iconButton('sidebar-delete-node', `删除节点：${escape(entry.name)}`, 'trash')}</div></div>`).join('') || `<div class="category-empty">${search ? '没有匹配的节点' : '拖入节点'}</div>`}</div></section>`;
   }).join('');
   list.scrollTop = scroll;
   list.querySelectorAll('.category-heading').forEach((button) => button.addEventListener('click', () => {
@@ -232,7 +236,7 @@ function editCategory(name, deleting) {
   const count = data.nodes.filter((entry) => flowCategory(entry) === name).length;
   const html = deleting
     ? `<h2>删除分类“${escape(name)}”？</h2><p>其中 ${count} 个节点将移到“未分类”，节点和提示词均会保留。</p>`
-    : `<h2>重命名分类</h2><label>分类名称<input name="category" value="${escape(name)}" required maxlength="120" autofocus></label>`;
+    : `<h2>重命名分类</h2><label>分类名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="category" value="${escape(name)}" required maxlength="120" autofocus></label>`;
   openModal(html, (form) => {
     if (deleting) {
       removeCategory(data, name);
@@ -340,12 +344,13 @@ function render() {
   promptTabsObserver?.disconnect();
   ensureSelection();
   renderSidebar();
-  if (guideSelected) { renderGuide(); return; }
+  if (workspaceView === 'guide') { renderGuide(); return; }
   if (!data) {
-    $('#breadcrumb').textContent = '我的节点';
-    $('#main-content').innerHTML = '<div class="empty"><h2>暂时无法打开节点</h2><p>请检查本地服务和数据文件后重试。</p><button class="button" data-action="load">重新加载节点</button></div>';
+    $('#breadcrumb').textContent = workspaceView === 'library' ? '常用内容库' : '我的节点';
+    $('#main-content').innerHTML = storeDraft.loading ? '<div class="empty">正在读取工作空间…</div>' : '<div class="empty"><h2>暂时无法打开工作空间</h2><p>请检查本地服务和数据文件后重试。</p><button class="button" data-action="load">重新加载工作空间</button></div>';
     return;
   }
+  if (workspaceView === 'library') { renderLibrary(); return; }
   const n = node(), p = prompt();
   $('#breadcrumb').textContent = n ? [flowCategory(n) || '未分类', ...nodeAncestors(data.nodes, n.id).map((entry) => entry.name), n.name].join(' / ') : '提示词工作台';
   $('#breadcrumb').title = $('#breadcrumb').textContent;
@@ -353,7 +358,7 @@ function render() {
     $('#main-content').innerHTML = '<div class="empty"><h2>从一个节点开始</h2><p>在分类下创建节点，再为节点整理多个提示词。</p><button class="button primary" data-action="new-node">添加节点</button></div>';
     return;
   }
-  $('#main-content').innerHTML = `<section class="prompt-workspace prompt-pane"><div class="editor-layout"><section class="editor-card"><div class="prompt-navigation"><div class="prompt-count">提示词 · ${n.prompts.length} 个</div><div class="prompt-tab-row">${iconButton('tabs-left', '向左滚动提示词标签', 'left')}<div class="prompt-tab-strip" role="tablist" aria-label="当前节点的提示词">${n.prompts.map((entry) => `<div class="prompt-tab-item ${entry.id === promptId ? 'active' : ''}" data-prompt-id="${escape(entry.id)}"><button role="tab" class="prompt-tab ${entry.id === promptId ? 'active' : ''}" data-prompt="${escape(entry.id)}" aria-selected="${entry.id === promptId}" tabindex="${entry.id === promptId ? '0' : '-1'}" title="${escape(entry.name)}">${escape(entry.name)}</button><span class="prompt-tab-actions">${iconButton('tab-rename-prompt', `重命名提示词：${entry.name}`, 'edit')}${iconButton('tab-delete-prompt', `删除提示词：${entry.name}`, 'trash')}</span></div>`).join('')}</div>${iconButton('tabs-right', '向右滚动提示词标签', 'right')}${iconButton('new-prompt', '添加提示词', 'plus')}</div></div>${p ? `<div class="editor-toolbar"><div class="segmented"><button data-action="view-edit" class="${view === 'edit' ? 'active' : ''}">编辑</button><button data-action="preview" class="${view === 'preview' ? 'active' : ''}">预览</button><button data-action="view-json" class="${view === 'json' ? 'active' : ''}">JSON</button></div><button class="button" data-action="copy">${icon('copy')}${view === 'json' ? '复制 JSON' : view === 'preview' ? '复制完整提示词' : '复制提示词'}</button></div>${view === 'edit' ? `<textarea id="prompt-content" aria-label="提示词正文" spellcheck="false" maxlength="100000" placeholder="写下这个节点的提示词。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? resolvedPrompt() : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>` : '<div class="empty"><h2>暂无提示词</h2><p>点击标签栏右侧的 + 添加提示词。</p></div>'}</section><div id="editor-divider" class="pane-divider" role="separator" tabindex="0" aria-label="调整正文与变量区域宽度" aria-orientation="vertical" aria-valuemin="35" aria-valuemax="85" title="拖拽调整宽度，双击恢复默认"></div><aside class="inspector"><div class="variables-heading"><h3>${icon('variable')}变量</h3><button class="quiet" data-action="clear-variables" ${Object.values(p?.variableValues || {}).some(Boolean) ? '' : 'disabled'}>清空变量</button></div><div id="variables"></div></aside></div></section>`;
+  $('#main-content').innerHTML = `<section class="prompt-workspace prompt-pane"><div class="editor-layout"><section class="editor-card"><div class="prompt-navigation"><div class="prompt-count">提示词 · ${n.prompts.length} 个</div><div class="prompt-tab-row">${iconButton('tabs-left', '向左滚动提示词标签', 'left')}<div class="prompt-tab-strip" role="tablist" aria-label="当前节点的提示词">${n.prompts.map((entry) => `<div class="prompt-tab-item ${entry.id === promptId ? 'active' : ''}" data-prompt-id="${escape(entry.id)}"><button role="tab" class="prompt-tab ${entry.id === promptId ? 'active' : ''}" data-prompt="${escape(entry.id)}" aria-selected="${entry.id === promptId}" tabindex="${entry.id === promptId ? '0' : '-1'}" title="${escape(entry.name)}">${escape(entry.name)}</button><span class="prompt-tab-actions">${iconButton('tab-rename-prompt', `重命名提示词：${entry.name}`, 'edit')}${iconButton('tab-delete-prompt', `删除提示词：${entry.name}`, 'trash')}</span></div>`).join('')}</div>${iconButton('tabs-right', '向右滚动提示词标签', 'right')}${iconButton('new-prompt', '添加提示词', 'plus')}</div></div>${p ? `<div class="editor-toolbar"><div class="segmented"><button data-action="view-edit" class="${view === 'edit' ? 'active' : ''}">编辑</button><button data-action="preview" class="${view === 'preview' ? 'active' : ''}">预览</button><button data-action="view-json" class="${view === 'json' ? 'active' : ''}">JSON</button></div><button class="button" data-action="copy">${icon('copy')}${view === 'json' ? '复制 JSON' : view === 'preview' ? '复制完整提示词' : '复制提示词'}</button></div>${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下这个节点的提示词。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? resolvedPrompt() : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>` : '<div class="empty"><h2>暂无提示词</h2><p>点击标签栏右侧的 + 添加提示词。</p></div>'}</section><div id="editor-divider" class="pane-divider" role="separator" tabindex="0" aria-label="调整正文与变量区域宽度" aria-orientation="vertical" aria-valuemin="35" aria-valuemax="85" title="拖拽调整宽度，双击恢复默认"></div><aside class="inspector"><div class="variables-heading"><h3>${icon('variable')}变量</h3><button class="quiet" data-action="clear-variables" ${Object.values(p?.variableValues || {}).some(Boolean) ? '' : 'disabled'}>清空变量</button></div><div id="variables"></div></aside></div></section>`;
   renderVariables();
   initPromptTabs();
   initEditorResize();
@@ -367,7 +372,7 @@ function renderGuide() {
       : '<div class="empty"><h2>暂时无法打开使用指南</h2><p>请检查指南数据及本地服务后重试。</p><button class="button" data-action="load-guide">重新加载指南</button></div>';
     return;
   }
-  $('#main-content').innerHTML = `<section class="prompt-workspace guide-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('document')}使用指南</strong><span>工作台指南 · 独立文档</span></div><div class="editor-toolbar"><div class="segmented"><button data-action="guide-edit" class="${guideView === 'edit' ? 'active' : ''}">编辑</button><button data-action="guide-preview" class="${guideView === 'preview' ? 'active' : ''}">预览</button></div><div class="guide-actions"><button class="button" data-action="download-guide">下载指南</button><button class="button" data-action="copy-guide">${icon('copy')}复制正文</button></div></div>${guideView === 'edit' ? `<textarea id="guide-content" aria-label="使用指南正文" spellcheck="false" placeholder="使用 Markdown 维护 AI 场景使用指南。">${escape(guideDraft.content)}</textarea>` : `<article class="markdown-preview" aria-label="使用指南预览">${renderMarkdown(guideDraft.content) || '<p class="field-hint">指南暂无内容，点击“编辑”开始维护。</p>'}</article>`}<div class="editor-bottom"><span><span id="guide-char-count">${guideDraft.content.length}</span> 字符</span><span>自动保存到本地工作台</span></div></section></section>`;
+  $('#main-content').innerHTML = `<section class="prompt-workspace guide-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('document')}使用指南</strong><span>工作台指南 · 独立文档</span></div><div class="editor-toolbar"><div class="segmented"><button data-action="guide-edit" class="${guideView === 'edit' ? 'active' : ''}">编辑</button><button data-action="guide-preview" class="${guideView === 'preview' ? 'active' : ''}">预览</button></div><div class="guide-actions"><button class="button" data-action="download-guide">下载指南</button><button class="button" data-action="copy-guide">${icon('copy')}复制正文</button></div></div>${guideView === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="guide-content" aria-label="使用指南正文" placeholder="使用 Markdown 维护 AI 场景使用指南。">${escape(guideDraft.content)}</textarea>` : `<article class="markdown-preview" aria-label="使用指南预览">${renderMarkdown(guideDraft.content) || '<p class="field-hint">指南暂无内容，点击“编辑”开始维护。</p>'}</article>`}<div class="editor-bottom"><span><span id="guide-char-count">${guideDraft.content.length}</span> 字符</span><span>自动保存到本地工作台</span></div></section></section>`;
 }
 
 function variableNames() {
@@ -380,10 +385,22 @@ function variableValue(name) {
   return stored && Object.hasOwn(stored, name) ? stored[name] : '';
 }
 
+// Both typing and choosing a snippet use the same value/save/preview path.
+function fillVariable(owner, name, value) {
+  owner.variableValues = { ...owner.variableValues, [name]: value };
+  if (prompt() === owner && workspaceView === 'prompts') {
+    const field = [...$('#variables').querySelectorAll('textarea')].find((entry) => entry.dataset.variable === name);
+    if (field && field.value !== value) field.value = value;
+    $('[data-action="clear-variables"]').disabled = !Object.values(owner.variableValues).some(Boolean);
+    if (view !== 'edit' && $('#resolved-preview')) $('#resolved-preview').textContent = view === 'preview' ? resolvedPrompt() : JSON.stringify(owner, null, 2);
+  }
+  changed(false);
+}
+
 function renderVariables() {
   variableResizeObserver?.disconnect();
   const names = variableNames();
-  $('#variables').innerHTML = names.length ? names.map((name) => `<label class="variable"><span>{{${escape(name)}}}</span><textarea rows="4" maxlength="100000" data-variable="${escape(name)}" aria-label="变量 ${escape(name)}" placeholder="输入${escape(name)}">${escape(variableValue(name))}</textarea></label>`).join('') : '<p>正文中的 <code>{{变量名}}</code> 会自动显示在这里。</p>';
+  $('#variables').innerHTML = names.length ? names.map((name, index) => `<div class="variable"><div class="variable-heading"><label for="variable-${index}">{{${escape(name)}}}</label><button type="button" class="quiet" data-pick-variable="${escape(name)}" aria-label="为变量 ${escape(name)} 选择常用内容">选择常用内容</button></div><textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="variable-${index}" rows="4" maxlength="100000" data-variable="${escape(name)}" aria-label="变量 ${escape(name)}" placeholder="输入${escape(name)}">${escape(variableValue(name))}</textarea></div>`).join('') : '<p>正文中的 <code>{{变量名}}</code> 会自动显示在这里。</p>';
   const owner = prompt();
   const heights = new WeakMap();
   // Ignore initial layout and width changes; only persist a changed field height.
@@ -411,12 +428,88 @@ function resolvedPrompt() {
 }
 
 function openModal(html, submit, label = '保存', danger = false) {
+  $('#dialog').classList.remove('content-preview-dialog');
   $('#dialog-content').innerHTML = html;
   $('#dialog-error').textContent = '';
   $('#dialog-submit').textContent = label;
   $('#dialog-submit').className = `button ${danger ? 'danger' : 'primary'}`;
+  $('#dialog-submit').disabled = false;
+  $('#dialog-submit').hidden = false;
+  $('#dialog-form [data-action="cancel"]').textContent = '取消';
   modalSubmit = submit;
   $('#dialog').showModal();
+}
+
+function renderLibrary() {
+  $('#breadcrumb').textContent = '常用内容库';
+  $('#main-content').innerHTML = `<section class="prompt-workspace library-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('copy')}常用内容库</strong><button class="button primary" data-action="new-common-content">${icon('plus')}新增内容</button></div><div class="library-toolbar"><p class="field-hint">保存文件名或多行文本，在任意提示词的变量中选择填入。</p><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-search" class="library-search" type="search" aria-label="搜索常用内容" placeholder="搜索名称或正文" value="${escape(commonSearch)}"></div><div id="common-list" class="common-list"></div></section></section>`;
+  renderCommonList();
+}
+
+function renderCommonList() {
+  const query = commonSearch.trim().toLocaleLowerCase();
+  const entries = commonContents().filter((entry) => `${entry.name} ${entry.content}`.toLocaleLowerCase().includes(query));
+  $('#common-list').innerHTML = entries.length ? entries.map((entry) => `<article class="common-item"><button type="button" class="common-card-preview" data-preview-content="${escape(entry.id)}" aria-label="预览常用内容：${escape(entry.name)}"><span class="common-card-title" title="${escape(entry.name)}">${escape(entry.name)}</span><span class="common-preview common-excerpt">${escape(entry.content)}</span></button><div class="common-actions"><button type="button" class="icon-button" data-edit-content="${escape(entry.id)}" aria-label="编辑常用内容：${escape(entry.name)}" title="编辑常用内容：${escape(entry.name)}">${icon('edit')}</button><button type="button" class="icon-button" data-delete-content="${escape(entry.id)}" aria-label="删除常用内容：${escape(entry.name)}" title="删除常用内容：${escape(entry.name)}">${icon('trash')}</button></div></article>`).join('') : `<div class="empty"><h2>${query ? '没有匹配的常用内容' : '还没有常用内容'}</h2><p>${query ? '请调整搜索条件。' : '点击“新增内容”保存第一条，所有提示词都可使用。'}</p></div>`;
+}
+
+function previewCommonContent(entry) {
+  openModal(`<h2>${escape(entry.name)}</h2><pre class="common-preview common-full-preview" tabindex="0" aria-label="常用内容全文">${escape(entry.content)}</pre>`, () => {});
+  $('#dialog').classList.add('content-preview-dialog');
+  $('#dialog-submit').hidden = true;
+  $('#dialog-form [data-action="cancel"]').textContent = '关闭';
+}
+
+function editCommonContent(entry) {
+  openModal(`<h2>${entry ? '编辑' : '新增'}常用内容</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(entry?.name || '')}" autofocus></label><label>内容<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="content" required maxlength="100000" rows="7" placeholder="输入文件名或多行文本">${escape(entry?.content || '')}</textarea></label><p class="field-hint">修改内容库不会覆盖已经填入变量的文本。</p>`, (form) => {
+    const name = form.get('name').trim();
+    const content = form.get('content');
+    if (!name || !content.trim()) throw new Error('名称和内容不能为空');
+    if (entry) Object.assign(entry, { name, content });
+    else {
+      if (commonContents().length >= MAX_COMMON_CONTENTS) throw new Error(`最多支持 ${MAX_COMMON_CONTENTS} 条常用内容`);
+      data.commonContents = [...commonContents(), { id: id(), name, content }];
+      commonSearch = '';
+    }
+    changed();
+  });
+}
+
+function deleteCommonContent(entry) {
+  openModal(`<h2>删除常用内容？</h2><p>“${escape(entry.name)}”将从内容库删除，已经填入变量的文本会保留。</p>`, () => {
+    data.commonContents = commonContents().filter((item) => item.id !== entry.id);
+    changed();
+  }, '确认删除', true);
+}
+
+function pickCommonContent(name) {
+  const owner = prompt();
+  if (!owner || !variableNames().includes(name)) return;
+  openModal(`<h2>选择常用内容</h2><p>填入变量 {{${escape(name)}}}，替换当前填写值。</p>${commonContents().length ? `<label>搜索<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-picker-search" type="search" placeholder="搜索名称或正文" autofocus></label><div id="common-picker" class="common-picker-options" role="radiogroup" aria-label="选择常用内容"></div><pre id="common-picker-preview" class="common-preview picker-preview" aria-label="常用内容预览"></pre>` : '<p>内容库为空。请先在左侧“常用内容库”中新增内容，再回到变量中选择。</p>'}`, (form) => {
+    const entry = commonContents().find((item) => item.id === form.get('entry'));
+    if (!entry) throw new Error('请选择一条常用内容');
+    fillVariable(owner, name, entry.content);
+  }, '填入变量');
+  if (!commonContents().length) { $('#dialog-submit').disabled = true; return; }
+  const options = $('#common-picker');
+  const selectedId = () => options.querySelector('input:checked')?.value;
+  const preview = () => {
+    const entry = commonContents().find((item) => item.id === selectedId());
+    $('#common-picker-preview').textContent = entry?.content || '没有匹配的内容，请调整搜索条件。';
+    $('#dialog-submit').disabled = !entry;
+  };
+  const filter = () => {
+    const query = $('#common-picker-search').value.trim().toLocaleLowerCase();
+    const previous = selectedId();
+    const entries = commonContents().filter((entry) => `${entry.name} ${entry.content}`.toLocaleLowerCase().includes(query));
+    const selection = entries.some((entry) => entry.id === previous) ? previous : entries[0]?.id;
+    // Native radio semantics preserve keyboard navigation and form submission;
+    // the rows use the workspace's own hover, selection and focus tokens.
+    options.innerHTML = entries.map((entry) => `<label class="common-choice"><input type="radio" name="entry" value="${escape(entry.id)}" aria-label="${escape(entry.name)}" ${entry.id === selection ? 'checked' : ''}><span class="common-choice-name">${escape(entry.name)}</span></label>`).join('');
+    preview();
+  };
+  $('#common-picker-search').addEventListener('input', filter);
+  options.addEventListener('change', preview);
+  filter();
 }
 
 function editEntity(kind, creating, fixedCategory, fixedParentId, target) {
@@ -425,8 +518,8 @@ function editEntity(kind, creating, fixedCategory, fixedParentId, target) {
   const source = creating ? { category: fixedCategory ?? node()?.category ?? '', parentId: fixedParentId } : (target || (isNode ? node() : prompt()));
   const excluded = isNode && !creating ? subtreeIds(data.nodes, source.id) : new Set();
   const parentOptions = isNode ? nodeRows(data.nodes).rows.filter(({ entry }) => !excluded.has(entry.id) && (fixedCategory === undefined || flowCategory(entry) === fixedCategory)) : [];
-  const locationFields = isNode ? `<label>描述<textarea name="description" maxlength="2000">${escape(source.description || '')}</textarea></label>${fixedParentId ? `<p class="field-hint">父节点：${escape(data.nodes.find((entry) => entry.id === fixedParentId).name)}</p>` : `<label>父节点<select name="parentId"><option value="">无（分类下的顶层节点）</option>${parentOptions.map(({ entry, depth }) => `<option value="${escape(entry.id)}" ${source.parentId === entry.id ? 'selected' : ''}>${escape(flowCategory(entry) || '未分类')} / ${'　'.repeat(Math.min(depth, 8))}${escape(entry.name)}</option>`).join('')}</select></label>`}${fixedCategory !== undefined ? `<p class="field-hint">所属分类：${escape(fixedCategory || '未分类')}</p>` : `<label>分类<input name="category" list="category-options" maxlength="120" value="${escape(flowCategory(source))}" placeholder="选择已有分类或输入新分类"></label><datalist id="category-options">${categories().map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist><p class="field-hint">子节点沿用父节点分类；顶层节点可填写新分类或留空。</p>`}<label>位置<select name="beforeId"></select></label>` : '';
-  openModal(`<h2>${creating ? '新建' : '编辑'}${label}</h2><label>名称<input name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${locationFields}`, (form) => {
+  const locationFields = isNode ? `<label>描述<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="description" maxlength="2000">${escape(source.description || '')}</textarea></label>${fixedParentId ? `<p class="field-hint">父节点：${escape(data.nodes.find((entry) => entry.id === fixedParentId).name)}</p>` : `<label>父节点<select name="parentId"><option value="">无（分类下的顶层节点）</option>${parentOptions.map(({ entry, depth }) => `<option value="${escape(entry.id)}" ${source.parentId === entry.id ? 'selected' : ''}>${escape(flowCategory(entry) || '未分类')} / ${'　'.repeat(Math.min(depth, 8))}${escape(entry.name)}</option>`).join('')}</select></label>`}${fixedCategory !== undefined ? `<p class="field-hint">所属分类：${escape(fixedCategory || '未分类')}</p>` : `<label>分类<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="category" list="category-options" maxlength="120" value="${escape(flowCategory(source))}" placeholder="选择已有分类或输入新分类"></label><datalist id="category-options">${categories().map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist><p class="field-hint">子节点沿用父节点分类；顶层节点可填写新分类或留空。</p>`}<label>位置<select name="beforeId"></select></label>` : '';
+  openModal(`<h2>${creating ? '新建' : '编辑'}${label}</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${locationFields}`, (form) => {
     const name = form.get('name').trim();
     if (!name) throw new Error('请输入名称');
     if (creating && (isNode ? data.nodes.length >= 10000 : node().prompts.length >= 100)) throw new Error('数量已达上限');
@@ -446,7 +539,7 @@ function editEntity(kind, creating, fixedCategory, fixedParentId, target) {
       item.description = form.get('description').trim();
       data.categories = nextCategories;
       revealNode(item.id);
-      if (creating) { guideSelected = false; nodeId = item.id; $('#search').value = ''; }
+      if (creating) { workspaceView = 'prompts'; nodeId = item.id; $('#search').value = ''; }
     } else {
       item.name = name;
       if (creating) { item.content = ''; node().prompts.push(item); promptId = item.id; view = 'edit'; }
@@ -496,7 +589,7 @@ function removeEntity(kind, target) {
 function exportData() {
   if (!data) return notify('请先加载工作空间');
   download(JSON.stringify(data, null, 2), `prompt-flow-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
-  notify(storeDraft.dirty ? '已导出当前草稿' : '已导出全部节点');
+  notify(storeDraft.dirty ? '已导出当前草稿' : '已导出全部节点与常用内容');
 }
 
 function download(content, filename, type) {
@@ -518,7 +611,9 @@ async function copy(text) {
 }
 
 const actions = {
-  'open-guide': () => { guideSelected = true; render(); },
+  'open-guide': () => { workspaceView = 'guide'; render(); },
+  'open-library': () => { workspaceView = 'library'; render(); },
+  'new-common-content': () => editCommonContent(),
   'load-guide': () => loadResource(guideDraft),
   'guide-edit': () => { guideView = 'edit'; render(); },
   'guide-preview': () => { guideView = 'preview'; render(); },
@@ -536,7 +631,7 @@ const actions = {
       changed(false);
     }, '确认清空', true);
   },
-  'new-category': () => openModal('<h2>新建分类</h2><label>分类名称<input name="category" required maxlength="120" autofocus></label>', (form) => {
+  'new-category': () => openModal('<h2>新建分类</h2><label>分类名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="category" required maxlength="120" autofocus></label>', (form) => {
     const name = form.get('category').trim();
     if (!name) throw new Error('请输入分类名称');
     if (categories().includes(name)) throw new Error('该分类已存在');
@@ -570,22 +665,38 @@ const actions = {
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
+  if (button.dataset.previewContent) {
+    const entry = commonContents().find((item) => item.id === button.dataset.previewContent);
+    if (entry) previewCommonContent(entry);
+  }
+  if (button.hasAttribute('data-pick-variable')) pickCommonContent(button.dataset.pickVariable);
+  if (button.dataset.editContent) editCommonContent(commonContents().find((entry) => entry.id === button.dataset.editContent));
+  if (button.dataset.deleteContent) {
+    const entry = commonContents().find((item) => item.id === button.dataset.deleteContent);
+    if (entry) deleteCommonContent(entry);
+  }
   if (button.dataset.action) {
     const action = button.dataset.action;
-    if (!data && !['load', 'cancel', 'open-guide', 'load-guide', 'guide-edit', 'guide-preview', 'copy-guide', 'download-guide', 'retry', 'reload'].includes(action)) return notify('工作空间尚未加载，请先重试');
+    if (!data && !['load', 'cancel', 'open-guide', 'open-library', 'load-guide', 'guide-edit', 'guide-preview', 'copy-guide', 'download-guide', 'retry', 'reload'].includes(action)) return notify('工作空间尚未加载，请先重试');
     actions[action]?.();
   }
   if (button.dataset.flow) {
-    guideSelected = false;
+    workspaceView = 'prompts';
+    view = 'preview';
     nodeId = button.dataset.flow;
     const term = $('#search').value.trim().toLocaleLowerCase();
     if (term) promptId = node().prompts.find((p) => `${p.name} ${p.content}`.toLocaleLowerCase().includes(term))?.id;
     render();
   }
-  if (button.dataset.prompt) { promptId = button.dataset.prompt; render(); }
+  if (button.dataset.prompt) {
+    if (promptId !== button.dataset.prompt) view = 'preview';
+    promptId = button.dataset.prompt;
+    render();
+  }
 });
 
 document.addEventListener('input', (event) => {
+  if (event.target.id === 'common-search') { commonSearch = event.target.value; renderCommonList(); }
   if (event.target.id === 'search') { if (data) renderSidebar(); }
   if (event.target.id === 'guide-content') {
     guideDraft.content = event.target.value;
@@ -600,11 +711,7 @@ document.addEventListener('input', (event) => {
     changed(false);
   }
   if (event.target.dataset.variable) {
-    const current = prompt();
-    current.variableValues = { ...current.variableValues, [event.target.dataset.variable]: event.target.value };
-    $('[data-action="clear-variables"]').disabled = !Object.values(current.variableValues).some(Boolean);
-    changed(false);
-    if (view !== 'edit' && $('#resolved-preview')) $('#resolved-preview').textContent = view === 'preview' ? resolvedPrompt() : JSON.stringify(current, null, 2);
+    fillVariable(prompt(), event.target.dataset.variable, event.target.value);
   }
 });
 
@@ -628,19 +735,23 @@ $('#import-file').addEventListener('change', async (event) => {
   try {
     if (file.size > 5 * 1024 * 1024) throw new Error('JSON 文件不能超过 5 MB');
     const imported = migrateStore(JSON.parse(await file.text()));
-    if (!imported.nodes.length && !imported.categories?.length) throw new Error('文件中没有可导入的分类或节点');
+    if (!imported.nodes.length && !imported.categories?.length && !imported.commonContents?.length) throw new Error('文件中没有可导入的分类、节点或常用内容');
     if (data.nodes.length + imported.nodes.length > 10000) throw new Error('导入后节点不能超过 10000 个');
-    openModal(`<h2>导入 ${imported.nodes.length} 个节点？</h2><p>节点及提示词将追加到当前工作空间。同名分类会合并，原有内容保留。</p>`, () => {
+    openModal(`<h2>导入工作空间内容？</h2><p>将追加 ${imported.nodes.length} 个节点、${imported.commonContents?.length || 0} 条常用内容。同名分类会合并；名称和正文都相同的常用内容会跳过，其余追加，原有内容保留。</p>`, () => {
       const nextCategories = [...new Set([...categories(), ...categoryNames(imported)])];
       if (nextCategories.length > 1000) throw new Error('分类数量超过上限');
+      // Validate the full merge before mutating either nodes or the library.
+      const nextContents = mergeCommonContents(commonContents(), imported.commonContents || [], id);
       const importedNodes = copyImportedNodes(imported.nodes, id);
       data.nodes.push(...importedNodes);
       data.categories = nextCategories;
       data.categoryOrder = [...new Set([...categoryGroups(), ...(imported.categoryOrder || [])])];
-      if (importedNodes.length) { nodeId = importedNodes[0].id; guideSelected = false; revealNode(nodeId); }
+      if (data.commonContents !== undefined || imported.commonContents !== undefined) data.commonContents = nextContents;
+      if (importedNodes.length) { nodeId = importedNodes[0].id; workspaceView = 'prompts'; revealNode(nodeId); }
+      else if (imported.commonContents?.length) { workspaceView = 'library'; commonSearch = ''; }
       $('#search').value = '';
-      changed(); notify('节点已导入，正在保存');
-    }, '导入节点');
+      changed(); notify('工作空间内容已导入，正在保存');
+    }, '导入内容');
   } catch (failure) {
     openModal(`<h2>无法导入 JSON</h2><p>${escape(failure.message)}</p><p>请使用此工作台导出的 JSON 结构，再修正并重试。</p>`, () => {}, '知道了');
   } finally {
@@ -665,6 +776,7 @@ window.addEventListener('beforeunload', (event) => {
 initSidebarResize();
 $('#search-icon').innerHTML = icon('search');
 $('#guide-icon').innerHTML = icon('document');
+$('#library-icon').innerHTML = icon('copy');
 load();
 loadResource(guideDraft);
 
@@ -680,7 +792,7 @@ function initPromptTabs() {
   strip.querySelectorAll('.prompt-tab-actions button').forEach((button) => button.addEventListener('click', () => {
     const item = node().prompts.find((entry) => entry.id === button.closest('.prompt-tab-item').dataset.promptId);
     if (button.dataset.action === 'tab-delete-prompt') removeEntity('prompt', item);
-    else openModal(`<h2>重命名提示词</h2><label>名称<input name="name" required maxlength="120" value="${escape(item.name)}" autofocus></label>`, (form) => {
+    else openModal(`<h2>重命名提示词</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(item.name)}" autofocus></label>`, (form) => {
       const name = form.get('name').trim();
       if (!name) throw new Error('请输入提示词名称');
       item.name = name;

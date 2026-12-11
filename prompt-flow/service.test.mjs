@@ -13,7 +13,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Exercise the shipped shell entry in a separate checkout and data directory.
 test('service script lifecycle, PID protection, conflicts and graceful save', { timeout: 90000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'prompt-flow-service-'));
-  for (const path of ['start.sh', 'scripts', 'server.mjs', 'schema.mjs', 'category-store.mjs', 'node-store.mjs', 'public']) {
+  for (const path of ['start.sh', 'scripts', 'server.mjs', 'schema.mjs', 'category-store.mjs', 'node-store.mjs', 'common-content-store.mjs', 'public']) {
     await cp(join(root, path), join(directory, path), { recursive: true });
   }
   await mkdir(join(directory, 'data'));

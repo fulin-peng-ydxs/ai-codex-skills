@@ -1,4 +1,5 @@
 import { validateNodeHierarchy } from './node-store.mjs';
+import { validateCommonContents } from './common-content-store.mjs';
 
 // Shared by the browser import boundary and file API. Array order is sibling order.
 function validateLegacyStore(data) {
@@ -57,6 +58,7 @@ function validateLegacyStore(data) {
 export function validateStore(data) {
   if (!data || data.version !== 2 || !Array.isArray(data.nodes)) throw new Error('需要 version 为 2 的分类/节点数据');
   if (data.nodes.length > 10000) throw new Error('最多支持 10000 个节点');
+  if (data.commonContents !== undefined) validateCommonContents(data.commonContents);
   const ids = new Set();
   const text = (value, max, label, required = false) => {
     if (typeof value !== 'string' || value.length > max || (required && !value.trim())) throw new Error(`${label}格式不正确`);

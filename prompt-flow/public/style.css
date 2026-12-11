@@ -856,3 +856,38 @@ button:active:not(:disabled) { transform: none; opacity: .65; }
 .markdown-preview pre { padding: 14px; overflow: auto; border-radius: 8px; background: var(--control); }
 .markdown-preview pre code { padding: 0; }
 .markdown-preview a { color: var(--blue); text-decoration: underline; }
+
+/* The library reuses workspace cards, dialogs and theme tokens. Variable
+   headings keep the picker separate from the textarea's associated label. */
+.variable-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 6px; }
+.variable-heading label { min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--type-caption); }
+.variable-heading .quiet { flex-shrink: 0; padding: 5px 7px; font-size: var(--type-caption); }
+.library-workspace { display: flex; }
+.library-workspace > .editor-card { min-width: 0; }
+.library-toolbar { padding: 12px 20px 16px; border-bottom: 1px solid var(--line); }
+.library-toolbar .field-hint { margin: 0 0 12px; }
+.library-search { width: 100%; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--control-radius); background: var(--input); color: var(--text); font: inherit; }
+.common-list { flex: 1; min-height: 0; overflow: auto; padding: 12px 20px 20px; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); align-content: start; align-items: start; gap: 10px; }
+.common-list > .empty { grid-column: 1 / -1; }
+.common-item { position: relative; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--input); }
+.common-item:has(.common-card-preview:hover) { background: var(--item-hover); }
+.common-card-preview { display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: inherit; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.common-card-preview:focus-visible { outline-offset: -2px; }
+.common-card-title { min-height: 26px; margin-top: 3px; padding-right: 60px; overflow-wrap: anywhere; font-size: var(--type-control); font-weight: 600; line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.common-actions { position: absolute; top: 10px; right: 10px; display: flex; gap: 2px; }
+.common-actions .icon-button { width: 26px; height: 26px; padding: 5px; }
+.common-actions svg { width: 14px; height: 14px; }
+.common-preview { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 180px; margin: 12px 0 0; padding: 12px; border-radius: var(--control-radius); background: var(--input); color: var(--text-secondary); font: 400 var(--type-body)/1.7 var(--font-code); }
+.common-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; max-height: 6.8em; overflow: hidden; margin: 6px 0 0; padding: 0; border-radius: 0; background: transparent; font-family: var(--font-ui); }
+.picker-preview { max-height: 180px; }
+.content-preview-dialog { width: min(760px, calc(100% - 32px)); }
+.content-preview-dialog h2 { overflow-wrap: anywhere; }
+.common-full-preview { max-height: 55vh; margin: 0; font-family: var(--font-ui); }
+.common-picker-options { display: grid; align-content: start; gap: 4px; max-height: 200px; overflow: auto; padding: 3px; overscroll-behavior: contain; }
+.common-picker-options .common-choice { display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 10px; border: 1px solid transparent; border-radius: var(--control-radius); color: var(--text-secondary); cursor: pointer; }
+.common-choice:hover { background: var(--item-hover); }
+.common-choice:has(input:checked) { background: var(--glass-selected); border-color: var(--glass-edge); color: var(--text); }
+.common-choice:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
+.common-choice input[type="radio"] { appearance: none; flex: 0 0 15px; width: 15px; height: 15px; margin: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--input); cursor: pointer; outline: none; }
+.common-choice input[type="radio"]:checked { border-color: var(--blue); background: radial-gradient(circle, var(--blue) 0 3px, transparent 3.5px); }
+.common-choice-name { min-width: 0; overflow-wrap: anywhere; }

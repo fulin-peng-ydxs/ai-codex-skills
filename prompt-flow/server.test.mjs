@@ -161,3 +161,49 @@ test('variable heights reject invalid imported dimensions', () => {
     assert.throws(() => validateStore({ version: 2, nodes: [{ id: 'n', name: 'n', description: '', color: 'blue', prompts: [{ id: 'p', name: 'p', content: '', variableHeights: height }] }] }), /变量高度/);
   }
 });
+
+test('workspace library persists without variable references and editing or deleting it preserves filled text', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'prompt-library-test-'));
+  const dataFile = join(directory, 'workflows.json');
+  await writeFile(dataFile, JSON.stringify({ version: 2, nodes: [] }));
+  const server = createApp({ dataFile });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const get = async () => (await fetch(`${url}/api/store`)).json();
+  const put = async (data, revision) => fetch(`${url}/api/store`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, revision }) });
+  try {
+    const first = await get();
+    const entry = { id: 'file', name: '规则文件', content: 'AGENTS.md\n多行正文 🌱' };
+    const libraryOnly = { version: 2, nodes: [], commonContents: [entry] };
+    assert.equal((await put(libraryOnly, first.revision)).status, 200);
+    const saved = await get();
+    assert.deepEqual(saved.data, libraryOnly);
+    assert.equal((await fetch(`${url}/common-content-store.mjs`)).status, 200);
+    const filled = { ...saved.data, nodes: [{ id: 'n', name: '节点', description: '', color: 'blue', prompts: [
+      { id: 'p', name: '提示词', content: '{{任意变量名}}', variableValues: { 任意变量名: entry.content } },
+    ] }] };
+    filled.commonContents[0].content = '修改后的库正文';
+    assert.equal((await put(filled, saved.revision)).status, 200);
+    const edited = await get();
+    assert.equal(edited.data.nodes[0].prompts[0].variableValues.任意变量名, entry.content);
+    assert.equal(edited.data.commonContents[0].content, '修改后的库正文');
+    const invalid = structuredClone(edited.data);
+    invalid.commonContents[0].content = null;
+    assert.equal((await put(invalid, edited.revision)).status, 400);
+    assert.deepEqual((await get()).data, edited.data);
+    assert.equal((await put(edited.data, first.revision)).status, 409);
+    edited.data.commonContents = [];
+    assert.equal((await put(edited.data, edited.revision)).status, 200);
+    const deleted = await get();
+    assert.equal(deleted.data.nodes[0].prompts[0].variableValues.任意变量名, entry.content);
+    // Removing/renaming all prompt variables has no ownership over library text.
+    deleted.data.nodes = [];
+    deleted.data.commonContents = [entry];
+    assert.equal((await put(deleted.data, deleted.revision)).status, 200);
+    assert.deepEqual(JSON.parse(await readFile(dataFile, 'utf8')), libraryOnly);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
