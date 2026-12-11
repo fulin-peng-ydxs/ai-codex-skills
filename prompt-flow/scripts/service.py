@@ -16,6 +16,8 @@ import time
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
+from service_runtime import launch_service
+
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / "logs"
 STATE = LOGS / "server-runtime.json"
@@ -155,36 +157,28 @@ def start(port, existing):
     major = int(subprocess.check_output([node, "-p", "process.versions.node.split('.')[0]"], text=True).strip())
     if major < 18:
         raise RuntimeError("需要 Node.js 18 或更高版本")
-    with LOG_FILE.open("ab", buffering=0) as log:
-        child = subprocess.Popen(
-            [node, str(ROOT / "server.mjs")], cwd=ROOT,
-            env={**os.environ, "PORT": str(port)}, stdin=subprocess.DEVNULL,
-            stdout=log, stderr=log, start_new_session=True,
-        )
+    pid, cleanup = launch_service(
+        [node, str(ROOT / "server.mjs")], cwd=ROOT,
+        env={**os.environ, "PORT": str(port)}, log=LOG_FILE,
+    )
     state = None
     try:
         deadline = time.monotonic() + 12
         while time.monotonic() < deadline:
-            if child.poll() is not None:
+            if not command(["ps", "-p", str(pid), "-o", "pid="]):
                 raise RuntimeError(f"服务提前退出，详见 {LOG_FILE}")
-            actual = identity(child.pid)
+            actual = identity(pid)
             if actual:
                 state = {**actual, "port": port, "legacy": False}
                 write_state(state)
                 if healthy(state):
-                    print(f"已启动 (PID {child.pid}) — http://127.0.0.1:{port}\n日志：{LOG_FILE}")
+                    print(f"已启动 (PID {pid}) — http://127.0.0.1:{port}\n日志：{LOG_FILE}")
                     return
             time.sleep(0.15)
         raise RuntimeError(f"启动后健康检查未通过，详见 {LOG_FILE}")
     except BaseException:
-        # Only this newly created child can be cleaned up after a failed launch.
-        if child.poll() is None:
-            child.terminate()
-            try:
-                child.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait(timeout=3)
+        # Cleanup owns only this launch; never signal a discovered existing server.
+        cleanup()
         STATE.unlink(missing_ok=True)
         PID_FILE.unlink(missing_ok=True)
         raise

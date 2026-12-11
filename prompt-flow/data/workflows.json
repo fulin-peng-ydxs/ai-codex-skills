@@ -52,7 +52,13 @@
       "description": "",
       "color": "green",
       "category": "任务执行",
-      "prompts": []
+      "prompts": [
+        {
+          "id": "b88d8d1e-43bb-4813-8e4c-6cf88f7ee8ae",
+          "name": "需求闭环交叉审查",
+          "content": ""
+        }
+      ]
     },
     {
       "id": "cdc5cb82-89a9-4930-8f6d-ee8e08cf7f89",

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, cp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,6 +41,18 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     assert.equal(result.code, 0, result.output);
     return result.output;
   };
+  const jobs = [];
+  const verifyLaunchd = (pid) => {
+    if (process.platform !== 'darwin') return;
+    const parent = Number(execFileSync('ps', ['-p', String(pid), '-o', 'ppid='], { encoding: 'utf8' }).trim());
+    assert.notEqual(parent, process.pid, 'server must not belong to the test caller');
+    assert.equal(Number(execFileSync('ps', ['-p', String(parent), '-o', 'ppid='], { encoding: 'utf8' }).trim()), 1,
+      'service supervisor must be created by launchd');
+    const job = execFileSync('/bin/launchctl', ['list'], { encoding: 'utf8' }).split('\n')
+      .find((line) => line.startsWith(`${parent}\t`) && line.includes('local.prompt-flow.server.'));
+    assert.ok(job, 'supervisor must be registered as our transient launchd job');
+    jobs.push(job.split('\t').at(-1));
+  };
   try {
     assert.match(await check(['status']), /未运行/);
     assert.equal((await run(['invalid'])).code, 1);
@@ -50,6 +62,7 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     const starts = await Promise.all([run(), run()]);
     assert.ok(starts.some((result) => result.code === 0), JSON.stringify(starts));
     const first = await state();
+    verifyLaunchd(first.pid);
     assert.match(await check(['status']), /运行中/);
     await pause(150);
     assert.equal((await fetch(`http://127.0.0.1:${port}/api/health`)).status, 200);
@@ -62,6 +75,7 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     assert.equal((await state()).pid, first.pid);
     await check(['restart']);
     assert.notEqual((await state()).pid, first.pid);
+    verifyLaunchd((await state()).pid);
 
     const current = await (await fetch(`http://127.0.0.1:${port}/api/store`)).json();
     const saved = { version: 2, nodes: [{ id: 'saved', name: '停服期间完成保存', description: '', color: 'blue', prompts: [] }] };
@@ -109,5 +123,16 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     occupied.closeAllConnections();
     await new Promise((resolve) => occupied.close(resolve));
     await rm(directory, { recursive: true, force: true });
+  }
+  if (jobs.length) {
+    // The supervisor reaps the server before removing its one-shot job.
+    const deadline = Date.now() + 5000;
+    let listing;
+    do {
+      listing = execFileSync('/bin/launchctl', ['list'], { encoding: 'utf8' });
+      if (jobs.every((label) => !listing.includes(label))) break;
+      await pause(50);
+    } while (Date.now() < deadline);
+    assert.ok(jobs.every((label) => !listing.includes(label)), 'stopped launchd jobs must be removed');
   }
 });
