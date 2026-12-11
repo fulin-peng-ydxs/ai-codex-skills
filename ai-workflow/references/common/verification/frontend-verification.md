@@ -4,9 +4,7 @@
 
 用于页面呈现、交互及终端能力的实测与取证；承接本次已确定的判据与检查安排，覆盖选择、用例和结果判定沿用[测试与验证标准](validation-rules.md)。
 
-设计契约按[项目契约依据](../../tasks/frontend-design/rules.md#项目契约依据)定位并处理冲突，普通验证不因此启动独立设计审核。交互预期按项目有效契约及[任务界面交互判据](../../tasks/frontend-design/interaction-design.md)的适用条件确定，后者不直接充当项目合规契约。
-
-实现约束与复用结果的检查，沿[编码规范](../implementation/coding-standards.md)及其引用方法，按本次影响选用。体验审查使用[体验实测清单](../../tasks/frontend-ux-audit/audit-checklist.md)展开任务观察与操作成本比较，普通验证不因此启动完整体验审查。
+设计契约按[项目契约依据](../../tasks/frontend-design/rules.md#项目契约依据)定位并处理冲突。交互预期按项目有效契约及[任务界面交互判据](../../tasks/frontend-design/interaction-design.md)的适用条件确定，后者不直接充当项目合规契约；普通验证不因此启动独立设计审核或完整体验审查。
 
 ## 页面审查对象
 
