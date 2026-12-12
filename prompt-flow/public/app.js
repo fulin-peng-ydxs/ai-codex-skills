@@ -1,6 +1,6 @@
 import { validateStore, migrateStore } from '/schema.mjs';
 import { renderMarkdown } from '/markdown.mjs';
-import { MAX_COMMON_CONTENTS, mergeCommonContents } from '/common-content-store.mjs';
+import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
 import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
 
@@ -54,7 +54,27 @@ const categoryGroups = () => {
   return [...new Set([...(data.categoryOrder || []).filter((name) => names.has(name)), ...names])];
 };
 let saveTimer, toastTimer;
-let view = 'preview';
+// 只记住主动选择的模式，查看 JSON 和新建时自动进入编辑都只是临时切换。
+const promptViewKey = 'prompt-flow-prompt-view';
+let preferredView = 'preview';
+try {
+  if (localStorage.getItem(promptViewKey) === 'edit') preferredView = 'edit';
+} catch {
+  // 浏览器禁用本地存储时，仍可在当前页面切换。
+}
+let view = preferredView;
+
+function selectPromptView(mode) {
+  preferredView = mode;
+  view = mode;
+  try {
+    localStorage.setItem(promptViewKey, mode);
+  } catch {
+    notify('浏览器无法保存视图偏好，本次选择仅在当前页面有效');
+  }
+  render();
+}
+
 let promptTabsObserver;
 let variableResizeObserver;
 let cleanupPromptDrag;
@@ -68,7 +88,7 @@ const promptCount = (item) => item.prompts.length;
 
 function ensureSelection() {
   if (!node()) nodeId = data?.nodes[0]?.id;
-  if (!prompt()) { promptId = node()?.prompts[0]?.id; view = 'preview'; }
+  if (!prompt()) { promptId = node()?.prompts[0]?.id; view = preferredView; }
 }
 
 function notify(message) {
@@ -446,31 +466,77 @@ function renderLibrary() {
   renderCommonList();
 }
 
+function matchingContents(query) {
+  return commonContents().filter(({ name, content }) =>
+    [name, ...contentItems(content)].some(text => text.toLocaleLowerCase().includes(query)));
+}
+
 function renderCommonList() {
   const query = commonSearch.trim().toLocaleLowerCase();
-  const entries = commonContents().filter((entry) => `${entry.name} ${entry.content}`.toLocaleLowerCase().includes(query));
-  $('#common-list').innerHTML = entries.length ? entries.map((entry) => `<article class="common-item"><button type="button" class="common-card-preview" data-preview-content="${escape(entry.id)}" aria-label="预览常用内容：${escape(entry.name)}"><span class="common-card-title" title="${escape(entry.name)}">${escape(entry.name)}</span><span class="common-preview common-excerpt">${escape(entry.content)}</span></button><div class="common-actions"><button type="button" class="icon-button" data-edit-content="${escape(entry.id)}" aria-label="编辑常用内容：${escape(entry.name)}" title="编辑常用内容：${escape(entry.name)}">${icon('edit')}</button><button type="button" class="icon-button" data-delete-content="${escape(entry.id)}" aria-label="删除常用内容：${escape(entry.name)}" title="删除常用内容：${escape(entry.name)}">${icon('trash')}</button></div></article>`).join('') : `<div class="empty"><h2>${query ? '没有匹配的常用内容' : '还没有常用内容'}</h2><p>${query ? '请调整搜索条件。' : '点击“新增内容”保存第一条，所有提示词都可使用。'}</p></div>`;
+  const entries = matchingContents(query);
+  $('#common-list').innerHTML = entries.length ? entries.map((entry) => `<article class="common-item"><button type="button" class="common-card-preview" data-preview-content="${escape(entry.id)}" aria-label="预览常用内容：${escape(entry.name)}"><span class="common-card-title" title="${escape(entry.name)}">${escape(entry.name)}</span><span class="common-preview common-excerpt">${escape(contentItems(entry.content).join('\n'))}</span></button><div class="common-actions"><button type="button" class="icon-button" data-edit-content="${escape(entry.id)}" aria-label="编辑常用内容：${escape(entry.name)}" title="编辑常用内容：${escape(entry.name)}">${icon('edit')}</button><button type="button" class="icon-button" data-delete-content="${escape(entry.id)}" aria-label="删除常用内容：${escape(entry.name)}" title="删除常用内容：${escape(entry.name)}">${icon('trash')}</button></div></article>`).join('') : `<div class="empty"><h2>${query ? '没有匹配的常用内容' : '还没有常用内容'}</h2><p>${query ? '请调整搜索条件。' : '点击“新增内容”保存第一条，所有提示词都可使用。'}</p></div>`;
 }
 
 function previewCommonContent(entry) {
-  openModal(`<h2>${escape(entry.name)}</h2><pre class="common-preview common-full-preview" tabindex="0" aria-label="常用内容全文">${escape(entry.content)}</pre>`, () => {});
+  const items = contentItems(entry.content);
+  const body = items.length === 1 ? escape(items[0]) : `<ol>${items.map(text => `<li>${escape(text)}</li>`).join('')}</ol>`;
+  openModal(`<h2>${escape(entry.name)}</h2><div class="common-preview common-full-preview" tabindex="0" aria-label="常用内容全文">${body}</div>`, () => {});
   $('#dialog').classList.add('content-preview-dialog');
   $('#dialog-submit').hidden = true;
   $('#dialog-form [data-action="cancel"]').textContent = '关闭';
 }
 
 function editCommonContent(entry) {
-  openModal(`<h2>${entry ? '编辑' : '新增'}常用内容</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(entry?.name || '')}" autofocus></label><label>内容<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="content" required maxlength="100000" rows="7" placeholder="输入文件名或多行文本">${escape(entry?.content || '')}</textarea></label><p class="field-hint">修改内容库不会覆盖已经填入变量的文本。</p>`, (form) => {
+  openModal(`<h2>${entry ? '编辑' : '新增'}常用内容</h2>
+    <label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(entry?.name || '')}" autofocus></label>
+    <div class="content-list-heading"><strong>内容列表</strong><button type="button" class="quiet" id="add-content-item">${icon('plus')}添加一项</button></div>
+    <ol id="content-items" aria-label="内容列表"></ol>
+    <p class="field-hint">修改内容库不会覆盖已经填入变量的文本。</p>`, (form) => {
     const name = form.get('name').trim();
-    const content = form.get('content');
-    if (!name || !content.trim()) throw new Error('名称和内容不能为空');
-    if (entry) Object.assign(entry, { name, content });
+    const items = form.getAll('content');
+    const next = { id: entry?.id || id(), name, content: items.length === 1 ? items[0] : items };
+    validateCommonContents([next]);
+    if (entry) Object.assign(entry, next);
     else {
       if (commonContents().length >= MAX_COMMON_CONTENTS) throw new Error(`最多支持 ${MAX_COMMON_CONTENTS} 条常用内容`);
-      data.commonContents = [...commonContents(), { id: id(), name, content }];
+      data.commonContents = [...commonContents(), next];
       commonSearch = '';
     }
     changed();
+  });
+
+  const list = $('#content-items');
+  const add = $('#add-content-item');
+  function updateRows() {
+    add.disabled = list.children.length >= MAX_CONTENT_ITEMS;
+    [...list.children].forEach((row, index) => {
+      row.querySelector('textarea').setAttribute('aria-label', `内容 ${index + 1}`);
+      const remove = row.querySelector('button');
+      remove.disabled = list.children.length === 1;
+      remove.setAttribute('aria-label', `移除第 ${index + 1} 项`);
+    });
+  }
+  function appendItem(text) {
+    const row = document.createElement('li');
+    row.innerHTML = `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="content" required maxlength="100000" rows="2" placeholder="输入文件名或多行文本"></textarea>
+      <button type="button" class="icon-button" title="移除此项">${icon('trash')}</button>`;
+    const field = row.querySelector('textarea');
+    field.value = text;
+    row.querySelector('button').addEventListener('click', () => {
+      const target = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      updateRows();
+      target.querySelector('textarea').focus();
+    });
+    list.append(row);
+    return field;
+  }
+  contentItems(entry?.content ?? '').forEach(appendItem);
+  updateRows();
+  add.addEventListener('click', () => {
+    const field = appendItem('');
+    updateRows();
+    field.focus();
   });
 }
 
@@ -481,35 +547,109 @@ function deleteCommonContent(entry) {
   }, '确认删除', true);
 }
 
+const pickerKey = 'prompt-flow-last-common-selection';
+
+// 只缓存选择位置和列表指纹，避免复制正文或在列表修改后误选同一位置的新内容。
+function itemFingerprint(items) {
+  let hash = 2166136261;
+  const text = JSON.stringify(items);
+  for (let i = 0; i < text.length; i++) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  }
+  return hash;
+}
+
+function lastCommonSelection() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(pickerKey));
+    const entry = commonContents().find(item => item.id === saved?.id);
+    if (!entry) return;
+    const items = contentItems(entry.content);
+    if (saved.fingerprint !== itemFingerprint(items) || !Array.isArray(saved.indices) ||
+        !saved.indices.length || saved.indices.length > items.length ||
+        !saved.indices.every(i => Number.isInteger(i) && i >= 0 && i < items.length)) return;
+    return { id: entry.id, indices: new Set(saved.indices) };
+  } catch {
+    // 存储不可用或缓存损坏时沿用首次打开的选择。
+    return;
+  }
+}
+
 function pickCommonContent(name) {
   const owner = prompt();
   if (!owner || !variableNames().includes(name)) return;
-  openModal(`<h2>选择常用内容</h2><p>填入变量 {{${escape(name)}}}，替换当前填写值。</p>${commonContents().length ? `<label>搜索<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-picker-search" type="search" placeholder="搜索名称或正文" autofocus></label><div id="common-picker" class="common-picker-options" role="radiogroup" aria-label="选择常用内容"></div><pre id="common-picker-preview" class="common-preview picker-preview" aria-label="常用内容预览"></pre>` : '<p>内容库为空。请先在左侧“常用内容库”中新增内容，再回到变量中选择。</p>'}`, (form) => {
+  openModal(`<h2>选择常用内容</h2><p>填入变量 {{${escape(name)}}}，替换当前填写值。</p>${commonContents().length ? `<label>搜索<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-picker-search" type="search" placeholder="搜索名称或正文" autofocus></label><div id="common-picker" class="common-picker-options" role="radiogroup" aria-label="选择常用内容"></div><div id="picker-items"></div>` : '<p>内容库为空。请先在左侧“常用内容库”中新增内容，再回到变量中选择。</p>'}`, (form) => {
     const entry = commonContents().find((item) => item.id === form.get('entry'));
     if (!entry) throw new Error('请选择一条常用内容');
-    fillVariable(owner, name, entry.content);
+    const items = contentItems(entry.content);
+    const indices = items.length === 1 ? [0] : form.getAll('part').map(Number);
+    const selected = indices.map(index => items[index]);
+    if (!selected.length) throw new Error('请至少选择一项内容');
+    fillVariable(owner, name, selected.join('\n'));
+    try {
+      localStorage.setItem(pickerKey, JSON.stringify({ id: entry.id, indices, fingerprint: itemFingerprint(items) }));
+    } catch {
+      notify('已填入变量，浏览器无法记住本次选择');
+    }
   }, '填入变量');
   if (!commonContents().length) { $('#dialog-submit').disabled = true; return; }
+  const saved = lastCommonSelection();
   const options = $('#common-picker');
   const selectedId = () => options.querySelector('input:checked')?.value;
+  const parts = $('#picker-items');
   const preview = () => {
     const entry = commonContents().find((item) => item.id === selectedId());
-    $('#common-picker-preview').textContent = entry?.content || '没有匹配的内容，请调整搜索条件。';
     $('#dialog-submit').disabled = !entry;
+    const items = entry ? contentItems(entry.content) : [];
+    if (items.length < 2) {
+      parts.innerHTML = `<pre class="common-preview picker-preview" aria-label="常用内容预览">${escape(items[0] || '没有匹配的内容，请调整搜索条件。')}</pre>`;
+      return;
+    }
+    parts.innerHTML = `<div class="content-list-heading"><strong>选择要填入的内容</strong><button type="button" class="quiet">全选</button></div>
+      <div class="common-picker-options">${items.map((text, index) => `<label class="common-choice"><input type="checkbox" name="part" value="${index}"><span class="common-choice-name">${escape(text)}</span></label>`).join('')}</div>`;
+    const fields = parts.querySelectorAll('input');
+    if (saved?.id === entry.id) {
+      fields.forEach((field, index) => { field.checked = saved.indices.has(index); });
+    }
+    const toggle = parts.querySelector('button');
+    function syncSelection() {
+      const count = parts.querySelectorAll('input:checked').length;
+      $('#dialog-submit').disabled = !count;
+      toggle.textContent = count === fields.length ? '取消全选' : '全选';
+    }
+    toggle.addEventListener('click', () => {
+      const select = Boolean(parts.querySelector('input:not(:checked)'));
+      fields.forEach(field => { field.checked = select; });
+      syncSelection();
+    });
+    parts.querySelector('.common-picker-options').addEventListener('change', syncSelection);
+    syncSelection();
   };
   const filter = () => {
     const query = $('#common-picker-search').value.trim().toLocaleLowerCase();
     const previous = selectedId();
-    const entries = commonContents().filter((entry) => `${entry.name} ${entry.content}`.toLocaleLowerCase().includes(query));
-    const selection = entries.some((entry) => entry.id === previous) ? previous : entries[0]?.id;
+    const preferred = previous ?? saved?.id;
+    const entries = matchingContents(query);
+    const selection = entries.some((entry) => entry.id === preferred) ? preferred : entries[0]?.id;
     // Native radio semantics preserve keyboard navigation and form submission;
     // the rows use the workspace's own hover, selection and focus tokens.
     options.innerHTML = entries.map((entry) => `<label class="common-choice"><input type="radio" name="entry" value="${escape(entry.id)}" aria-label="${escape(entry.name)}" ${entry.id === selection ? 'checked' : ''}><span class="common-choice-name">${escape(entry.name)}</span></label>`).join('');
-    preview();
+    if (!parts.children.length || previous !== selection) preview();
   };
+  // 输入框和候选项回车不代表确认填入，保留按钮的键盘操作。
+  $('#common-picker-search').addEventListener('keydown', preventImplicitFill);
+  options.addEventListener('keydown', preventImplicitFill);
+  parts.addEventListener('keydown', preventImplicitFill);
+  function preventImplicitFill(event) {
+    if (event.target.matches('input') && event.key === 'Enter' && !event.isComposing) event.preventDefault();
+  }
   $('#common-picker-search').addEventListener('input', filter);
   options.addEventListener('change', preview);
   filter();
+  if (saved) {
+    options.querySelector('input:checked')?.closest('label').scrollIntoView({ block: 'nearest' });
+    parts.querySelector('input:checked')?.closest('label').scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function editEntity(kind, creating, fixedCategory, fixedParentId, target) {
@@ -647,11 +787,11 @@ const actions = {
   'edit-prompt': () => editEntity('prompt', false),
   'delete-node': () => removeEntity('node'),
   'delete-prompt': () => removeEntity('prompt'),
-  'view-edit': () => { view = 'edit'; render(); },
+  'view-edit': () => selectPromptView('edit'),
   'view-json': () => { view = 'json'; render(); },
   cancel: () => $('#dialog').close(),
   copy: () => copy(view === 'json' ? JSON.stringify(prompt(), null, 2) : view === 'preview' ? resolvedPrompt() : prompt().content),
-  preview: () => { view = 'preview'; render(); },
+  preview: () => selectPromptView('preview'),
   export: exportData,
   import: () => $('#import-file').click(),
   retry: () => Promise.all([save(), ...[storeDraft, guideDraft].filter((entry) => entry.failure && !entry.loaded).map(loadResource)]),
@@ -682,14 +822,14 @@ document.addEventListener('click', (event) => {
   }
   if (button.dataset.flow) {
     workspaceView = 'prompts';
-    view = 'preview';
+    view = preferredView;
     nodeId = button.dataset.flow;
     const term = $('#search').value.trim().toLocaleLowerCase();
     if (term) promptId = node().prompts.find((p) => `${p.name} ${p.content}`.toLocaleLowerCase().includes(term))?.id;
     render();
   }
   if (button.dataset.prompt) {
-    if (promptId !== button.dataset.prompt) view = 'preview';
+    if (promptId !== button.dataset.prompt) view = preferredView;
     promptId = button.dataset.prompt;
     render();
   }

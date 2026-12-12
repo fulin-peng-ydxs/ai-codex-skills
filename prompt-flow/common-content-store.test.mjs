@@ -31,3 +31,17 @@ test('import skips exact duplicates, preserves same-name alternatives and assign
   assert.throws(() => mergeCommonContents(full, [{ id: 'extra', name: '新增', content: '新增正文' }], () => 'extra'), /1000/);
   assert.equal(full.length, 1000);
 });
+
+test('content lists preserve item boundaries, order and independent copies across imports', () => {
+  const legacy = { id: 'old', name: '文件', content: 'a\nb' };
+  const list = { ...legacy, id: 'list', content: ['a', 'b'] };
+  const incoming = [{ ...legacy, content: ['a\nb'] }, list, structuredClone(list), { ...list, content: ['b', 'a'] }];
+  let next = 0;
+  const merged = mergeCommonContents([legacy], incoming, () => String(++next));
+  assert.deepEqual(merged.map(entry => entry.content), ['a\nb', ['a', 'b'], ['b', 'a']]);
+  list.content[0] = 'changed';
+  assert.equal(merged[1].content[0], 'a');
+  for (const content of [[], [null], ['a', ' '], [['x']], ['a'.repeat(99999), 'b']]) {
+    assert.throws(() => validateStore({ version: 2, nodes: [], commonContents: [{ ...legacy, content }] }), /常用内容/);
+  }
+});

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a read-only inventory for project handover analysis."""
+"""Inventory repositories and check local Maven and npm references without running builds."""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ import os
 import re
 import sys
 import xml.etree.ElementTree as ET
-from collections import Counter
 from collections.abc import Iterable
+from fnmatch import fnmatchcase
+from glob import escape
 from pathlib import Path
 from typing import Any
 
@@ -68,239 +69,12 @@ BUILD_MANIFESTS = {
     "Cargo.lock",
     "Gemfile",
     "composer.json",
-    "*.sln",
-    "*.csproj",
-}
-
-LANGUAGE_BY_SUFFIX = {
-    ".java": "Java",
-    ".kt": "Kotlin",
-    ".kts": "Kotlin",
-    ".ts": "TypeScript",
-    ".tsx": "TypeScript",
-    ".js": "JavaScript",
-    ".jsx": "JavaScript",
-    ".vue": "Vue",
-    ".py": "Python",
-    ".go": "Go",
-    ".rs": "Rust",
-    ".cs": "C#",
-    ".php": "PHP",
-    ".rb": "Ruby",
-    ".swift": "Swift",
-    ".scala": "Scala",
-    ".sql": "SQL",
 }
 
 SENSITIVE_NAME_RE = re.compile(
     r"(^|[._-])(env|secret|secrets|credential|credentials|private|keystore|truststore)([._-]|$)",
     re.IGNORECASE,
 )
-
-
-def relative(path: Path, root: Path) -> str:
-    try:
-        value = path.relative_to(root)
-    except ValueError:
-        value = path
-    return "." if value == Path(".") else value.as_posix()
-
-
-def limited(values: Iterable[str], maximum: int) -> tuple[list[str], int]:
-    unique = sorted(set(values), key=lambda item: (item.count("/"), item.lower(), item))
-    return unique[:maximum], max(0, len(unique) - maximum)
-
-
-def walk_project(
-    root: Path, max_depth: int, skip_dirs: set[str]
-) -> tuple[list[Path], list[Path], list[str], list[str]]:
-    files: list[Path] = []
-    git_roots: list[Path] = []
-    skipped: set[str] = set()
-    errors: list[str] = []
-
-    def record_error(error: OSError) -> None:
-        target = Path(error.filename) if error.filename else root
-        errors.append(
-            f"{relative(target, root)}: {error.strerror or type(error).__name__}"
-        )
-
-    for current, dirs, names in os.walk(root, onerror=record_error):
-        current_path = Path(current)
-        depth = len(current_path.relative_to(root).parts)
-
-        if ".git" in dirs or ".git" in names:
-            git_roots.append(current_path)
-
-        retained_dirs = []
-        for name in dirs:
-            child = current_path / name
-            if name.lower() in skip_dirs:
-                skipped.add(relative(child, root))
-                continue
-            if depth >= max_depth:
-                skipped.add(relative(child, root))
-                continue
-            retained_dirs.append(name)
-        dirs[:] = retained_dirs
-
-        for name in names:
-            path = current_path / name
-            if name == ".git":
-                continue
-            files.append(path)
-
-    return files, sorted(set(git_roots)), sorted(skipped), sorted(set(errors))
-
-
-def is_build_manifest(path: Path) -> bool:
-    return path.name in BUILD_MANIFESTS or any(
-        path.match(pattern) for pattern in BUILD_MANIFESTS if "*" in pattern
-    )
-
-
-def is_deployment_file(path: Path, root: Path) -> bool:
-    rel = relative(path, root).lower()
-    name = path.name.lower()
-    parts = set(Path(rel).parts)
-    return bool(
-        name.startswith("dockerfile")
-        or re.match(r"^(docker-)?compose.*\.ya?ml$", name)
-        or name in {"chart.yaml", "jenkinsfile", ".gitlab-ci.yml", "nginx.conf"}
-        or {"k8s", "kubernetes", "helm", "deploy", "deployment", "infra"} & parts
-        or (
-            path.suffix.lower() in {".sh", ".bat", ".ps1"}
-            and re.search(r"deploy|release|publish", name)
-        )
-    )
-
-
-def is_ci_file(path: Path, root: Path) -> bool:
-    rel = relative(path, root).lower()
-    return bool(
-        rel.startswith(".github/workflows/")
-        or "/.github/workflows/" in rel
-        or path.name.lower()
-        in {
-            "jenkinsfile",
-            ".gitlab-ci.yml",
-            "azure-pipelines.yml",
-            "bitbucket-pipelines.yml",
-        }
-    )
-
-
-def is_document(path: Path, root: Path) -> bool:
-    rel = relative(path, root).lower()
-    return path.suffix.lower() == ".md" and (
-        path.name.lower() in {"readme.md", "agents.md", "design.md", "architecture.md"}
-        or "docs/" in rel
-        or "doc/" in rel
-        or "agent-works/" in rel
-    )
-
-
-def is_config_file(path: Path) -> bool:
-    name = path.name.lower()
-    return bool(
-        name.startswith(".env")
-        or name
-        in {
-            "application.properties",
-            "application.yml",
-            "application.yaml",
-            "bootstrap.yml",
-            "bootstrap.yaml",
-        }
-        or path.suffix.lower() in {".toml", ".properties", ".conf"}
-        or (
-            path.suffix.lower() in {".yml", ".yaml", ".json"}
-            and re.search(r"config|setting|application|bootstrap", name)
-        )
-    )
-
-
-def is_database_file(path: Path, root: Path) -> bool:
-    rel = relative(path, root).lower()
-    parts = set(Path(rel).parts)
-    data_suffixes = {
-        ".sql",
-        ".jql",
-        ".ddl",
-        ".prisma",
-        ".xml",
-        ".yaml",
-        ".yml",
-        ".json",
-    }
-    return path.suffix.lower() in {".sql", ".jql", ".ddl", ".prisma"} or bool(
-        {
-            "migration",
-            "migrations",
-            "migrate",
-            "flyway",
-            "liquibase",
-            "prisma",
-            "schema",
-        }
-        & parts
-        and path.suffix.lower() in data_suffixes
-    )
-
-
-def is_test_file(path: Path, root: Path) -> bool:
-    rel = relative(path, root).lower()
-    name = path.name.lower()
-    test_suffixes = {
-        ".py",
-        ".go",
-        ".js",
-        ".jsx",
-        ".ts",
-        ".tsx",
-        ".java",
-        ".kt",
-        ".cs",
-        ".rs",
-        ".rb",
-        ".php",
-    }
-    return path.suffix.lower() in test_suffixes and bool(
-        re.search(r"(^|/)(test|tests|__tests__|spec|e2e)(/|$)", rel)
-        or re.search(
-            r"(^test_.*|.*(_test|\.test|\.spec))\.(py|go|js|jsx|ts|tsx|java|kt|cs)$",
-            name,
-        )
-    )
-
-
-def is_entrypoint(path: Path, root: Path) -> bool:
-    name = path.name.lower()
-    rel_parts = Path(relative(path, root)).parts
-    shallow_index = (
-        name in {"index.ts", "index.js"}
-        and len(rel_parts) <= 3
-        and path.parent.name.lower() in {"src", "app", "server", "cli"}
-    )
-    return bool(
-        name
-        in {
-            "main.py",
-            "app.py",
-            "manage.py",
-            "server.py",
-            "main.go",
-            "main.rs",
-            "main.ts",
-            "main.js",
-            "program.cs",
-            "cli.py",
-            "cli.ts",
-            "cli.js",
-        }
-        or shallow_index
-        or name.endswith(("application.java", "application.kt"))
-    )
 
 
 def is_sensitive_candidate(path: Path) -> bool:
@@ -312,203 +86,117 @@ def is_sensitive_candidate(path: Path) -> bool:
     )
 
 
-def parse_package_json(
-    path: Path,
-) -> tuple[dict[str, Any], list[dict[str, str]], str | None]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as error:
-        return {}, [], f"{type(error).__name__}: {error.strerror or 'read failed'}"
-    except UnicodeDecodeError as error:
-        return {}, [], f"UnicodeDecodeError at byte {error.start}"
-    except json.JSONDecodeError as error:
-        return {}, [], f"JSONDecodeError at line {error.lineno}, column {error.colno}"
-
-    workspaces = data.get("workspaces", [])
-    if isinstance(workspaces, dict):
-        workspaces = workspaces.get("packages", [])
-    if not isinstance(workspaces, list):
-        workspaces = []
-
-    details = {
-        "kind": "npm",
-        "name": data.get("name"),
-        "version": data.get("version"),
-        "private": data.get("private"),
-        "package_manager": data.get("packageManager"),
-        "workspaces": [item for item in workspaces if isinstance(item, str)],
-    }
-    gaps: list[dict[str, str]] = []
-    for workspace in details.get("workspaces", []):
-        if (
-            workspace.startswith("!")
-            or "${" in workspace
-            or "{" in workspace
-            or "}" in workspace
-        ):
-            continue
-        try:
-            matches = list(path.parent.glob(workspace))
-        except (NotImplementedError, ValueError):
-            continue
-        if not matches:
-            gaps.append(
-                {
-                    "manifest": str(path),
-                    "reference": workspace,
-                    "target": workspace,
-                    "reason": "workspace declaration has no matching path",
-                }
-            )
-    for section in (
-        "dependencies",
-        "devDependencies",
-        "peerDependencies",
-        "optionalDependencies",
-    ):
-        values = data.get(section, {})
-        if not isinstance(values, dict):
-            continue
-        for dependency, target in values.items():
-            if (
-                not isinstance(target, str)
-                or not target.startswith(("file:", "link:"))
-                or "${" in target
-            ):
-                continue
-            local = target.split(":", 1)[1]
-            candidate = (path.parent / local).resolve()
-            if not candidate.exists():
-                gaps.append(
-                    {
-                        "manifest": str(path),
-                        "reference": dependency,
-                        "target": local,
-                        "reason": f"missing local {section} target",
-                    }
-                )
-    return (
-        {key: value for key, value in details.items() if value not in (None, [], {})},
-        gaps,
-        None,
-    )
+def listing(paths: Iterable[str], limit: int) -> dict[str, Any]:
+    items = sorted(set(paths), key=lambda p: (p.count("/"), p.lower(), p))
+    return {"items": items[:limit], "omitted": max(0, len(items) - limit)}
 
 
-def strip_namespace(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
-
-
-def parse_pom(path: Path) -> tuple[dict[str, Any], list[dict[str, str]], str | None]:
-    try:
+def declarations(path: Path, issues: list[str]) -> Iterable[tuple[str, str, str, str]]:
+    """Yield name, target, check kind and source field. Isolate malformed siblings."""
+    if path.name == "pom.xml":
         project = ET.parse(path).getroot()
-    except OSError as error:
-        return {}, [], f"{type(error).__name__}: {error.strerror or 'read failed'}"
-    except ET.ParseError as error:
-        line, column = getattr(error, "position", (0, 0))
-        return {}, [], f"XML ParseError at line {line}, column {column}"
+        for index, module in enumerate(project.findall("./{*}modules/{*}module")):
+            target = (module.text or "").strip()
+            yield target, target, "module", f"modules.module[{index}]"
+        return
 
-    direct: dict[str, str] = {}
-    modules: list[str] = []
-    for child in project:
-        tag = strip_namespace(child.tag)
-        if tag in {"groupId", "artifactId", "version", "packaging"} and child.text:
-            direct[tag] = child.text.strip()
-        elif tag == "modules":
-            modules = [
-                module.text.strip()
-                for module in child
-                if strip_namespace(module.tag) == "module" and module.text
-            ]
-
-    details: dict[str, Any] = {"kind": "maven", **direct}
-    if modules:
-        details["modules"] = modules
-    gaps = []
-    for module in modules:
-        if "${" in module:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise TypeError("expected a package object")
+    field = "workspaces"
+    workspaces = data.get(field, [])
+    if isinstance(workspaces, dict):
+        field = "workspaces.packages"
+        workspaces = workspaces.get("packages")
+    if not isinstance(workspaces, list):
+        issues.append(f"{field}: 应为数组")
+        workspaces = []
+    for index, pattern in enumerate(workspaces):
+        location = f"{field}[{index}]"
+        if not isinstance(pattern, str):
+            issues.append(f"{location}: 应为字符串")
             continue
-        target = path.parent / module
-        project_file = target if target.name == "pom.xml" else target / "pom.xml"
-        if not target.exists() or not project_file.is_file():
-            gaps.append(
-                {
-                    "manifest": str(path),
-                    "reference": module,
-                    "target": module,
-                    "reason": "declared Maven module project is missing",
-                }
+        yield pattern, pattern, "workspace", location
+    for section in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+        dependencies = data.get(section, {})
+        if not isinstance(dependencies, dict):
+            issues.append(f"{section}: 应为对象")
+            continue
+        for index, (name, spec) in enumerate(dependencies.items()):
+            location = (
+                f"{section}.{name}"
+                if re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name)
+                else f"{section}[{index}]"
             )
-    return details, gaps, None
+            if not isinstance(spec, str):
+                issues.append(f"{location}: 应为字符串")
+            elif spec.startswith(("file:", "link:")):
+                yield name, spec.split(":", 1)[1], "local", location
 
 
-def parse_simple_manifest(path: Path) -> tuple[dict[str, Any], str | None]:
-    try:
-        text = path.read_text(encoding="utf-8", errors="ignore")
-    except OSError as error:
-        return {}, f"{type(error).__name__}: {error.strerror or 'read failed'}"
-    if path.name == "go.mod":
-        match = re.search(r"^module\s+(\S+)", text, re.MULTILINE)
-        return {"kind": "go", "module": match.group(1) if match else None}, None
-    if path.name == "pyproject.toml":
-        name = re.search(r"^name\s*=\s*[\"']([^\"']+)", text, re.MULTILINE)
-        version = re.search(r"^version\s*=\s*[\"']([^\"']+)", text, re.MULTILINE)
-        return (
-            {
-                "kind": "python",
-                "name": name.group(1) if name else None,
-                "version": version.group(1) if version else None,
-            },
-            None,
-        )
-    if path.name == "Cargo.toml":
-        name = re.search(r"^name\s*=\s*[\"']([^\"']+)", text, re.MULTILINE)
-        version = re.search(r"^version\s*=\s*[\"']([^\"']+)", text, re.MULTILINE)
-        return (
-            {
-                "kind": "cargo",
-                "name": name.group(1) if name else None,
-                "version": version.group(1) if version else None,
-            },
-            None,
-        )
-    return {}, None
+def workspace_matches(pattern: tuple[str, ...], parts: tuple[str, ...], *, prefix=False) -> bool:
+    """Match ** without recursing, or check if a skipped subtree could contain a match."""
+    positions = {0}
+    for segment in pattern:
+        if not positions:
+            return False
+        if prefix and len(parts) in positions:
+            return True
+        if segment == "**":
+            positions = set(range(min(positions), len(parts) + 1))
+        else:
+            positions = {
+                i + 1 for i in positions if i < len(parts) and fnmatchcase(parts[i], segment)
+            }
+    return len(parts) in positions
 
 
-def manifest_details(
-    path: Path, root: Path
-) -> tuple[dict[str, Any], list[dict[str, str]], str | None]:
-    details: dict[str, Any] = {}
-    gaps: list[dict[str, str]] = []
-    error: str | None = None
-    if path.name == "package.json":
-        details, gaps, error = parse_package_json(path)
-    elif path.name == "pom.xml":
-        details, gaps, error = parse_pom(path)
-    elif path.name in {"go.mod", "pyproject.toml", "Cargo.toml"}:
-        details, error = parse_simple_manifest(path)
+def walk_project(root: Path, max_depth: int, skip_dirs: set[str]):
+    repos, manifests, sensitive, skipped, errors = [], [], [], set(), []
+    # Keep paths relative to the delivery root. Never read through a symlink.
+    present = {Path(".")}
 
-    if details:
-        details = {key: value for key, value in details.items() if value is not None}
-        details["path"] = relative(path, root)
-    for gap in gaps:
-        gap["manifest"] = relative(Path(gap["manifest"]), root)
-    return details, gaps, error
+    def walk_error(error: OSError) -> None:
+        target = Path(error.filename or root).relative_to(root)
+        skipped.add(target)
+        errors.append(f"{target}: {error.strerror or type(error).__name__}")
 
+    for current, dirs, names in os.walk(root, onerror=walk_error):
+        parent = Path(current).relative_to(root)
+        if ".git" in dirs or ".git" in names:
+            repos.append(parent.as_posix())
+        retained = []
+        for name in dirs:
+            child = parent / name
+            if (
+                name.lower() in skip_dirs
+                or len(parent.parts) >= max_depth
+                or (root / child).is_symlink()
+            ):
+                skipped.add(child)
+            else:
+                retained.append(name)
+                present.add(child)
+        dirs[:] = retained
+        for name in names:
+            if name == ".git":
+                continue
+            child = parent / name
+            if is_sensitive_candidate(child):
+                sensitive.append(child.as_posix())
+            try:
+                regular = not (root / child).is_symlink() and (root / child).is_file()
+            except OSError as error:
+                walk_error(error)
+                continue
+            if not regular:
+                skipped.add(child)
+                continue
+            present.add(child)
+            if name in BUILD_MANIFESTS or child.suffix in {".sln", ".csproj"}:
+                manifests.append(child)
 
-def classify_shape(root: Path, git_roots: list[Path], manifests: list[Path]) -> str:
-    root_is_repo = root in git_roots
-    nested = [path for path in git_roots if path != root]
-    if not root_is_repo and len(nested) > 1:
-        return "multi-repository delivery bundle"
-    if root_is_repo and nested:
-        return "repository containing nested repositories or worktrees"
-    if root_is_repo and len(manifests) > 1:
-        return "single repository with multiple build units or workspace"
-    if len(git_roots) == 1:
-        return "single repository"
-    if not git_roots and len(manifests) > 1:
-        return "unversioned delivery bundle with multiple build units"
-    return "undetermined; inspect build and repository evidence"
+    return sorted(repos), sorted(manifests), sensitive, skipped, errors, present
 
 
 def build_inventory(
@@ -518,229 +206,135 @@ def build_inventory(
     extra_excludes: Iterable[str] = (),
     include_absolute_root: bool = False,
 ) -> dict[str, Any]:
-    exclude_names = tuple(extra_excludes)
-    skip_dirs = SKIP_DIRS | {name.lower() for name in exclude_names}
-    files, git_roots, skipped, walk_errors = walk_project(root, max_depth, skip_dirs)
-    manifests = [path for path in files if is_build_manifest(path)]
-    languages = Counter(
-        LANGUAGE_BY_SUFFIX[path.suffix.lower()]
-        for path in files
-        if path.suffix.lower() in LANGUAGE_BY_SUFFIX
+    root = root.resolve()
+    exclusions = sorted(set(extra_excludes))
+    repos, manifests, sensitive, skipped, errors, present = walk_project(
+        root, max_depth, SKIP_DIRS | {name.lower() for name in exclusions}
     )
-
-    details = []
-    gaps = []
-    parse_errors = []
+    packages = [p.parent.parts for p in manifests if p.name == "package.json"]
+    poms = {p for p in manifests if p.name == "pom.xml"}
+    gaps, unchecked, parse_errors = [], [], []
     for manifest in manifests:
-        info, manifest_gaps, error = manifest_details(manifest, root)
-        if info:
-            details.append(info)
-        gaps.extend(manifest_gaps)
-        if error:
-            parse_errors.append({"manifest": relative(manifest, root), "error": error})
-
-    def paths(predicate: Any) -> dict[str, Any]:
-        items, omitted = limited(
-            (relative(path, root) for path in files if predicate(path)), max_items
-        )
-        return {"items": items, "omitted": omitted}
-
-    top_level = sorted(
-        item.name
-        for item in root.iterdir()
-        if item.is_dir() and item.name.lower() not in skip_dirs
-    )
-    sensitive, sensitive_omitted = limited(
-        (relative(path, root) for path in files if is_sensitive_candidate(path)),
-        max_items,
-    )
-    skipped_items, skipped_omitted = limited(skipped, max_items)
+        if manifest.name not in {"pom.xml", "package.json"}:
+            continue
+        source = manifest.as_posix()
+        issues = []
+        try:
+            for name, target, kind, field in declarations(root / manifest, issues):
+                location = f"{source}: {field}"
+                if (
+                    not target
+                    or Path(target).is_absolute()
+                    or "{" in target
+                    or target.startswith(("!", "~"))
+                    or "://" in target
+                ):
+                    unchecked.append(f"{location} 含变量、特殊模式或非相对路径")
+                    continue
+                local = Path(os.path.normpath(manifest.parent / target))
+                if kind == "module" and local.name != "pom.xml":
+                    local = local / "pom.xml"
+                if ".." in local.parts or (
+                    kind != "workspace" and any(p in skipped for p in (local, *local.parents))
+                ):
+                    unchecked.append(f"{location} 位于扫描范围外或已跳过")
+                    continue
+                if kind == "workspace":
+                    # Only the declared pattern is a glob, even for parents like client[1].
+                    parent = Path(escape(manifest.parent.as_posix()))
+                    pattern = Path(os.path.normpath(parent / target)).parts
+                    if any(workspace_matches(pattern, parts) for parts in packages):
+                        continue
+                    if any(
+                        workspace_matches((*pattern, "package.json"), p.parts, prefix=True)
+                        for p in skipped
+                    ):
+                        unchecked.append(f"{location} 匹配已跳过的路径")
+                        continue
+                    reason = "扫描范围内未匹配到 workspace 的 package.json"
+                elif kind == "module":
+                    if local in poms:
+                        continue
+                    reason = "扫描范围内未找到 Maven 模块的 pom.xml"
+                else:
+                    if local in present:
+                        continue
+                    reason = "扫描范围内未找到本地依赖路径"
+                gaps.append(
+                    {"manifest": source, "reference": name, "target": target, "reason": reason}
+                )
+        except (OSError, ValueError, TypeError, ET.ParseError, LookupError) as error:
+            # Parser messages can contain fragments of local configuration.
+            message = type(error).__name__
+            if isinstance(error, ET.ParseError):
+                message += f" at {error.position}"
+            elif isinstance(error, json.JSONDecodeError):
+                message += f" at line {error.lineno}, column {error.colno}"
+            issues.append(message)
+        parse_errors.extend({"manifest": source, "error": issue} for issue in issues)
 
     report = {
         "root": ".",
         "root_name": root.name,
-        "candidate_delivery_shape": classify_shape(root, git_roots, manifests),
         "scan_limits": {
             "max_depth": max_depth,
             "max_items_per_category": max_items,
-            "extra_excluded_directories": sorted(set(exclude_names)),
+            "extra_excluded_directories": exclusions,
         },
-        "summary": {
-            "files_seen": len(files),
-            "git_repositories": len(git_roots),
-            "build_manifests": len(manifests),
-            "tests": sum(1 for path in files if is_test_file(path, root)),
-            "database_artifacts": sum(
-                1 for path in files if is_database_file(path, root)
-            ),
-            "deployment_artifacts": sum(
-                1 for path in files if is_deployment_file(path, root)
-            ),
-        },
-        "top_level_directories": top_level,
-        "git_roots": [relative(path, root) for path in git_roots],
-        "languages_by_file_count": dict(languages.most_common()),
-        "manifest_details": sorted(details, key=lambda item: item["path"]),
-        "manifest_parse_errors": sorted(
-            parse_errors, key=lambda item: item["manifest"]
-        ),
-        "declared_local_reference_gaps": sorted(
-            gaps, key=lambda item: (item["manifest"], item["reference"])
-        ),
-        "build_manifests": paths(is_build_manifest),
-        "entrypoint_candidates": paths(lambda path: is_entrypoint(path, root)),
-        "deployment_artifacts": paths(lambda path: is_deployment_file(path, root)),
-        "ci_artifacts": paths(lambda path: is_ci_file(path, root)),
-        "database_artifacts": paths(lambda path: is_database_file(path, root)),
-        "test_artifacts": paths(lambda path: is_test_file(path, root)),
-        "configuration_candidates": paths(is_config_file),
-        "documentation": paths(lambda path: is_document(path, root)),
+        "git_roots": repos,
+        "build_manifests": listing((p.as_posix() for p in manifests), max_items),
+        "declared_local_reference_gaps": gaps,
+        "unchecked_references": unchecked,
+        "manifest_parse_errors": parse_errors,
         "sensitive_file_candidates": {
-            "items": sensitive,
-            "omitted": sensitive_omitted,
-            "note": (
-                "Filename-based candidates only; contents were not inspected, and an empty "
-                "result does not prove that the project contains no secrets."
-            ),
+            **listing(sensitive, max_items),
+            "note": "仅按文件名列出路径，不能据此判断是否存在敏感值。",
         },
-        "skipped_directories": {"items": skipped_items, "omitted": skipped_omitted},
-        "walk_errors": walk_errors,
+        "skipped_directories": listing((p.as_posix() for p in skipped), max_items),
+        "walk_errors": sorted(errors),
     }
     if include_absolute_root:
         report["absolute_root"] = str(root)
     return report
 
 
-def markdown_list(lines: list[str], title: str, section: dict[str, Any]) -> None:
-    lines.extend([f"## {title}", ""])
-    if not section["items"]:
-        lines.extend(["未发现。", ""])
-        return
-    lines.extend(f"- `{item}`" for item in section["items"])
-    if section.get("omitted"):
-        lines.append(f"- 另有 {section['omitted']} 项因输出上限未展开")
-    lines.append("")
-
-
 def format_markdown(report: dict[str, Any]) -> str:
-    summary = report["summary"]
     lines = [
-        "# 项目接手候选清单",
+        f"# 项目接手盘点 · {report['root_name']}",
         "",
-        f"- 项目目录：`{report['root_name']}`",
-        f"- 候选交付形态：{report['candidate_delivery_shape']}",
-        f"- 扫描文件数：{summary['files_seen']}",
-        f"- Git 仓库数：{summary['git_repositories']}",
-        f"- 构建清单数：{summary['build_manifests']}",
-        f"- 测试候选数：{summary['tests']}",
-        f"- 数据库材料数：{summary['database_artifacts']}",
-        f"- 部署材料数：{summary['deployment_artifacts']}",
-        "",
-        "> 本清单只辅助发现。模块职责、运行关系、缺失项和生产拓扑必须回读源码与配置确认。",
-        "",
-        "## 顶层目录",
-        "",
+        "仅核对扫描范围内的本地声明，未发现缺口不代表交付完整。",
     ]
-    lines.extend(f"- `{item}`" for item in report["top_level_directories"])
-    lines.append("")
 
-    lines.extend(["## 语言线索", "", "| 语言 | 文件数 |", "| --- | ---: |"])
-    lines.extend(
-        f"| {language} | {count} |"
-        for language, count in report["languages_by_file_count"].items()
-    )
-    lines.extend(
+    def section(title, items, omitted=0):
+        if items:
+            lines.extend(["", f"## {title}", ""])
+            lines.extend(f"- {item}" for item in items)
+            if omitted:
+                lines.append(f"- 另有 {omitted} 项未展开")
+
+    section("Git 仓库", report["git_roots"])
+    section(
+        "本地引用缺口候选",
         [
-            "",
-            "> 文件数包含交付包中的第三方或内置源码，只用于选择后续调查方向，不能直接认定为主技术栈。",
-            "",
-        ]
+            f"{g['manifest']} · {g['reference']} → {g['target']}（{g['reason']}）"
+            for g in report["declared_local_reference_gaps"]
+        ],
     )
-
-    markdown_list(lines, "Git 仓库", {"items": report["git_roots"], "omitted": 0})
-    markdown_list(lines, "构建清单", report["build_manifests"])
-
-    lines.extend(["## 构建清单元数据", ""])
-    if report["manifest_details"]:
-        lines.extend(
-            [
-                "| 路径 | 类型 | 标识 | 版本 | 聚合信息 |",
-                "| --- | --- | --- | --- | --- |",
-            ]
-        )
-        ordered_details = sorted(
-            report["manifest_details"],
-            key=lambda item: (item["path"].count("/"), item["path"].lower()),
-        )
-        limit = report["scan_limits"]["max_items_per_category"]
-        for detail in ordered_details[:limit]:
-            identity = (
-                detail.get("artifactId")
-                or detail.get("name")
-                or detail.get("module")
-                or ""
-            )
-            version = detail.get("version", "")
-            composition = ""
-            if detail.get("modules"):
-                composition = f"{len(detail['modules'])} 个 Maven 模块"
-            elif detail.get("workspaces"):
-                composition = f"{len(detail['workspaces'])} 个 workspace 声明"
-            elif detail.get("package_manager"):
-                composition = str(detail["package_manager"])
-            lines.append(
-                f"| `{detail['path']}` | {detail.get('kind', '')} | `{identity}` | `{version}` | {composition} |"
-            )
-        omitted_details = max(0, len(ordered_details) - limit)
-        if omitted_details:
-            lines.append(f"| ... | 另有 {omitted_details} 项未展开 |  |  |  |")
-        lines.append("")
-    else:
-        lines.extend(["未解析到受支持的构建清单元数据。", ""])
-
-    lines.extend(["## 构建清单解析错误", ""])
-    if report["manifest_parse_errors"]:
-        lines.extend(["| 清单 | 错误 |", "| --- | --- |"])
-        for error in report["manifest_parse_errors"]:
-            lines.append(f"| `{error['manifest']}` | {error['error']} |")
-        lines.append("")
-    else:
-        lines.extend(["未发现。", ""])
-
-    markdown_list(lines, "启动入口候选", report["entrypoint_candidates"])
-    markdown_list(lines, "部署材料", report["deployment_artifacts"])
-    markdown_list(lines, "CI 材料", report["ci_artifacts"])
-    markdown_list(lines, "数据库材料", report["database_artifacts"])
-    markdown_list(lines, "测试材料", report["test_artifacts"])
-    markdown_list(lines, "配置候选", report["configuration_candidates"])
-    markdown_list(lines, "关键文档", report["documentation"])
-    markdown_list(lines, "敏感文件候选（仅路径）", report["sensitive_file_candidates"])
-
-    lines.extend(["## 声明但未找到的本地引用", ""])
-    if report["declared_local_reference_gaps"]:
-        lines.extend(["| 清单 | 引用 | 目标 | 原因 |", "| --- | --- | --- | --- |"])
-        for gap in report["declared_local_reference_gaps"]:
-            lines.append(
-                f"| `{gap['manifest']}` | `{gap['reference']}` | `{gap['target']}` | {gap['reason']} |"
-            )
-        lines.append("")
-    else:
-        lines.extend(["未从支持解析的清单中发现明确缺口。", ""])
-
-    if report["skipped_directories"]["items"]:
-        markdown_list(lines, "跳过目录", report["skipped_directories"])
-    if report["walk_errors"]:
-        lines.extend(["## 无法读取的路径", ""])
-        lines.extend(f"- `{item}`" for item in report["walk_errors"])
-        lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
+    section("未核对的声明", report["unchecked_references"])
+    section(
+        "清单解析错误", [f"{e['manifest']} · {e['error']}" for e in report["manifest_parse_errors"]]
+    )
+    section("无法读取的路径", report["walk_errors"])
+    section("构建清单及锁文件", **report["build_manifests"])
+    candidates = report["sensitive_file_candidates"]
+    section("敏感文件候选（仅路径）", candidates["items"], candidates["omitted"])
+    section("跳过的路径", **report["skipped_directories"])
+    return "\n".join(lines) + "\n"
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "root", nargs="?", default=".", help="Project or delivery-bundle root"
-    )
+    parser.add_argument("root", nargs="?", default=".", help="Project or delivery-bundle root")
     parser.add_argument("--format", choices=("json", "markdown"), default="json")
     parser.add_argument("--max-depth", type=int, default=10)
     parser.add_argument("--max-items", type=int, default=80)

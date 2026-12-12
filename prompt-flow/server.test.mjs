@@ -182,11 +182,11 @@ test('workspace library persists without variable references and editing or dele
     const filled = { ...saved.data, nodes: [{ id: 'n', name: '节点', description: '', color: 'blue', prompts: [
       { id: 'p', name: '提示词', content: '{{任意变量名}}', variableValues: { 任意变量名: entry.content } },
     ] }] };
-    filled.commonContents[0].content = '修改后的库正文';
+    filled.commonContents[0].content = ['修改后的库正文', '另一项\n第二行'];
     assert.equal((await put(filled, saved.revision)).status, 200);
     const edited = await get();
     assert.equal(edited.data.nodes[0].prompts[0].variableValues.任意变量名, entry.content);
-    assert.equal(edited.data.commonContents[0].content, '修改后的库正文');
+    assert.deepEqual(edited.data.commonContents[0].content, filled.commonContents[0].content);
     const invalid = structuredClone(edited.data);
     invalid.commonContents[0].content = null;
     assert.equal((await put(invalid, edited.revision)).status, 400);

@@ -8,7 +8,7 @@
 
 ## 项目命令依据
 
-核实命令的来源与可用性：优先有效项目命令来源，缺少单一来源时结合指南、脚本和构建配置，必要时使用[命令检测工具](../../../scripts/detect_project_commands.py)找候选；候选的落地条件按[项目命令落地要求](../../common/verification/project-command-rules.md)核对。
+优先使用项目现有的有效命令来源。缺少统一说明时，结合项目指南、脚本和构建配置，按[项目依据识别](../ai-constraint-doc-authoring/rules.md#项目依据识别)中的语言方法查找候选命令。正式采用前按[项目命令落地要求](../../common/verification/project-command-rules.md)核实可用性。
 
 已有权威命令正文时只保留使用所需片段及来源，不并行定义；命令或专题变化时同步相关摘要和引用。
 

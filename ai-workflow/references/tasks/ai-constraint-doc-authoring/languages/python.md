@@ -11,7 +11,7 @@
 - `pyproject.toml`：确认 `requires-python`、构建后端、pytest、ruff、mypy 和依赖。
 - `requirements*.txt`：确认依赖版本下限。
 - `README.md`、启动脚本、Docker 文件或进程配置：确认服务生命周期。
-- 测试配置：确认测试路径和命令范围。
+- 测试配置与实际用例：核对发现目录和文件匹配规则。使用 `unittest discover` 时，检查子目录中的用例能否被发现。混用 `test_*.py` 与 `*_test.py` 等命名时，核对各命令发现的用例，避免遗漏或重复执行。
 
 ## 命令选择
 

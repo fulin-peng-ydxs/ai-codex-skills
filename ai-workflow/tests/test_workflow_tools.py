@@ -1,6 +1,5 @@
-"""Exercise project-local detection, config replacement and real stdio framing."""
+"""Exercise config replacement and real stdio framing."""
 import json
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -10,7 +9,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import detect_project_commands as detector
 import sync_project_mcp as sync
 
 
@@ -147,104 +145,3 @@ else:
                         self.assertIn("-32000", run.stdout)
                     self.assertEqual("", config.read_text())
                     self.assertEqual({".mcp.json", "config.toml"}, {p.name for p in root.iterdir()})
-
-
-class DetectionTests(unittest.TestCase):
-    def run_unittest_candidate(self, cmd):
-        args = shlex.split(cmd["command"])
-        self.assertEqual(args[:3], ["python", "-m", "unittest"])
-        return subprocess.run(
-            [sys.executable, "-B", *args[1:]], cwd=cmd["cwd"],
-            capture_output=True, text=True, timeout=8,
-        )
-
-    def test_unittest_candidates_run_each_matching_case_once(self):
-        for names in (
-            ("test_order.py",),
-            ("order_test.py",),
-            ("test_order.py", "payment_test.py"),
-            ("test_order.py", "payment_test.py", "test_shared_test.py"),
-            ("test_order.py", "unit cases/payment_test.py"),
-        ):
-            with self.subTest(names=names), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                tests = root / "tests"
-                tests.mkdir()
-                for name in names:
-                    (tests / name).parent.mkdir(exist_ok=True)
-                    (tests / name).write_text(
-                        "import unittest\nclass Case(unittest.TestCase):\n"
-                        f"    def test_run(self): print({name!r})\n"
-                    )
-                component, = detector.build_report(root)["components"]
-                executed = []
-                for cmd in component["commands"]:
-                    if cmd["purpose"] != "test":
-                        continue
-                    result = self.run_unittest_candidate(cmd)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertTrue(result.stdout, result.stderr)
-                    executed.extend(result.stdout.splitlines())
-                self.assertCountEqual(executed, names)
-
-    def test_unittest_suffix_candidate_reports_failure(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "pyproject.toml").touch()
-            (root / "order_test.py").write_text(
-                "import unittest\nclass Order(unittest.TestCase):\n"
-                "    def test_order(self): self.fail('expected order failure')\n"
-            )
-            component, = detector.build_report(root)["components"]
-            cmd, = [item for item in component["commands"] if item["purpose"] == "test"]
-            result = self.run_unittest_candidate(cmd)
-            self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn("AssertionError: expected order failure", result.stderr)
-
-    def test_python_project_evidence_stays_local(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "helper.py").touch()
-            self.assertEqual([], detector.build_report(root)["components"])
-            for name in ("a", "b"):
-                (root / name / "tests").mkdir(parents=True)
-                (root / name / "pyproject.toml").touch()
-            (root / "a" / "pytest.ini").touch()
-            report = detector.build_report(root)
-            for item in report["components"]:
-                self.assertEqual(item["path"] == "a", any("pytest" in cmd["command"] for cmd in item["commands"]))
-                self.assertTrue(all(cmd["status"]=="candidate" for cmd in item["commands"]))
-            self.assertNotIn("必验", detector.format_markdown(report))
-
-    def test_pytest_without_config_is_local(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name in ("both", "imports", "dependency", "other"):
-                component = root / name
-                (component / "tests").mkdir(parents=True)
-                dependency = "pytest>=7" if name in ("both", "dependency") else "pytest-cov"
-                (component / "requirements.txt").write_text(dependency)
-                source = "import pytest" if name in ("both", "imports") else "# import pytest"
-                (component / "tests/test_unit.py").write_text(source + "\ndef test_one(): pass\n")
-            report = detector.build_report(root)
-            found = {item["path"] for item in report["components"]
-                     if any(cmd["command"] == "python -m pytest tests -q" for cmd in item["commands"])}
-            self.assertEqual({"both", "imports", "dependency"}, found)
-
-    def test_gradle_comments_are_not_jvm_plugins(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "build.gradle").write_text("// java\n/* plugins { id 'java' } */\nplugins { id 'base' }")
-            self.assertEqual([], detector.build_report(root)["components"])
-
-    def test_standalone_unittest_and_non_jvm_gradle(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "tests").mkdir()
-            (root / "tests/test_a.py").write_text("import unittest\n")
-            (root / "build.gradle").write_text("plugins { id 'base' }")
-            report = detector.build_report(root)
-            self.assertEqual(["python"], [item["stack"] for item in report["components"]])
-            self.assertIn("unittest discover", detector.format_markdown(report))
-            (root / "build.gradle").write_text("plugins { id 'java' }")
-            self.assertIn("java", [item["stack"] for item in detector.build_report(root)["components"]])
