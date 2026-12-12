@@ -4,7 +4,7 @@
 
 ## 适配与命令确认
 
-[hook_command.py](../../../scripts/hook_command.py)适配调用前事件：宿主PreToolUse → 原check_command.py识别本地校验或SSH入口 → 精确SSH目标的远端命令分类 → 当次命令确认或继续/停止。它只适配事件，不执行候选命令或另建权限、审批体系。任务范围批准与命令确认的分工统一消费[运维审批判定](rules.md#审批判定)。
+[hook_command.py](../../../scripts/hook_command.py)适配调用前事件：宿主PreToolUse → 原check_command.py识别本地校验或SSH入口 → 精确SSH目标的远端命令分类 → 当次命令确认或继续/停止。它只适配事件，不执行候选命令或另建权限、审批体系。任务范围批准与命令确认的分工统一按[运维审批判定](rules.md#审批判定)处理。
 
 先按[判定结果与下一动作](command-policy.md#判定结果与下一动作)区分普通ask与停止分支；下表的ask仅指可进入当次命令确认的普通ask。非普通ask由适配器转换为stop，人工答复不能解除。平台执行权限仍须独立核对。
 

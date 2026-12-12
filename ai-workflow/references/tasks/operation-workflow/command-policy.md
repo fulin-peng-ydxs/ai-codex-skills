@@ -134,7 +134,7 @@ Docker规则须有可确定的程序名及全局参数/命令前缀，仍支持`
 
 ### 传输与包装边界
 
-宿主先消费同一check_command.py的classify_local识别[受控本地校验入口](host-integration.md#受控本地校验入口)，它不借用远端策略。SSH由[宿主接入](host-integration.md#覆盖与失败边界)核对传输和目标后，将远端内层命令交给classify；连接授权按[连接身份与宿主准备](rules.md#连接身份与宿主准备)处理。直接把SSH包装传给远端分类器仍会得到wrapped-command；本地校验入口不解除远端脚本或解释器的停止分支。
+宿主先用同一check_command.py的classify_local识别[受控本地校验入口](host-integration.md#受控本地校验入口)，它不借用远端策略。SSH由[宿主接入](host-integration.md#覆盖与失败边界)核对传输和目标后，将远端内层命令交给classify；连接授权按[连接身份与宿主准备](rules.md#连接身份与宿主准备)处理。直接把SSH包装传给远端分类器仍会得到wrapped-command；本地校验入口不解除远端脚本或解释器的停止分支。
 
 sudo、脚本、解释器、`builtin`以及Docker根入口/`container`入口的`exec`、`run`属于包装。两个策略格式均在放行规则之前返回`wrapped-command`，即使策略例外列出了这些动词也不能改变该停止分支。Docker按实际动词位置识别，`inspect exec`等对象名不受影响。
 
