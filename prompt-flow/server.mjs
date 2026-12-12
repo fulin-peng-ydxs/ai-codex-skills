@@ -89,7 +89,9 @@ export function createApp({ dataFile = join(root, 'data/workflows.json'), guideF
               id, name, description, color,
               ...(category !== undefined ? { category } : {}),
               ...(parentId !== undefined ? { parentId } : {}),
-              prompts: prompts.map(({ id, name, content, variableValues, variableHeights }) => ({ id, name, content, ...(variableHeights !== undefined ? { variableHeights } : {}), ...(variableValues !== undefined ? { variableValues } : {}) })),
+              prompts: prompts.map(({ id, name, content, variableValues, previewVariableValues, variableHeights }) => ({
+                id, name, content, variableHeights, variableValues, previewVariableValues,
+              })),
             })),
           };
           const text = JSON.stringify(clean, null, 2) + '\n';

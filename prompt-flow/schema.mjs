@@ -93,8 +93,8 @@ export function validateStore(data) {
           if (!Number.isInteger(height) || height < 96 || height > 10000) throw new Error('变量高度必须是 96 到 10000 的整数');
         }
       }
-      if (prompt.variableValues !== undefined) {
-        const values = prompt.variableValues;
+      for (const values of [prompt.variableValues, prompt.previewVariableValues]) {
+        if (values === undefined) continue;
         if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('变量值必须是对象');
         for (const [name, value] of Object.entries(values)) {
           text(name, 100000, '变量名称', true);

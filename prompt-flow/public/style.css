@@ -423,6 +423,7 @@ h1 { font-size: 26px; }
 
 .variables-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0; margin-bottom: 8px; }
 .prompt-workspace .variables-heading h3 { margin: 0; }
+.variable-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
 .variables-heading .quiet { padding: 5px 7px; font-size: 12px; white-space: nowrap; }
 
 /* Frosted workspace materials: translucent panes reveal the shared background. */
@@ -904,5 +905,4 @@ button:active:not(:disabled) { transform: none; opacity: .65; }
 .common-full-preview ol { padding-left: 2em; margin: 0; }
 .common-full-preview li + li { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 #picker-items .content-list-heading { margin: 12px 0 4px; }
-#picker-items input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--blue); }
 #picker-items .common-choice-name { white-space: pre-wrap; }

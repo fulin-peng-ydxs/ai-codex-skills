@@ -378,7 +378,8 @@ function render() {
     $('#main-content').innerHTML = '<div class="empty"><h2>从一个节点开始</h2><p>在分类下创建节点，再为节点整理多个提示词。</p><button class="button primary" data-action="new-node">添加节点</button></div>';
     return;
   }
-  $('#main-content').innerHTML = `<section class="prompt-workspace prompt-pane"><div class="editor-layout"><section class="editor-card"><div class="prompt-navigation"><div class="prompt-count">提示词 · ${n.prompts.length} 个</div><div class="prompt-tab-row">${iconButton('tabs-left', '向左滚动提示词标签', 'left')}<div class="prompt-tab-strip" role="tablist" aria-label="当前节点的提示词">${n.prompts.map((entry) => `<div class="prompt-tab-item ${entry.id === promptId ? 'active' : ''}" data-prompt-id="${escape(entry.id)}"><button role="tab" class="prompt-tab ${entry.id === promptId ? 'active' : ''}" data-prompt="${escape(entry.id)}" aria-selected="${entry.id === promptId}" tabindex="${entry.id === promptId ? '0' : '-1'}" title="${escape(entry.name)}">${escape(entry.name)}</button><span class="prompt-tab-actions">${iconButton('tab-rename-prompt', `重命名提示词：${entry.name}`, 'edit')}${iconButton('tab-delete-prompt', `删除提示词：${entry.name}`, 'trash')}</span></div>`).join('')}</div>${iconButton('tabs-right', '向右滚动提示词标签', 'right')}${iconButton('new-prompt', '添加提示词', 'plus')}</div></div>${p ? `<div class="editor-toolbar"><div class="segmented"><button data-action="view-edit" class="${view === 'edit' ? 'active' : ''}">编辑</button><button data-action="preview" class="${view === 'preview' ? 'active' : ''}">预览</button><button data-action="view-json" class="${view === 'json' ? 'active' : ''}">JSON</button></div><button class="button" data-action="copy">${icon('copy')}${view === 'json' ? '复制 JSON' : view === 'preview' ? '复制完整提示词' : '复制提示词'}</button></div>${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下这个节点的提示词。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? resolvedPrompt() : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>` : '<div class="empty"><h2>暂无提示词</h2><p>点击标签栏右侧的 + 添加提示词。</p></div>'}</section><div id="editor-divider" class="pane-divider" role="separator" tabindex="0" aria-label="调整正文与变量区域宽度" aria-orientation="vertical" aria-valuemin="35" aria-valuemax="85" title="拖拽调整宽度，双击恢复默认"></div><aside class="inspector"><div class="variables-heading"><h3>${icon('variable')}变量</h3><button class="quiet" data-action="clear-variables" ${Object.values(p?.variableValues || {}).some(Boolean) ? '' : 'disabled'}>清空变量</button></div><div id="variables"></div></aside></div></section>`;
+  $('#main-content').innerHTML = `<section class="prompt-workspace prompt-pane"><div class="editor-layout"><section class="editor-card"><div class="prompt-navigation"><div class="prompt-count">提示词 · ${n.prompts.length} 个</div><div class="prompt-tab-row">${iconButton('tabs-left', '向左滚动提示词标签', 'left')}<div class="prompt-tab-strip" role="tablist" aria-label="当前节点的提示词">${n.prompts.map((entry) => `<div class="prompt-tab-item ${entry.id === promptId ? 'active' : ''}" data-prompt-id="${escape(entry.id)}"><button role="tab" class="prompt-tab ${entry.id === promptId ? 'active' : ''}" data-prompt="${escape(entry.id)}" aria-selected="${entry.id === promptId}" tabindex="${entry.id === promptId ? '0' : '-1'}" title="${escape(entry.name)}">${escape(entry.name)}</button><span class="prompt-tab-actions">${iconButton('tab-rename-prompt', `重命名提示词：${entry.name}`, 'edit')}${iconButton('tab-delete-prompt', `删除提示词：${entry.name}`, 'trash')}</span></div>`).join('')}</div>${iconButton('tabs-right', '向右滚动提示词标签', 'right')}${iconButton('new-prompt', '添加提示词', 'plus')}</div></div>${p ? `<div class="editor-toolbar"><div class="segmented"><button data-action="view-edit" class="${view === 'edit' ? 'active' : ''}">编辑</button><button data-action="preview" class="${view === 'preview' ? 'active' : ''}">预览</button><button data-action="view-json" class="${view === 'json' ? 'active' : ''}">JSON</button></div><button class="button" data-action="copy">${icon('copy')}${view === 'json' ? '复制 JSON' : view === 'preview' ? '复制完整提示词' : '复制提示词'}</button></div>${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下这个节点的提示词。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? resolvedPrompt() : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>` : '<div class="empty"><h2>暂无提示词</h2><p>点击标签栏右侧的 + 添加提示词。</p></div>'}</section><div id="editor-divider" class="pane-divider" role="separator" tabindex="0" aria-label="调整正文与变量区域宽度" aria-orientation="vertical" aria-valuemin="35" aria-valuemax="85" title="拖拽调整宽度，双击恢复默认"></div><aside class="inspector"><div class="variables-heading"><h3>${icon('variable')}变量</h3><div class="variable-actions"><button class="quiet" data-action="clear-variables">清空变量</button>${view === 'preview' ? '<button class="quiet" data-action="restore-variables" title="重新使用编辑时填写的变量值">恢复默认值</button>' : ''}</div></div><div id="variables"></div></aside></div></section>`;
+  syncVariableActions(p);
   renderVariables();
   initPromptTabs();
   initEditorResize();
@@ -399,22 +400,48 @@ function variableNames() {
   return [...new Set([...(prompt()?.content || '').matchAll(/\{\{\s*([^{}\n]+?)\s*\}\}/g)].map((match) => match[1]))];
 }
 
-// Values belong to each prompt so saves, imports and reloads share one source.
-function variableValue(name) {
-  const stored = prompt()?.variableValues;
-  return stored && Object.hasOwn(stored, name) ? stored[name] : '';
+// JSON 视图沿用编辑值。预览只保存改过的变量，显式空串也要覆盖编辑值。
+function variableField() {
+  return view === 'preview' ? 'previewVariableValues' : 'variableValues';
 }
 
-// Both typing and choosing a snippet use the same value/save/preview path.
-function fillVariable(owner, name, value) {
-  owner.variableValues = { ...owner.variableValues, [name]: value };
+function variableValue(name, owner = prompt()) {
+  const overrides = owner?.[variableField()];
+  if (overrides && Object.hasOwn(overrides, name)) return overrides[name];
+  const defaults = owner?.variableValues;
+  return defaults && Object.hasOwn(defaults, name) ? defaults[name] : '';
+}
+
+function hasVariableValues(owner) {
+  return Object.values(owner?.[variableField()] || {}).some(Boolean) ||
+    (view === 'preview' && Object.keys(owner?.variableValues || {}).some(name => variableValue(name, owner)));
+}
+
+function syncVariableActions(owner) {
+  $('[data-action="clear-variables"]').disabled = !hasVariableValues(owner);
+  // 主动清空也属于预览设置，即使所有值都为空，仍可恢复默认值。
+  const restore = $('[data-action="restore-variables"]');
+  if (restore) restore.disabled = !Object.keys(owner?.previewVariableValues || {}).length;
+}
+
+// 单项填写和批量操作都原地刷新，保留输入焦点、滚动位置和文本框高度。
+function variablesChanged(owner, name) {
   if (prompt() === owner && workspaceView === 'prompts') {
-    const field = [...$('#variables').querySelectorAll('textarea')].find((entry) => entry.dataset.variable === name);
-    if (field && field.value !== value) field.value = value;
-    $('[data-action="clear-variables"]').disabled = !Object.values(owner.variableValues).some(Boolean);
+    for (const field of $('#variables').querySelectorAll('textarea')) {
+      if (name !== undefined && field.dataset.variable !== name) continue;
+      const value = variableValue(field.dataset.variable, owner);
+      if (field.value !== value) field.value = value;
+    }
+    syncVariableActions(owner);
     if (view !== 'edit' && $('#resolved-preview')) $('#resolved-preview').textContent = view === 'preview' ? resolvedPrompt() : JSON.stringify(owner, null, 2);
   }
   changed(false);
+}
+
+function fillVariable(owner, name, value) {
+  const key = variableField();
+  owner[key] = { ...owner[key], [name]: value };
+  variablesChanged(owner, name);
 }
 
 function renderVariables() {
@@ -443,8 +470,13 @@ function renderVariables() {
   });
 }
 
-function resolvedPrompt() {
-  return (prompt()?.content || '').replace(/\{\{\s*([^{}\n]+?)\s*\}\}/g, (match, name) => variableValue(name) || match);
+// 预览保留未填标记，复制时只处理模板里的占位符，避免误删变量值中的同形文本。
+function resolvedPrompt({ forCopy = false } = {}) {
+  return (prompt()?.content || '').replace(/\{\{\s*([^{}\n]+?)\s*\}\}/g, (match, name) => {
+    const value = variableValue(name);
+    if (forCopy) return value.trim() ? value : '';
+    return value || match;
+  });
 }
 
 function openModal(html, submit, label = '保存', danger = false) {
@@ -565,10 +597,11 @@ function lastCommonSelection() {
     const entry = commonContents().find(item => item.id === saved?.id);
     if (!entry) return;
     const items = contentItems(entry.content);
-    if (saved.fingerprint !== itemFingerprint(items) || !Array.isArray(saved.indices) ||
-        !saved.indices.length || saved.indices.length > items.length ||
-        !saved.indices.every(i => Number.isInteger(i) && i >= 0 && i < items.length)) return;
-    return { id: entry.id, indices: new Set(saved.indices) };
+    if (saved.fingerprint !== itemFingerprint(items)) return;
+    // 旧记录仅在恰好选了一项时恢复，避免替用户从多项中挑选。
+    const index = saved.index ?? (Array.isArray(saved.indices) && saved.indices.length === 1 ? saved.indices[0] : undefined);
+    if (!Number.isInteger(index) || index < 0 || index >= items.length) return;
+    return { id: entry.id, index };
   } catch {
     // 存储不可用或缓存损坏时沿用首次打开的选择。
     return;
@@ -582,12 +615,11 @@ function pickCommonContent(name) {
     const entry = commonContents().find((item) => item.id === form.get('entry'));
     if (!entry) throw new Error('请选择一条常用内容');
     const items = contentItems(entry.content);
-    const indices = items.length === 1 ? [0] : form.getAll('part').map(Number);
-    const selected = indices.map(index => items[index]);
-    if (!selected.length) throw new Error('请至少选择一项内容');
-    fillVariable(owner, name, selected.join('\n'));
+    const index = items.length === 1 ? 0 : Number.parseInt(form.get('part'), 10);
+    if (!Object.hasOwn(items, index)) throw new Error('请选择一项内容');
+    fillVariable(owner, name, items[index]);
     try {
-      localStorage.setItem(pickerKey, JSON.stringify({ id: entry.id, indices, fingerprint: itemFingerprint(items) }));
+      localStorage.setItem(pickerKey, JSON.stringify({ id: entry.id, index, fingerprint: itemFingerprint(items) }));
     } catch {
       notify('已填入变量，浏览器无法记住本次选择');
     }
@@ -605,25 +637,13 @@ function pickCommonContent(name) {
       parts.innerHTML = `<pre class="common-preview picker-preview" aria-label="常用内容预览">${escape(items[0] || '没有匹配的内容，请调整搜索条件。')}</pre>`;
       return;
     }
-    parts.innerHTML = `<div class="content-list-heading"><strong>选择要填入的内容</strong><button type="button" class="quiet">全选</button></div>
-      <div class="common-picker-options">${items.map((text, index) => `<label class="common-choice"><input type="checkbox" name="part" value="${index}"><span class="common-choice-name">${escape(text)}</span></label>`).join('')}</div>`;
-    const fields = parts.querySelectorAll('input');
-    if (saved?.id === entry.id) {
-      fields.forEach((field, index) => { field.checked = saved.indices.has(index); });
-    }
-    const toggle = parts.querySelector('button');
-    function syncSelection() {
-      const count = parts.querySelectorAll('input:checked').length;
-      $('#dialog-submit').disabled = !count;
-      toggle.textContent = count === fields.length ? '取消全选' : '全选';
-    }
-    toggle.addEventListener('click', () => {
-      const select = Boolean(parts.querySelector('input:not(:checked)'));
-      fields.forEach(field => { field.checked = select; });
-      syncSelection();
+    const selected = saved?.id === entry.id ? saved.index : undefined;
+    parts.innerHTML = `<div class="content-list-heading"><strong id="picker-items-title">选择一项填入</strong></div>
+      <div class="common-picker-options" role="radiogroup" aria-labelledby="picker-items-title">${items.map((text, index) => `<label class="common-choice"><input type="radio" name="part" value="${index}" ${index === selected ? 'checked' : ''}><span class="common-choice-name">${escape(text)}</span></label>`).join('')}</div>`;
+    $('#dialog-submit').disabled = selected === undefined;
+    parts.querySelector('.common-picker-options').addEventListener('change', () => {
+      $('#dialog-submit').disabled = false;
     });
-    parts.querySelector('.common-picker-options').addEventListener('change', syncSelection);
-    syncSelection();
   };
   const filter = () => {
     const query = $('#common-picker-search').value.trim().toLocaleLowerCase();
@@ -759,16 +779,25 @@ const actions = {
   'guide-preview': () => { guideView = 'preview'; render(); },
   'copy-guide': () => copy(guideDraft.content),
   'download-guide': () => download(guideDraft.content, '使用指南.md', 'text/markdown;charset=utf-8'),
+  'restore-variables': () => {
+    const current = prompt();
+    if (view !== 'preview' || !current?.previewVariableValues) return;
+    // 移除预览覆盖值，让后续编辑也能继续生效。
+    delete current.previewVariableValues;
+    variablesChanged(current);
+  },
   'clear-variables': () => {
     const current = prompt();
     if (!current) return;
-    openModal(`<h2>清空变量值？</h2><p>确认清空“${escape(current.name)}”的所有变量值？文本框高度将保留，其他提示词不受影响。</p>`, () => {
-      // Clear values only: preserve field heights, focus layout and scroll position.
-      current.variableValues = {};
-      $('#variables').querySelectorAll('textarea').forEach((field) => { field.value = ''; });
-      $('[data-action="clear-variables"]').disabled = true;
-      if (view !== 'edit' && $('#resolved-preview')) $('#resolved-preview').textContent = view === 'preview' ? resolvedPrompt() : JSON.stringify(current, null, 2);
-      changed(false);
+    const key = variableField();
+    const preview = view === 'preview';
+    const scope = preview ? '编辑值会保留。' : '预览中单独填写的值会保留，沿用编辑值的变量会同步清空。';
+    openModal(`<h2>清空${preview ? '预览' : '编辑'}变量值？</h2><p>确认清空“${escape(current.name)}”的${preview ? '预览' : '编辑'}变量值？${scope}文本框高度将保留。</p>`, () => {
+      // 清空预览时用空串遮住已有默认值，避免切换视图后重新带入。
+      current[key] = preview
+        ? Object.fromEntries([...Object.keys(current.variableValues || {}), ...Object.keys(current[key] || {})].map(name => [name, '']))
+        : {};
+      variablesChanged(current);
     }, '确认清空', true);
   },
   'new-category': () => openModal('<h2>新建分类</h2><label>分类名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="category" required maxlength="120" autofocus></label>', (form) => {
@@ -790,7 +819,7 @@ const actions = {
   'view-edit': () => selectPromptView('edit'),
   'view-json': () => { view = 'json'; render(); },
   cancel: () => $('#dialog').close(),
-  copy: () => copy(view === 'json' ? JSON.stringify(prompt(), null, 2) : view === 'preview' ? resolvedPrompt() : prompt().content),
+  copy: () => copy(view === 'json' ? JSON.stringify(prompt(), null, 2) : view === 'preview' ? resolvedPrompt({ forCopy: true }) : prompt().content),
   preview: () => selectPromptView('preview'),
   export: exportData,
   import: () => $('#import-file').click(),
