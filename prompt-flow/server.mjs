@@ -1,6 +1,6 @@
 import http from 'node:http';
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { readFile, writeFile, rename, mkdir, stat } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateStore } from './schema.mjs';
@@ -10,6 +10,7 @@ const maxBytes = 5 * 1024 * 1024;
 const revision = (text) => createHash('sha256').update(text).digest('hex');
 const assets = new Map([
   ['/', ['public/index.html', 'text/html']],
+  ['/live-reload.js', ['public/live-reload.js', 'text/javascript']],
   ['/app.js', ['public/app.js', 'text/javascript']],
   ['/theme.js', ['public/theme.js', 'text/javascript']],
   ['/style.css', ['public/style.css', 'text/css']],
@@ -19,6 +20,17 @@ const assets = new Map([
   ['/schema.mjs', ['schema.mjs', 'text/javascript']],
   ['/markdown.mjs', ['public/markdown.mjs', 'text/javascript']],
 ]);
+
+// 只检查实际提供的页面资源。共享模块与接口由服务线程重载，版本随线程切换。
+const serviceVersion = randomUUID();
+const pageFiles = [...assets.values()].map(([file]) => file).filter(file => file.startsWith('public/'));
+async function codeVersion() {
+  const stamps = await Promise.all(pageFiles.map(async file => {
+    const info = await stat(join(root, file), { bigint: true });
+    return `${info.ino}:${info.mtimeNs}:${info.size}`;
+  }));
+  return revision(serviceVersion + stamps.join('|'));
+}
 
 // A single server owns these resources. Writes are serialized and atomically replace each file.
 export function createApp({ dataFile = join(root, 'data/workflows.json'), guideFile = join(dirname(dataFile), 'guide.json') } = {}) {
@@ -47,6 +59,9 @@ export function createApp({ dataFile = join(root, 'data/workflows.json'), guideF
     if (req.headers.origin && req.headers.origin !== `http://${host}`) return send(res, 403, { error: '来源不匹配' });
     const path = new URL(req.url, `http://${host}`).pathname;
     try {
+      if (path === '/api/code-version' && req.method === 'GET') {
+        return send(res, 200, { version: await codeVersion() });
+      }
       if (path === '/api/health' && req.method === 'GET') {
         await read();
         return send(res, 200, { service: 'prompt-flow', pid: process.pid, ready: true });
@@ -107,7 +122,9 @@ export function createApp({ dataFile = join(root, 'data/workflows.json'), guideF
       }
       if (['GET', 'HEAD'].includes(req.method) && assets.has(path)) {
         const [file, type] = assets.get(path);
-        const content = await readFile(join(root, file));
+        const content = path === '/'
+          ? (await readFile(join(root, file), 'utf8')).replace('__CODE_VERSION__', await codeVersion())
+          : await readFile(join(root, file));
         res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` });
         res.end(req.method === 'HEAD' ? undefined : content);
         return;
@@ -122,21 +139,7 @@ export function createApp({ dataFile = join(root, 'data/workflows.json'), guideF
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const port = Number(process.env.PORT || 4173);
-  const server = createApp();
-  let stopping = false;
-  const shutdown = () => {
-    if (stopping) return;
-    stopping = true;
-    console.log('正在停止：等待已接收的请求及 JSON 写入完成。');
-    server.close(() => console.log('服务已停止。'));
-    server.closeIdleConnections();
-  };
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
-  server.on('error', (error) => {
-    console.error(`启动失败：${error.code === 'EADDRINUSE' ? '端口已占用，请使用 PORT 指定其他端口' : error.message}`);
-    process.exitCode = 1;
-  });
-  server.listen(port, '127.0.0.1', () => console.log(`Prompt Flow · http://127.0.0.1:${port}`));
+  const { serve } = await import('./scripts/live-server.mjs');
+  const shared = [...assets.values()].map(([file]) => file).filter(file => !file.startsWith('public/'));
+  serve(new URL(import.meta.url), createApp, new Set(['server.mjs', ...shared]));
 }

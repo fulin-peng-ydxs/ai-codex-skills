@@ -1,4 +1,4 @@
-import { validateNodeHierarchy } from './node-store.mjs';
+import { MAX_NODE_PROMPTS, validateNodeHierarchy } from './node-store.mjs';
 import { validateCommonContents } from './common-content-store.mjs';
 
 // Shared by the browser import boundary and file API. Array order is sibling order.
@@ -26,25 +26,25 @@ function validateLegacyStore(data) {
   object(data);
   if (data.version !== 1) fail('仅支持 version 为 1 的 JSON 文件');
   if (data.categories !== undefined) {
-    list(data.categories, '分类', 100);
-    for (const name of data.categories) string(name, '分类名称', 40, true);
+    list(data.categories, '流程', 100);
+    for (const name of data.categories) string(name, '流程名称', 40, true);
   }
   if (data.categoryOrder !== undefined) {
-    list(data.categoryOrder, '分类顺序', 101);
-    for (const name of data.categoryOrder) string(name, '分类顺序名称', 40);
-    if (new Set(data.categoryOrder).size !== data.categoryOrder.length) fail('分类顺序不能重复');
+    list(data.categoryOrder, '流程顺序', 101);
+    for (const name of data.categoryOrder) string(name, '流程顺序名称', 40);
+    if (new Set(data.categoryOrder).size !== data.categoryOrder.length) fail('流程顺序不能重复');
   }
   list(data.flows, '流程', 100);
   for (const flow of data.flows) {
     identity(flow);
     string(flow.description, '流程描述', 2000);
-    if (flow.category !== undefined) string(flow.category, '流程分类', 40);
+    if (flow.category !== undefined) string(flow.category, '旧版流程的所属分组', 40);
     if (!['blue', 'purple', 'green', 'orange'].includes(flow.color)) fail('流程颜色不正确');
     list(flow.nodes, '节点', 100);
     for (const node of flow.nodes) {
       identity(node);
       string(node.description, '节点描述', 2000);
-      list(node.prompts, '提示词', 100);
+      list(node.prompts, '提示词', MAX_NODE_PROMPTS);
       for (const prompt of node.prompts) {
         identity(prompt);
         string(prompt.content, '提示词正文', 100000);
@@ -56,7 +56,7 @@ function validateLegacyStore(data) {
 
 
 export function validateStore(data) {
-  if (!data || data.version !== 2 || !Array.isArray(data.nodes)) throw new Error('需要 version 为 2 的分类/节点数据');
+  if (!data || data.version !== 2 || !Array.isArray(data.nodes)) throw new Error('需要 version 为 2 的流程和节点数据');
   if (data.nodes.length > 10000) throw new Error('最多支持 10000 个节点');
   if (data.commonContents !== undefined) validateCommonContents(data.commonContents);
   const ids = new Set();
@@ -65,9 +65,9 @@ export function validateStore(data) {
   };
   for (const key of ['categories', 'categoryOrder']) {
     if (data[key] !== undefined) {
-      if (!Array.isArray(data[key]) || data[key].length > 1001) throw new Error('分类必须是数组且不超过 1001 项');
-      for (const name of data[key]) text(name, 120, '分类', key === 'categories');
-      if (new Set(data[key]).size !== data[key].length) throw new Error('分类不能重复');
+      if (!Array.isArray(data[key]) || data[key].length > 1001) throw new Error('流程必须是数组且不超过 1001 项');
+      for (const name of data[key]) text(name, 120, '流程', key === 'categories');
+      if (new Set(data[key]).size !== data[key].length) throw new Error('流程不能重复');
     }
   }
   const identity = (item) => {
@@ -79,9 +79,9 @@ export function validateStore(data) {
   for (const node of data.nodes) {
     identity(node); text(node.description, 2000, '节点描述');
     if (node.parentId !== undefined) text(node.parentId, 100, '父节点标识', true);
-    if (node.category !== undefined) text(node.category, 120, '分类');
+    if (node.category !== undefined) text(node.category, 120, '流程');
     if (!['blue', 'purple', 'green', 'orange'].includes(node.color)) throw new Error('节点颜色不正确');
-    if (!Array.isArray(node.prompts) || node.prompts.length > 100) throw new Error('提示词必须是数组且不超过 100 项');
+    if (!Array.isArray(node.prompts) || node.prompts.length > MAX_NODE_PROMPTS) throw new Error(`提示词必须是数组且不超过 ${MAX_NODE_PROMPTS} 项`);
     for (const prompt of node.prompts) {
       identity(prompt); text(prompt.content, 100000, '提示词正文');
       // Optional for existing files; each variable stores a plain string value.

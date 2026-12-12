@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateStore, migrateStore } from './schema.mjs';
-import { nodeRows, nodeAncestors, subtreeIds, moveNode, removeNode, copyImportedNodes } from './node-store.mjs';
+import { nextPromptName, transferPrompt, MAX_NODE_PROMPTS, nodeRows, nodeAncestors, subtreeIds, moveNode, removeNode, copyImportedNodes } from './node-store.mjs';
 import { renameCategory, removeCategory } from './category-store.mjs';
 
 const node = (id, parentId, category = '开发') => ({ id, name: id, description: '', color: 'blue', category, ...(parentId ? { parentId } : {}), prompts: [] });
@@ -28,7 +28,7 @@ test('reject orphan, non-node parent, cycle, cross-category and malformed parent
   }
   const store = fixture();
   store.nodes[1].parentId = 'other';
-  assert.throws(() => validateStore(store), /分类/);
+  assert.throws(() => validateStore(store), /同一个流程/);
 });
 
 test('search reveals matching descendants with ancestors without changing collapse state', () => {
@@ -101,4 +101,59 @@ test('the 10000-node capacity supports deep trees without recursive stack overfl
   assert.equal(nodeRows(nodes).rows.length, 10000);
   assert.equal(nodeAncestors(nodes, 'n9999').length, 9999);
   assert.equal(subtreeIds(nodes, 'n0').size, 10000);
+});
+
+test('moving a prompt appends the original record and preserves both variable sets', () => {
+  const store = fixture();
+  const source = store.nodes[0], target = store.nodes.at(-1);
+  const item = { id: 'p', name: '同名', content: '{{主题}}', variableValues: { 主题: '编辑' },
+    previewVariableValues: { 主题: '' }, variableHeights: { 主题: 168 } };
+  source.prompts.push(item);
+  target.prompts.push({ id: 'q', name: '同名', content: '原有内容' });
+  assert.equal(transferPrompt(source, source, 'p'), false);
+  assert.equal(transferPrompt(source, target, 'p'), item);
+  assert.deepEqual(source.prompts, []);
+  assert.deepEqual(target.prompts.map(p => p.id), ['q', 'p']);
+  assert.equal(target.prompts[1], item);
+  validateStore(store);
+});
+
+test('rejected prompt moves leave both lists unchanged', () => {
+  const source = node('source'), target = node('target');
+  source.prompts.push({ id: 'p' });
+  target.prompts = Array.from({ length: MAX_NODE_PROMPTS }, (_, i) => ({ id: String(i) }));
+  const before = structuredClone([source, target]);
+  assert.throws(() => transferPrompt(source, target, 'p'), /无法移入/);
+  assert.throws(() => transferPrompt(source, target, 'p', { copyId: 'new' }), /无法复制/);
+  assert.throws(() => transferPrompt(source, target, 'missing'), /提示词不存在/);
+  assert.throws(() => transferPrompt(source, undefined, 'p'), /节点不存在/);
+  assert.deepEqual([source, target], before);
+});
+
+test('copying a prompt preserves source order and isolates all variable data', () => {
+  const store = fixture();
+  const [source, target] = store.nodes;
+  const original = { id: 'p', name: '模板', content: '{{主题}}', variableValues: { 主题: '编辑' },
+    previewVariableValues: { 主题: '' }, variableHeights: { 主题: 180 } };
+  source.prompts.push(original, { id: 'q', name: '后续', content: '' });
+  target.prompts.push({ id: 'r', name: '已有', content: '' });
+  const before = structuredClone(source.prompts);
+  const copied = transferPrompt(source, target, 'p', { copyId: 'new' });
+  assert.deepEqual(target.prompts.map(item => item.id), ['r', 'new']);
+  assert.equal(target.prompts[1], copied);
+  assert.deepEqual(copied, { ...original, id: 'new' });
+  copied.content = '新正文';
+  copied.variableValues.主题 = '新编辑';
+  copied.previewVariableValues.主题 = '新预览';
+  copied.variableHeights.主题 = 250;
+  assert.deepEqual(source.prompts, before);
+  validateStore(store);
+});
+
+test('default prompt numbering is local to the node and skips occupied names', () => {
+  assert.equal(nextPromptName([]), '默认');
+  assert.equal(nextPromptName([{ name: '默认' }]), '默认1');
+  assert.equal(nextPromptName([{ name: '自定义' }]), '默认1');
+  assert.equal(nextPromptName([{ name: '默认' }, { name: '默认1' }]), '默认2');
+  assert.equal(nextPromptName([{ name: '默认2' }, { name: '默认3' }]), '默认4');
 });

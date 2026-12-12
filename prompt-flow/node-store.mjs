@@ -1,5 +1,31 @@
 import { categoryName } from './category-store.mjs';
 
+export const MAX_NODE_PROMPTS = 100;
+
+// 首个提示词不带数字，从第二个起按已有数量编号，跳过重名。
+export function nextPromptName(prompts) {
+  if (!prompts.length) return '默认';
+  let number = prompts.length;
+  const names = new Set(prompts.map(item => item.name));
+  while (names.has(`默认${number}`)) number++;
+  return `默认${number}`;
+}
+
+// 复制时分配新标识，并隔离两套变量值和文本框高度。移动时保留原记录。
+export function transferPrompt(source, target, id, { copyId } = {}) {
+  if (!source || !target) throw new Error('节点不存在');
+  if (source === target) return false;
+  const index = source.prompts.findIndex(item => item.id === id);
+  if (index < 0) throw new Error('提示词不存在');
+  const copying = copyId !== undefined;
+  if (target.prompts.length >= MAX_NODE_PROMPTS) throw new Error(`目标节点已有 ${MAX_NODE_PROMPTS} 个提示词，无法${copying ? '复制' : '移入'}`);
+  const item = copying
+    ? { ...structuredClone(source.prompts[index]), id: copyId }
+    : source.prompts.splice(index, 1)[0];
+  target.prompts.push(item);
+  return item;
+}
+
 // Nodes stay in one array for v2 compatibility; parentId links siblings into a tree.
 export function indexNodes(nodes) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -18,7 +44,7 @@ export function validateNodeHierarchy(nodes) {
     if (node.parentId === undefined) continue;
     const parent = byId.get(node.parentId);
     if (!parent) throw new Error('父节点不存在');
-    if (categoryName(parent) !== categoryName(node)) throw new Error('子节点必须与父节点属于同一分类');
+    if (categoryName(parent) !== categoryName(node)) throw new Error('子节点必须与父节点属于同一个流程');
   }
   // Iterative traversal also handles a deeply nested import without a stack overflow.
   const complete = new Set();
@@ -26,7 +52,7 @@ export function validateNodeHierarchy(nodes) {
     const path = new Set();
     let current = node;
     while (current && !complete.has(current.id)) {
-      if (path.has(current.id)) throw new Error('节点不能成为自身或其子节点的子节点');
+      if (path.has(current.id)) throw new Error('节点不能移入自身或其子节点');
       path.add(current.id);
       current = byId.get(current.parentId);
     }

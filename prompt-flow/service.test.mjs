@@ -68,6 +68,27 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     assert.equal((await fetch(`http://127.0.0.1:${port}/api/health`)).status, 200);
     assert.match(await check(), /已在运行/);
     assert.equal((await state()).pid, first.pid);
+    // 页面文件和后端模块的改动都发布新版本，数据保存不触发更新。
+    const version = async () => (await (await fetch(`http://127.0.0.1:${port}/api/code-version`)).json()).version;
+    const initialVersion = await version();
+    assert.match(await (await fetch(`http://127.0.0.1:${port}/`)).text(), new RegExp(initialVersion));
+    await writeFile(join(directory, 'data/workflows.json'), JSON.stringify({ version: 2, nodes: [] }, null, 2));
+    assert.equal(await version(), initialVersion);
+    await writeFile(join(directory, 'public/style.css'), '/* refresh */', { flag: 'a' });
+    const pageVersion = await version();
+    assert.notEqual(pageVersion, initialVersion);
+    const serverFile = join(directory, 'server.mjs');
+    await writeFile(serverFile, (await readFile(serverFile, 'utf8')).replace('ready: true', 'ready: true, updated: true'));
+    const until = Date.now() + 6000;
+    let updated;
+    while (Date.now() < until && !updated) {
+      await pause(100);
+      const health = await fetch(`http://127.0.0.1:${port}/api/health`).catch(() => null);
+      if (health?.ok) updated = (await health.json()).updated;
+    }
+    assert.equal(updated, true);
+    assert.notEqual(await version(), pageVersion);
+    assert.equal((await state()).pid, first.pid);
     // Changing PORT must not create another writer for this project's data file.
     await check([], { PORT: String(occupiedPort) });
     assert.equal((await state()).pid, first.pid);

@@ -2,13 +2,15 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8">
+    <meta name="code-version" content="__CODE_VERSION__">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f5f6fa">
-    <meta name="description" content="按分类整理节点与多级子节点，为每个节点管理多个提示词。">
+    <meta name="description" content="按流程整理节点与多级子节点，为每个节点管理多个提示词。">
     <title>Prompt Studio · 提示词工作台</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230071e3'/%3E%3Cpath d='M19 44V20h26M19 32h19' fill='none' stroke='white' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/style.css">
+    <script type="module" src="/live-reload.js"></script>
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -20,26 +22,26 @@
     <div class="workspace">
       <aside class="sidebar">
         <a class="brand" href="/" aria-label="Prompt Studio 首页"><span class="brand-mark">f<span>·</span></span><span>Prompt Studio<small>提示词工作台</small></span></a>
-        <label class="search"><span id="search-icon"></span><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="search" placeholder="搜索分类、节点或提示词" aria-label="搜索分类、节点或提示词"><kbd>⌘ K</kbd></label>
+        <label class="search"><span id="search-icon"></span><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="search" placeholder="搜索流程、节点或提示词" aria-label="搜索流程、节点或提示词"><kbd>⌘ K</kbd></label>
         <nav class="guide-nav" aria-label="工作台工具"><button id="guide-entry" class="guide-entry" data-action="open-guide" aria-current="page"><span id="guide-icon" aria-hidden="true"></span><span><strong>使用指南</strong><small>工作台指南 · 独立文档</small></span></button><button id="library-entry" class="guide-entry" data-action="open-library" aria-current="false"><span id="library-icon" aria-hidden="true"></span><span><strong>常用内容库</strong><small>跨提示词复用 · 选择填入</small></span></button></nav>
-        <div class="section-label"><span>我的节点</span><span id="flow-count">0</span><button class="quiet" data-action="new-category" aria-label="新建分类" title="新建分类">＋</button></div>
-        <nav id="flow-list" aria-label="节点列表"></nav>
+        <div class="section-label"><span>我的流程</span><span id="flow-count">0</span><button class="quiet" data-action="new-category" aria-label="新建流程" title="新建流程">＋</button></div>
+        <nav id="flow-list" aria-label="流程和节点列表"></nav>
         <button class="new-flow" data-action="new-node">＋ 新建节点</button>
         <div class="sidebar-bottom">
-          <div class="local-note"><span class="local-dot"></span><span>本地工作空间<small>思路有序，表达自如。</small></span></div>
+          <div class="local-note"><span class="local-dot"></span><span>本地工作空间</span><small title="思路有序，表达自如。">思路有序，表达自如。</small></div>
           <div class="file-actions"><button data-action="import">导入 JSON</button><button data-action="export">导出 JSON</button></div>
         </div>
       </aside>
       <div id="sidebar-divider" role="separator" tabindex="0" aria-label="调整左侧栏宽度" aria-orientation="vertical" title="拖拽调整左侧栏宽度，双击恢复默认"></div>
       <main>
-        <header class="topbar"><span><strong id="breadcrumb">我的节点</strong></span><div class="save-area"><button id="palette-trigger" class="palette-trigger" type="button" popovertarget="palette-menu" aria-haspopup="menu" aria-expanded="false" aria-label="颜色主题：冷雾"><span class="palette-dot" aria-hidden="true"></span><span id="palette-name">冷雾</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div id="palette-menu" popover role="menu" aria-label="颜色主题"><span class="palette-caption">颜色主题</span><button type="button" role="menuitemradio" aria-checked="true" data-palette-option="mist"><span class="palette-swatch mist" aria-hidden="true"></span><span>冷雾<small>清透 · 冷静</small></span><span class="palette-check" aria-hidden="true">✓</span></button><button type="button" role="menuitemradio" aria-checked="false" data-palette-option="purple"><span class="palette-swatch purple" aria-hidden="true"></span><span>深空紫<small>深邃 · 柔光</small></span><span class="palette-check" aria-hidden="true">✓</span></button></div><button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="外观：自动，点击切换白天" title="外观：自动，点击切换白天"><span class="theme-symbol" aria-hidden="true"></span></button><span id="theme-hint" class="sr-only" role="status"></span><span id="save-status" role="status">正在加载…</span><button class="quiet" id="retry-save" data-action="retry" hidden>重试保存</button><button class="quiet" id="reload-data" data-action="reload" hidden>重新加载</button></div></header>
+        <header class="topbar"><span><strong id="breadcrumb">我的流程</strong></span><div class="save-area"><button id="palette-trigger" class="palette-trigger" type="button" popovertarget="palette-menu" aria-haspopup="menu" aria-expanded="false" aria-label="颜色主题：冷雾"><span class="palette-dot" aria-hidden="true"></span><span id="palette-name">冷雾</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div id="palette-menu" popover role="menu" aria-label="颜色主题"><span class="palette-caption">颜色主题</span><button type="button" role="menuitemradio" aria-checked="true" data-palette-option="mist"><span class="palette-swatch mist" aria-hidden="true"></span><span>冷雾<small>清透 · 冷静</small></span><span class="palette-check" aria-hidden="true">✓</span></button><button type="button" role="menuitemradio" aria-checked="false" data-palette-option="purple"><span class="palette-swatch purple" aria-hidden="true"></span><span>深空紫<small>深邃 · 柔光</small></span><span class="palette-check" aria-hidden="true">✓</span></button></div><button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="外观：自动，点击切换白天" title="外观：自动，点击切换白天"><span class="theme-symbol" aria-hidden="true"></span></button><span id="theme-hint" class="sr-only" role="status"></span><span id="save-status" role="status">正在加载…</span><button class="quiet" id="retry-save" data-action="retry" hidden>重试保存</button><button class="quiet" id="reload-data" data-action="reload" hidden>重新加载</button></div></header>
         <div id="error-banner" role="alert" hidden></div>
         <div id="main-content"><div class="empty">正在打开你的工作空间…</div></div>
-        <footer class="workspace-footer"><span>每一个好结果，都从清晰的节点开始。</span><span>本地 JSON 存储</span></footer>
+        <footer class="workspace-footer"><span>每一个好结果，都从清晰的流程开始。</span><span>本地 JSON 存储</span></footer>
       </main>
     </div>
     <input type="file" id="import-file" accept=".json,application/json" hidden>
-    <dialog id="dialog"><form id="dialog-form" autocomplete="off"><div id="dialog-content"></div><p id="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button" data-action="cancel">取消</button><button type="submit" class="button primary" id="dialog-submit">保存</button></div></form></dialog>
+    <dialog id="dialog" closedby="any"><form id="dialog-form" autocomplete="off"><div id="dialog-content"></div><p id="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button" data-action="cancel">取消</button><button type="submit" class="button primary" id="dialog-submit">保存</button></div></form></dialog>
     <div id="toast" role="status"></div>
   </body>
 </html>
