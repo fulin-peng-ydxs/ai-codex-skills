@@ -7,7 +7,8 @@
   ],
   "categories": [
     "配置Agent环境",
-    "任务执行"
+    "任务执行",
+    "技能规范维护"
   ],
   "commonContents": [
     {
@@ -123,13 +124,7 @@
       "description": "基于实际结果对Agent的能力配置进行优化",
       "color": "blue",
       "category": "任务执行",
-      "prompts": [
-        {
-          "id": "9ec2e963-0994-4153-9517-692bf7b45e2b",
-          "name": "规范改动交叉审查",
-          "content": ""
-        }
-      ]
+      "prompts": []
     },
     {
       "id": "4fae3065-3159-4f6b-acba-abad9d7beea5",
@@ -145,6 +140,14 @@
           "content": ""
         }
       ]
+    },
+    {
+      "id": "1e34be5f-b065-4e84-8861-790da3bb84aa",
+      "name": "技能规范审查",
+      "description": "",
+      "color": "blue",
+      "category": "技能规范维护",
+      "prompts": []
     }
   ]
 }
