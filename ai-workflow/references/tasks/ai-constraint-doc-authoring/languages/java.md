@@ -4,7 +4,7 @@
 
 ## 识别
 
-出现以下文件或结构时，将组件视为 Java 项目：`pom.xml`、`build.gradle`、`build.gradle.kts`、`settings.gradle`、`settings.gradle.kts`、`mvnw`、`gradlew`，或 `src/main` 下存在 Java/Kotlin 源码。
+以下文件或结构用于发现候选组件，Gradle 项目还要核实 JVM 插件或 Java/Kotlin 源码：`pom.xml`、`build.gradle`、`build.gradle.kts`、`settings.gradle`、`settings.gradle.kts`、`mvnw`、`gradlew`，或 `src/main` 下存在 Java/Kotlin 源码。
 
 需要读取：
 

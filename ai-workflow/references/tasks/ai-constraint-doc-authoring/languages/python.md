@@ -4,7 +4,7 @@
 
 ## 识别
 
-出现以下文件或结构时，将组件视为 Python 项目：`pyproject.toml`、`requirements.txt`、`setup.py`、`setup.cfg`、`tox.ini`、`pytest.ini`、带 `__init__.py` 的包目录、`manage.py`、`app.py`、`main.py`、`backend/cli.py`。
+以下文件或结构用于发现 Python 组件，按实际用途区分独立项目、辅助脚本和示例：`pyproject.toml`、`requirements.txt`、`setup.py`、`setup.cfg`、`tox.ini`、`pytest.ini`、带 `__init__.py` 的包目录、`manage.py`、`app.py`、`main.py`、`backend/cli.py`。
 
 需要读取：
 
@@ -22,7 +22,7 @@
 - 环境：`python --version`
 - 包工具：`python -m pip --version`
 - 依赖：依赖已安装时使用 `python -m pip check`；只有仓库允许且必要时才执行安装。
-- 测试：`python -m pytest -q` 或配置中明确的测试路径。
+- 测试：优先使用项目已有入口。没有独立测试配置时，结合当前组件的依赖声明、测试用例和导入语句识别框架及路径。例如，`requirements.txt` 声明 pytest 且用例位于 `tests/` 时，可核对 `python -m pytest tests -q`。不沿用其他组件的测试依据。
 - Lint：仅当 Ruff 已配置或声明依赖时执行 `python -m ruff check .`。
 - 构建：仅当项目声明可打包且 `build` 可用或已声明时执行 `python -m build`。
 - 本地启动：优先使用仓库脚本；否则只有从代码确认入口后，才使用 `python -m <package>.cli serve`、`uvicorn module:app`、`fastapi dev`、`python manage.py runserver` 等框架命令，不根据目录名猜测。

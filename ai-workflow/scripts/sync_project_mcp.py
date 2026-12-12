@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
 import argparse
+import fcntl
 import json
+import math
 import os
 import re
 import select
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+
+PROTOCOL_VERSION = "2024-11-05"
+MAX_FRAME_BYTES = 16 * 1024 * 1024  # Bound memory while waiting for a complete stdout line.
 
 
 MANAGED_STDIO_KEYS = (
@@ -272,6 +280,16 @@ def match_registrations(candidates: list[Candidate], registrations: dict[str, Re
     return matches
 
 
+def validate_selection(candidates: list[Candidate], selected_names: set[str] | None) -> set[str]:
+    """Reject invalid project-only input before creating any host-side file."""
+    candidate_names = {item.name for item in candidates}
+    if len(candidate_names) != len(candidates):
+        raise ValueError("MCP 候选名称重复")
+    if selected_names is not None and not selected_names <= candidate_names:
+        raise ValueError("未找到指定 MCP 候选：" + "、".join(sorted(selected_names - candidate_names)))
+    return candidate_names
+
+
 def plan_registrations(
     candidates: list[Candidate],
     registrations: dict[str, Registration],
@@ -281,11 +299,7 @@ def plan_registrations(
     additions: list[Registration] = []
     updates: list[Registration] = []
     project_regs: list[Registration] = []
-    candidate_names = {item.name for item in candidates}
-    if len(candidate_names) != len(candidates):
-        raise ValueError("MCP 候选名称重复")
-    if selected_names is not None and not selected_names <= candidate_names:
-        raise ValueError("未找到指定 MCP 候选：" + "、".join(sorted(selected_names - candidate_names)))
+    candidate_names = validate_selection(candidates, selected_names)
     selected = [candidate for candidate in candidates if selected_names is None or candidate.name in selected_names]
     # Keep all candidates in ownership resolution and name reservation so a
     # partial registration cannot claim an unselected service's existing alias.
@@ -350,7 +364,7 @@ def render_registration(registration: Registration) -> str:
     for key, value in registration.settings.items():
         if key == "env":
             continue
-        lines.append(f"{key} = {toml_value(value)}")
+        lines.append(f"{toml_key(key)} = {toml_value(value)}")
 
     env = registration.settings.get("env")
     if isinstance(env, dict) and env:
@@ -359,39 +373,41 @@ def render_registration(registration: Registration) -> str:
     return "\n".join(lines) + "\n"
 
 
-def parse_mcp_header(line: str) -> tuple[str | None, bool]:
-    stripped = line.strip()
-    if not stripped.startswith("[") or stripped.startswith("[["):
-        return None, False
-    try:
-        parsed = tomllib.loads(f"{stripped}\n__sync_project_mcp_marker__ = true\n")
-    except tomllib.TOMLDecodeError:
-        return None, False
-    servers = parsed.get("mcp_servers")
-    if not isinstance(servers, dict) or len(servers) != 1:
-        return None, False
-    name, value = next(iter(servers.items()))
-    is_main = isinstance(value, dict) and value.get("__sync_project_mcp_marker__") is True
-    return name, is_main
-
-
-def registration_span(lines: list[str], name: str) -> tuple[int, int]:
-    start = -1
+def registration_blocks(lines: list[str]):
+    """Locate independent TOML tables, including nonadjacent service subtables."""
+    start = None
+    owner = None
     for index, line in enumerate(lines):
-        owner, is_main = parse_mcp_header(line)
-        if owner == name and is_main:
-            start = index
-            break
-    if start < 0:
-        raise ValueError(f"无法在 config.toml 中定位 MCP 配置块：{name}")
+        header = line.strip()
+        if not header.startswith("["):
+            continue
+        try:
+            table = tomllib.loads(header + "\n")
+        except tomllib.TOMLDecodeError:
+            continue
+        if not table:
+            continue
+        if start is not None:
+            yield start, index, owner
+        start = index
+        servers = table.get("mcp_servers")
+        owner = next(iter(servers), None) if isinstance(servers, dict) else None
+    if start is not None:
+        yield start, len(lines), owner
 
-    end = len(lines)
-    for index in range(start + 1, len(lines)):
-        owner, _ = parse_mcp_header(lines[index])
-        if lines[index].lstrip().startswith("[") and owner != name:
-            end = index
-            break
-    return start, end
+
+@contextmanager
+def registration_lock(config_path: Path):
+    """Serialize read/plan/replace on a stable inode shared by all writers."""
+    # Replacing config.toml changes its inode. Never unlink the companion lock
+    # while other processes may already have the old lock file open.
+    lock = config_path.with_name(f".{config_path.name}.sync-project-mcp.lock")
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def write_registrations(
@@ -401,45 +417,97 @@ def write_registrations(
     updates: list[Registration],
     dry_run: bool,
 ) -> None:
-    if (not additions and not updates) or dry_run:
+    """Validate the entire proposed document before replacing the original."""
+    if not additions and not updates:
+        return
+    expected = tomllib.loads(config_text)
+    servers = expected.setdefault("mcp_servers", {})
+    if not isinstance(servers, dict):
+        raise ValueError("mcp_servers 必须是配置表")
+    for item in additions + updates:
+        servers[item.name] = {"command": item.command, **item.settings}
+
+    lines = config_text.splitlines(keepends=True)
+    pending = {item.name: item for item in updates}
+    targets = set(pending)
+    for start, end, owner in registration_blocks(lines):
+        if owner in targets:
+            # Keep line indices stable while replacing all blocks of one service.
+            item = pending.pop(owner, None)
+            lines[start] = render_registration(item) if item else ""
+            for i in range(start + 1, end):
+                if not lines[i].lstrip().startswith("#"):
+                    lines[i] = ""
+    if pending:
+        raise ValueError("无法定位待更新服务的独立 TOML 配置块")
+    updated_text = "".join(lines)
+    if additions:
+        updated_text += "\n" + "\n".join(render_registration(item) for item in additions)
+    if tomllib.loads(updated_text) != expected:
+        raise ValueError("生成的配置与计划不一致，保留原文件")
+    if dry_run:
         return
 
     timestamp = time.strftime("%Y%m%d-%H%M%S")
-    backup_path = config_path.with_suffix(config_path.suffix + f".bak-sync-project-mcp-{timestamp}")
-    shutil.copy2(config_path, backup_path)
+    backup = config_path.with_suffix(config_path.suffix + f".bak-sync-project-mcp-{timestamp}-{time.time_ns()}")
+    out = tempfile.NamedTemporaryFile(dir=config_path.parent, delete=False, mode="w", encoding="utf-8")
+    temp = Path(out.name)
+    try:
+        with out:
+            out.write(updated_text)
+            out.flush()
+            os.fsync(out.fileno())
+        if config_path.read_text(encoding="utf-8") != config_text:
+            raise ValueError("配置已被其他操作更新，请重新核对")
+        shutil.copy2(config_path, backup)
+        shutil.copymode(config_path, temp)
+        os.replace(temp, config_path)
+    finally:
+        temp.unlink(missing_ok=True)
 
-    lines = config_text.splitlines(keepends=True)
-    edits: list[tuple[int, int, str]] = []
-    for registration in updates:
-        start, end = registration_span(lines, registration.name)
-        edits.append((start, end, render_registration(registration)))
-    for start, end, replacement in sorted(edits, reverse=True):
-        lines[start:end] = [replacement]
 
-    updated_text = "".join(lines)
-    if additions:
-        separator = "\n" if updated_text and not updated_text.endswith("\n\n") else ""
-        updated_text += separator + "\n".join(render_registration(item) for item in additions)
-    config_path.write_text(updated_text, encoding="utf-8")
-
-
-def json_rpc_request(proc: subprocess.Popen, request: dict, timeout_seconds: float) -> dict:
-    line = json.dumps(request, separators=(",", ":")) + "\n"
-    assert proc.stdin is not None
-    assert proc.stdout is not None
-    proc.stdin.write(line)
-    proc.stdin.flush()
-
-    deadline = time.time() + timeout_seconds
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError(f"进程已退出，退出码：{proc.returncode}")
-        ready, _, _ = select.select([proc.stdout], [], [], max(0.0, min(0.1, deadline - time.time())))
-        if ready:
-            response = proc.stdout.readline()
-            if response:
-                return json.loads(response)
-    raise TimeoutError(f"{timeout_seconds}s 后超时")
+def json_rpc_request(proc, request, timeout_seconds, buffer):
+    """Read complete frames under one monotonic deadline, preserving read-ahead."""
+    deadline = time.monotonic() + timeout_seconds
+    # Drain queued notices before sending. A frame that started before the
+    # request can only be a notification, even if its newline arrives later.
+    sent = False
+    early_bytes = 0
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        end = buffer.find(b"\n")
+        if (len(buffer) if end < 0 else end) > MAX_FRAME_BYTES:
+            raise ValueError("响应过大")
+        if end < 0:
+            if not sent and not select.select([proc.stdout], [], [], 0)[0]:
+                early_bytes = len(buffer)
+                proc.stdin.write(json.dumps(request).encode() + b"\n")
+                proc.stdin.flush()
+                sent = True
+            if not select.select([proc.stdout], [], [], remaining)[0]:
+                raise TimeoutError
+            chunk = os.read(proc.stdout.fileno(), 65536)
+            if not chunk:
+                raise EOFError
+            buffer.extend(chunk)
+            continue
+        early = not sent or early_bytes > 0
+        early_bytes = 0
+        response = json.loads(buffer[:end])
+        del buffer[:end + 1]
+        if not isinstance(response, dict) or response.get("jsonrpc") != "2.0":
+            raise ValueError("无效协议消息")
+        if (isinstance(response.get("method"), str) and "id" not in response
+                and "error" not in response and "result" not in response):
+            continue
+        if early:
+            raise ValueError("请求发出前已收到响应")
+        if (type(response.get("id")) is not int or response["id"] != request["id"]
+                or "method" in response or ("error" in response) == ("result" in response)):
+            raise ValueError("响应与请求不匹配")
+        return response
 
 
 def validate_registration(registration: Registration, timeout_seconds: float) -> tuple[bool, str]:
@@ -469,11 +537,12 @@ def validate_registration(registration: Registration, timeout_seconds: float) ->
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            text=True,
+            bufsize=0,
             cwd=cwd,
             env=env,
         )
         stage = "initialize"
+        buffer = bytearray()
         init_response = json_rpc_request(
             proc,
             {
@@ -481,25 +550,36 @@ def validate_registration(registration: Registration, timeout_seconds: float) ->
                 "id": 1,
                 "method": "initialize",
                 "params": {
-                    "protocolVersion": "2024-11-05",
+                    "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {},
                     "clientInfo": {"name": "config-project-mcp-sync", "version": "0.2.0"},
                 },
             },
-            timeout_seconds,
+            timeout_seconds, buffer,
         )
         if "error" in init_response:
             return False, rpc_error_summary(stage, init_response["error"])
 
+        init = init_response["result"]
+        if (not isinstance(init, dict) or init.get("protocolVersion") != PROTOCOL_VERSION
+                or not isinstance(init.get("capabilities"), dict)):
+            raise ValueError("初始化响应无效")
         stage = "tools/list"
+        proc.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
         tools_response = json_rpc_request(
             proc,
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-            timeout_seconds,
+            timeout_seconds, buffer,
         )
         if "error" in tools_response:
             return False, rpc_error_summary(stage, tools_response["error"])
-        tools = tools_response.get("result", {}).get("tools", [])
+        tools = tools_response["result"].get("tools")
+        if not isinstance(tools, list) or any(
+            not isinstance(tool, dict) or not isinstance(tool.get("name"), str)
+            or not tool["name"].strip() or not isinstance(tool.get("inputSchema"), dict)
+            for tool in tools
+        ):
+            raise ValueError("工具列表无效")
         return True, f"{len(tools)} 个工具"
     except Exception as exc:
         # Exception text may embed malformed responses, args, URLs or env values.
@@ -559,6 +639,8 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=8.0, help="每次 JSON-RPC 请求的超时时间，单位秒。")
     args = parser.parse_args()
 
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout 必须是有限正数")
     project = Path(args.project).expanduser().resolve()
     config_path = Path(args.config).expanduser().resolve()
     if not config_path.exists():
@@ -571,12 +653,16 @@ def main() -> int:
             print(f"未在项目下发现 MCP 候选项：{project}")
             return 0
 
-        config_text = config_path.read_text(encoding="utf-8")
-        registrations = parse_registrations(config_text)
-        additions, updates, project_regs = plan_registrations(
-            candidates, registrations, project.name, set(args.server) if args.server else None,
-        )
-        write_registrations(config_path, config_text, additions, updates, args.dry_run)
+        selected_names = set(args.server) if args.server else None
+        validate_selection(candidates, selected_names)
+        # A preview reads a single snapshot and must not create a lock file.
+        with nullcontext() if args.dry_run else registration_lock(config_path):
+            config_text = config_path.read_text(encoding="utf-8")
+            registrations = parse_registrations(config_text)
+            additions, updates, project_regs = plan_registrations(
+                candidates, registrations, project.name, selected_names,
+            )
+            write_registrations(config_path, config_text, additions, updates, args.dry_run)
     except (OSError, ValueError, TypeError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
         print(f"注册 MCP 配置失败：{exc}", file=sys.stderr)
         return 2

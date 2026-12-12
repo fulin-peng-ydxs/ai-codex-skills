@@ -141,9 +141,13 @@ def sync_plan(repo, context, current):
     raise FinishError("return branch diverged or has unapproved ahead commits")
 
 
-def verification_path(path, token):
+def verification_path(repo, path, token):
     """Only task-private detached worktrees may be created or removed by finalization."""
-    return path.parent / f"verification-{token}"
+    legacy = path.parent / f"verification-{token}"
+    if legacy.exists():
+        return legacy
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
+    return home / "worktrees" / f"pr-{token}" / repo.name
 
 
 def check_verification(repo, path, context):
@@ -162,13 +166,28 @@ def check_verification(repo, path, context):
         raise FinishError("private verification worktree belongs to another repository")
 
 
-def native_delete(repo, path, state, context):
-    """Use Git's occupancy protection and PR-merge ancestry, with an in-transaction SHA guard."""
+def prepare_verification(repo, path, state, context):
+    """Bind the checkout to this cleanup across host attachment and retries."""
     token = state["delete_token"]
-    verification = verification_path(path, token)
+    verification = verification_path(repo, path, token)
+    if state.get("verification_path", str(verification)) != str(verification):
+        raise FinishError("verification path changed; resume in the original host")
+    if verification.is_symlink() or verification.parent.is_symlink():
+        raise FinishError("unexpected verification symlink")
     if not verification.exists():
+        if state.get("verification_ready"):
+            raise FinishError("prepared verification worktree disappeared; verify host attachment")
+        state["verification_path"] = str(verification)
+        save_state(path, state)
         git(repo, "worktree", "add", "--detach", str(verification), context["merge_sha"])
     check_verification(repo, verification, context)
+    return verification
+
+
+def native_delete(repo, path, state, context):
+    """Keep the Git occupancy and in-transaction SHA checks during deletion."""
+    token = state["delete_token"]
+    verification = prepare_verification(repo, path, state, context)
     check_local_state(repo, context)
     hook_path = Path(
         git(repo, "rev-parse", "--git-path", "hooks/reference-transaction").stdout.strip()
@@ -211,10 +230,19 @@ def native_delete(repo, path, state, context):
 def remove_verification(repo, path, state, context):
     token = state.get("delete_token")
     if token:
-        verification = verification_path(path, token)
+        verification = verification_path(repo, path, token)
+        if (state.get("verification_path", str(verification)) != str(verification)
+                or verification.is_symlink() or verification.parent.is_symlink()):
+            raise FinishError("verification path changed; preserve it")
         if verification.exists():
             check_verification(repo, verification, context)
             git(repo, "worktree", "remove", str(verification))
+            if verification.parent.name == f"pr-{token}":
+                # Remove only the empty directory reserved for this verification.
+                try:
+                    verification.parent.rmdir()
+                except OSError:
+                    pass
 
 
 def check_cleanup_identity(path, state, context, work):
@@ -244,7 +272,7 @@ def check_cleanup_identity(path, state, context, work):
         )
 
 
-def finish_pr(repo, path):
+def finish_pr(repo, path, *, prepare_only=False):
     """The caller verifies platform merge evidence and fetches refs before invoking this."""
     repo = Path(git(repo, "rev-parse", "--show-toplevel").stdout.strip()).resolve()
     common = Path(
@@ -307,6 +335,11 @@ def finish_pr(repo, path):
     if git(repo, "branch", "--show-current").stdout.strip() != context["return_branch"]:
         raise FinishError("current branch changed before cleanup")
     if work is not None:
+        if prepare_only:
+            verification = prepare_verification(repo, path, state, context)
+            state.update(verification_ready=True, verification_path=str(verification))
+            save_state(path, state)
+            return {"status": "verification_ready", "path": str(verification)}
         native_delete(repo, path, state, context)
     if ref_sha(repo, f"refs/heads/{context['work_branch']}") is not None:
         raise FinishError("work branch was recreated; preserve it")
@@ -328,9 +361,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", required=True, type=Path)
     parser.add_argument("--repo", default=".", type=Path)
+    parser.add_argument("--prepare-verification", action="store_true",
+                        help="Pause after creating the detached checkout for host attachment")
     args = parser.parse_args()
     try:
-        result = finish_pr(args.repo, args.state)
+        result = finish_pr(args.repo, args.state, prepare_only=args.prepare_verification)
     except (FinishError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(json.dumps({"status": "incomplete", "reason": str(error)}, ensure_ascii=False))
         return 2

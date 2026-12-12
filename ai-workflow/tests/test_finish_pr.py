@@ -29,6 +29,10 @@ class FinishTests(unittest.TestCase):
         self.parent.mkdir(parents=True, exist_ok=True)
         self.temp = tempfile.TemporaryDirectory(prefix="pr-finish-test-", dir=self.parent)
         self.repo = Path(self.temp.name).resolve()
+        host = tempfile.TemporaryDirectory()
+        self.addCleanup(host.cleanup)
+        self.host = Path(host.name).resolve()
+        self.enterContext(patch.dict(os.environ, CODEX_HOME=str(self.host)))
 
     def tearDown(self):
         self.temp.cleanup()
@@ -455,13 +459,13 @@ class FinishTests(unittest.TestCase):
 
         def change_after_delete(repo, path, state, context):
             native_delete(repo, path, state, context)
-            verification = finisher.verification_path(path, state["delete_token"])
+            verification = finisher.verification_path(self.repo, path, state["delete_token"])
             (verification / "app").write_text("unexpected private work\n")
 
         with patch.object(finisher, "native_delete", side_effect=change_after_delete), self.assertRaisesRegex(finisher.FinishError, "has changes"):
             self.finish()
         state = json.loads(self.path.read_text())
-        verification = finisher.verification_path(self.path, state["delete_token"])
+        verification = finisher.verification_path(self.repo, self.path, state["delete_token"])
         self.assertEqual((verification / "app").read_text(), "unexpected private work\n")
         self.assertEqual(state["phase"], "cleaning")
 
@@ -493,6 +497,21 @@ class FinishTests(unittest.TestCase):
                 self.finish()
             self.assertEqual(self.git("rev-parse", self.work), self.source)
             self.assertEqual(json.loads(self.path.read_text())["phase"], "pending")
+
+    def test_attach_before_cleanup_and_resume(self):
+        self.fixture()
+        result = finisher.finish_pr(self.repo, self.path, prepare_only=True)
+        self.assertEqual(result["status"], "verification_ready")
+        checkout = Path(result["path"])
+        self.assertEqual(checkout.name, self.repo.name)
+        self.assertEqual(checkout.parent.parent, self.host / "worktrees")
+        self.assertEqual(self.git("rev-parse", self.work), self.source)
+        with patch.dict(os.environ, CODEX_HOME=str(self.host / "other")):
+            with self.assertRaisesRegex(finisher.FinishError, "path changed"):
+                self.finish()
+        self.finish()
+        self.assertFalse(checkout.exists())
+        self.assert_complete(self.merged)
 
     def test_cli_entry_and_repeated_invocation(self):
         self.fixture()

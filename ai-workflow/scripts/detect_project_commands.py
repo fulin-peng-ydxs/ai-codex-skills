@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -60,7 +62,6 @@ def command(
     purpose: str,
     source: str,
     *,
-    required: bool = True,
     long_running: bool = False,
     success: str = "exit code 0",
     cleanup: str | None = None,
@@ -71,7 +72,7 @@ def command(
         "command": cmd,
         "purpose": purpose,
         "source": source,
-        "required_for_landing": required,
+        "status": "candidate",
         "success_condition": success,
     }
     if long_running:
@@ -151,8 +152,7 @@ def detect_node(root: Path, files: list[Path]) -> list[dict[str, Any]]:
                 install_cmd,
                 "dependency",
                 lock_source,
-                required=has_lock,
-                notes="无锁文件时安装可能生成或改写锁文件，先询问用户。" if not has_lock else "如果可能访问私有源，先询问用户。",
+                notes="无锁文件时安装可能生成或改写锁文件，核对已有授权。" if not has_lock else "如果可能访问私有源，核对已有授权。",
             ),
         ]
         for script in ("test", "test:unit", "lint", "build", "preview"):
@@ -164,8 +164,7 @@ def detect_node(root: Path, files: list[Path]) -> list[dict[str, Any]]:
                         pm_run(pm, script),
                         purpose,
                         f"package.json scripts.{script}",
-                        required=script != "preview",
-                        notes="仅当文档会写入预览模式时才必验。" if script == "preview" else None,
+                        notes="按文档是否提供预览入口选用。" if script == "preview" else None,
                     )
                 )
         if "dev" in scripts:
@@ -176,7 +175,6 @@ def detect_node(root: Path, files: list[Path]) -> list[dict[str, Any]]:
                     "local_start",
                     "package.json scripts.dev",
                     long_running=True,
-                    required=False,
                     success="服务有响应或文档端口已监听",
                     cleanup="停止本次验证启动的进程",
                 )
@@ -194,34 +192,102 @@ def detect_node(root: Path, files: list[Path]) -> list[dict[str, Any]]:
     return components
 
 
-def python_test_paths(pyproject: dict[str, Any] | None, component: Path) -> list[str]:
-    if pyproject:
-        testpaths = (
-            pyproject.get("tool", {})
-            .get("pytest", {})
-            .get("ini_options", {})
-            .get("testpaths")
+def python_test_suites(root, files, components):
+    """Group test imports by local project, ignoring comments and string literals."""
+    suites = {}
+    for path in sorted(files):
+        if path.is_symlink() or not (path.match("test_*.py") or path.match("*_test.py")):
+            continue
+        owner = next((d for d in path.parents if d.is_relative_to(root)
+                      and (d in components or (d != root and d.name == "tests"))), None)
+        if owner is None:
+            continue
+        component = owner.parent if owner.name == "tests" and owner not in components else owner
+        suite = suites.setdefault(component, {})
+        suite.setdefault("test_file", path)
+        try:
+            tree = ast.parse(path.read_bytes())
+        except (OSError, SyntaxError, ValueError, RecursionError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules = [name.name for name in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                modules = [node.module]
+            else:
+                continue
+            for module in modules:
+                framework = module.split(".")[0]
+                if framework == "unittest":
+                    suite.setdefault("unittest", set()).add(path)
+                elif framework == "pytest":
+                    suite.setdefault("pytest", path)
+    return suites
+
+
+def unittest_commands(root: Path, component: Path, files: set[Path]):
+    """Group candidates by discovery root and avoid running overlapping names twice."""
+    groups = {}
+    tests = component / "tests"
+    boundary = tests if all(p.is_relative_to(tests) for p in files) else component
+    for path in sorted(files):
+        start = path.parent
+        # Discovery only descends into importable packages.
+        while start != boundary and (start / "__init__.py").is_file():
+            start = start.parent
+        groups.setdefault(start, []).append(path)
+
+    for start, paths in groups.items():
+        target = "" if start == component else f" -s {shlex.quote(rel(start, component))}"
+        prefix = [p for p in paths if p.match("test_*.py")]
+        suffix = [p for p in paths if not p.match("test_*.py")]
+        base = f"python -m unittest discover{target}"
+        if prefix:
+            pattern = " -p 'test_*.py'" if suffix else ""
+            yield command(component, base + pattern, "test", rel(prefix[0], root))
+        if suffix:
+            if any(p.match("*_test.py") for p in prefix):
+                # unittest accepts only one glob and has no exclusion option.
+                for name, source in {p.name: p for p in suffix}.items():
+                    yield command(component, f"{base} -p {shlex.quote(name)}", "test", rel(source, root))
+            else:
+                yield command(component, base + " -p '*_test.py'", "test", rel(suffix[0], root))
+
+
+def pytest_dependency(component, pyproject):
+    """Find a direct pytest declaration, not plugins such as pytest-cov."""
+    def declares_pytest(values):
+        return isinstance(values, list) and any(
+            isinstance(value, str) and re.match(r"(?i)^\s*pytest(?=$|[\s\[<>=!~@;])", value)
+            for value in values
         )
-        if isinstance(testpaths, list):
-            return [str(item) for item in testpaths]
-        if isinstance(testpaths, str):
-            return [testpaths]
-    candidates = [path.name for path in component.iterdir() if path.is_dir() and path.name == "tests"]
-    if (component / "backend" / "tests").exists():
-        candidates.append("backend/tests")
-    return candidates
+
+    project = (pyproject or {}).get("project", {})
+    if (declares_pytest(project.get("dependencies"))
+            or any(declares_pytest(group) for group in project.get("optional-dependencies", {}).values())
+            or any(declares_pytest(group) for group in (pyproject or {}).get("dependency-groups", {}).values())):
+        return "pyproject.toml"
+    for path in sorted(component.glob("requirements*.txt")):
+        if not path.is_symlink() and path.is_file() and declares_pytest(path.read_text(errors="replace").splitlines()):
+            return path.name
+    return None
 
 
 def detect_python(root: Path, files: list[Path]) -> list[dict[str, Any]]:
     markers = {"pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "tox.ini", "pytest.ini"}
-    component_dirs = sorted({path.parent for path in files if path.name in markers})
-    if not component_dirs and any(path.suffix == ".py" for path in files):
-        component_dirs = [root]
+    declared = {path.parent for path in files if path.name in markers}
+    suites = python_test_suites(root, files, declared)
+    standalone = {d for d, suite in suites.items() if "pytest" in suite or "unittest" in suite}
+    component_dirs = sorted(declared | standalone)
     components: list[dict[str, Any]] = []
     for component in component_dirs:
         pyproject_path = component / "pyproject.toml"
         pyproject = read_toml(pyproject_path) if pyproject_path.exists() else None
-        evidence = [rel(path, root) for path in (pyproject_path, component / "requirements.txt") if path.exists()]
+        evidence = [rel(component / name, root) for name in sorted(markers) if (component / name).is_file()]
+        suite = suites.get(component, {})
+        evidence.extend(rel(path, root) for path in dict.fromkeys(
+            suite[key] for key in ("test_file", "pytest") if key in suite
+        ))
         if not evidence:
             evidence = [rel(component, root)]
         requires_python = None
@@ -236,15 +302,38 @@ def detect_python(root: Path, files: list[Path]) -> list[dict[str, Any]]:
         ]
         if (component / "requirements.txt").exists():
             commands.append(command(component, "python -m pip check", "dependency", "已安装依赖", notes="依赖安装完成后使用。"))
-        paths = python_test_paths(pyproject, component)
-        if paths:
-            commands.append(command(component, f"python -m pytest {' '.join(paths)} -q", "test", "pytest configuration"))
-        elif any("pytest" in path.name for path in files):
-            commands.append(command(component, "python -m pytest -q", "test", "pytest markers"))
+        # Let pytest interpret testpaths, including quoted paths, in its own config.
+        source = None
+        if (component / "pytest.ini").is_file():
+            source = "pytest.ini"
+        elif pyproject and "pytest" in pyproject.get("tool", {}):
+            source = "pyproject.toml [tool.pytest]"
+        else:
+            for filename in ("setup.cfg", "tox.ini"):
+                config = component / filename
+                if config.is_file() and re.search(r"^\[(?:tool:)?pytest\]", config.read_text(errors="replace"), re.M):
+                    source = filename
+                    break
+        if source:
+            commands.append(command(component, "python -m pytest -q", "test", source))
+        elif suite:
+            dependency = pytest_dependency(component, pyproject)
+            if "pytest" in suite or dependency:
+                test_file = suite.get("pytest", suite["test_file"])
+                target = " tests" if test_file.is_relative_to(component / "tests") else ""
+                sources = [rel(test_file, component)]
+                if dependency:
+                    sources.append(dependency)
+                commands.append(command(component, f"python -m pytest{target} -q", "test", ", ".join(sources)))
+        if "unittest" in suite:
+            for candidate in unittest_commands(root, component, suite["unittest"]):
+                commands.append(candidate)
+                if candidate["source"] not in evidence:
+                    evidence.append(candidate["source"])
         if has_ruff:
             commands.append(command(component, "python -m ruff check .", "lint", "pyproject.toml tool.ruff"))
         if pyproject and pyproject.get("build-system"):
-            commands.append(command(component, "python -m build", "build", "pyproject.toml build-system", required=False, notes="仅当文档会写入打包构建时才必验。"))
+            commands.append(command(component, "python -m build", "build", "pyproject.toml build-system", notes="核实打包需求与 build 依赖。"))
         if (component / "backend" / "cli.py").exists():
             commands.append(
                 command(
@@ -252,7 +341,6 @@ def detect_python(root: Path, files: list[Path]) -> list[dict[str, Any]]:
                     "python -m backend.cli serve",
                     "local_start",
                     "backend/cli.py",
-                    required=False,
                     long_running=True,
                     success="服务在文档指定的主机和端口有响应",
                     cleanup="停止本次验证启动的进程",
@@ -279,6 +367,19 @@ def detect_java(root: Path, files: list[Path]) -> list[dict[str, Any]]:
             text = marker.read_text(encoding="utf-8", errors="ignore")
         except Exception:
             pass
+        if marker.name != "pom.xml":
+            # Keep quoted plugin IDs and URLs intact while skipping line/block comments.
+            text = re.sub(
+                r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/""",
+                lambda token: " " if token[0].startswith("/") else token[0],
+                text, flags=re.S,
+            )
+        # A Gradle build alone does not identify a JVM component.
+        if marker.name != "pom.xml" and not (
+            re.search(r"\b(java|kotlin|org\.springframework\.boot)\b", text)
+            or any(path.suffix in {".java", ".kt"} and path.is_relative_to(component / "src") for path in files)
+        ):
+            continue
         commands = [command(component, "java -version", "environment", "JDK")]
         if marker.name == "pom.xml":
             mvn = "./mvnw" if (component / "mvnw").exists() else "mvn"
@@ -292,7 +393,6 @@ def detect_java(root: Path, files: list[Path]) -> list[dict[str, Any]]:
                         f"{mvn} spring-boot:run",
                         "local_start",
                         "Spring Boot plugin",
-                        required=False,
                         long_running=True,
                         success="服务在文档指定的主机和端口有响应",
                         cleanup="停止本次验证启动的进程",
@@ -311,7 +411,6 @@ def detect_java(root: Path, files: list[Path]) -> list[dict[str, Any]]:
                         f"{gradle} bootRun",
                         "local_start",
                         "Spring Boot Gradle plugin",
-                        required=False,
                         long_running=True,
                         success="服务在文档指定的主机和端口有响应",
                         cleanup="停止本次验证启动的进程",
@@ -338,9 +437,9 @@ def detect_service_scripts(root: Path, files: list[Path]) -> list[dict[str, Any]
         except Exception:
             text = ""
         commands = [
-            command(root, f"./{rel(script, root)} status", "status", rel(script, root), required=False),
-            command(root, f"./{rel(script, root)}", "local_start", rel(script, root), required=False, long_running=True, success="脚本报告就绪或状态检查健康"),
-            command(root, f"./{rel(script, root)} stop", "cleanup", rel(script, root), required=False),
+            command(root, f"./{rel(script, root)} status", "status", rel(script, root)),
+            command(root, f"./{rel(script, root)}", "local_start", rel(script, root), long_running=True, success="脚本报告就绪或状态检查健康"),
+            command(root, f"./{rel(script, root)} stop", "cleanup", rel(script, root)),
         ]
         ports = extract_ports(text)
         scripts.append(
@@ -398,9 +497,8 @@ def format_markdown(report: dict[str, Any]) -> str:
         if evidence:
             lines.extend([f"依据：{evidence}", ""])
         for cmd in component["commands"]:
-            req = "必验" if cmd.get("required_for_landing") else "条件性验证"
             purpose = purpose_names.get(cmd["purpose"], cmd["purpose"])
-            lines.append(f"- `{cmd['command']}`，工作目录 `{cmd['cwd']}`（{purpose}，{req}）")
+            lines.append(f"- `{cmd['command']}`，工作目录 `{cmd['cwd']}`（{purpose}，候选待核实）")
             if cmd.get("notes"):
                 lines.append(f"  - {cmd['notes']}")
         lines.append("")

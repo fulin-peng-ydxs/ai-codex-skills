@@ -134,8 +134,12 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 python3 <本技能目录>/scripts/finish_pr.py --repo <仓库目录> --state <Git私有目录中的收尾记录.json>
 ```
 
+需要关联工作树的宿主（如 Codex 桌面端），首次执行上述命令时加 `--prepare-verification`。脚本先完成返回分支同步，在 `$CODEX_HOME/worktrees/pr-<令牌>/<仓库名>` 创建验证工作树（默认根为 `~/.codex`），状态记录仍在 Git 私有目录。旧任务已有的验证目录沿用原位置。
+
+返回 `verification_ready` 时，使用返回的 `path` 和宿主的 `attach_worktree` 关联当前对话。该工具不可用时用 `create_attachment`，指定 `attachment_type=worktree` 和该路径。关联成功后去掉该参数，用同一记录继续；关联失败保留现场，恢复时核对目录、分支和关联状态。若已返回 `complete`，无需关联或再次清理。
+
 返回 `0` 及 `status=complete` 后核对精简结果；`sync_mode=ahead` 是允许的安全领先结果。退出码 `2` 表示本地收尾未完成，保留记录和分支并解释原因；`130` 为中断，恢复时先查询 PR、刷新远端引用，再使用同一记录重跑。已完成的记录保留为重复执行依据，后续可按用户授权清理，但不能在失败恢复前删除。
 
 全部完成才报告 PR 推送闭环成功。已合并但同步或清理失败应报告“远端已合并，本地同步/清理未完成”及仍保留的分支。没有实际合并证据时，超时或失败不得提前切回、对齐或清理。已实际合并但验证失败/超时，可以按同一保护完成本地收尾，同时明确验证未完成；不能据此报告全部验收通过。后续沿同一 PR 和原预算恢复，保留失败依据。
 
-维护时运行 `python3 -B -m unittest discover -s <本技能目录>/tests -p 'test_*.py'`；真实 Git 回归覆盖安全领先、同步/删除后中断、重复清理、同 SHA 分支重建、缺失删除凭证、删除前及事务内新增 worktree 占用、源 SHA 变化、原仓库 hook 保留，以及 upstream 分叉时原分支和记录不变。平台合并证据由测试夹具模拟，不将本地回归解释为真实 GitHub CI 验收。
+修改 PR 工具时运行[完整回归](../workflow-maintenance/rules.md#工具回归)；真实 Git 回归覆盖安全领先、同步/删除后中断、重复清理、同 SHA 分支重建、缺失删除凭证、删除前及事务内新增 worktree 占用、源 SHA 变化、原仓库 hook 保留，以及 upstream 分叉时原分支和记录不变。平台合并证据由测试夹具模拟，不将本地回归解释为真实 GitHub CI 验收。

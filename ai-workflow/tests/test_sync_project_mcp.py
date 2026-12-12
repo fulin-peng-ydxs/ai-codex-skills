@@ -290,9 +290,9 @@ class SyncProjectMcpTest(unittest.TestCase):
                     "  sys.stderr.write(os.environ['TOKEN'] * 20000); sys.stderr.flush(); sys.exit(7)\n"
                     " if mode == 'malformed':\n"
                     "  print(os.environ['TOKEN'], flush=True); time.sleep(2); break\n"
-                    " response = {'jsonrpc':'2.0','id':req['id'],'result':{}}\n"
+                    " if 'id' not in req: continue\n response = {'jsonrpc':'2.0','id':req['id'],'result':{'protocolVersion':'2024-11-05','capabilities':{}}}\n"
                     " if req['method'] == mode:\n"
-                    "  response = {'error':{'code':-32001,'message':os.environ['TOKEN'],'data':os.environ['TOKEN']}}\n"
+                    "  response = {'jsonrpc':'2.0','id':req['id'],'error':{'code':-32001,'message':os.environ['TOKEN'],'data':os.environ['TOKEN']}}\n"
                     " print(json.dumps(response), flush=True)\n"
                 )
                 settings = {"command": sys.executable, "args": [str(server), mode], "env": {"TOKEN": secret}}
@@ -318,7 +318,7 @@ class SyncProjectMcpTest(unittest.TestCase):
                 "import sys,json\n"
                 "for line in sys.stdin:\n"
                 " req=json.loads(line)\n"
-                " print(json.dumps({'id':req['id'],'result':{'tools':[{}]*int(sys.argv[1])}}),flush=True)\n"
+                " if 'id' not in req: continue\n result={'protocolVersion':'2024-11-05','capabilities':{}} if req['id']==1 else {'tools':[{'name':str(i),'inputSchema':{}} for i in range(int(sys.argv[1]))]}\n print(json.dumps({'jsonrpc':'2.0','id':req['id'],'result':result}),flush=True)\n"
             )
             (root / ".mcp.json").write_text(json.dumps({"mcpServers": {
                 name: {"command": sys.executable, "args": [str(server), str(count)]}
@@ -409,7 +409,7 @@ class SyncProjectMcpTest(unittest.TestCase):
                 "import sys,os,time,json\n"
                 "req=json.loads(sys.stdin.readline())\n"
                 "os.close(0)\n"
-                "print(json.dumps({'id':req['id'],'result':{}}),flush=True)\n"
+                "print(json.dumps({'jsonrpc':'2.0','id':req['id'],'result':{'protocolVersion':'2024-11-05','capabilities':{}}}),flush=True)\n"
                 "time.sleep(20)\n"
             )
             healthy = root / "healthy.py"
@@ -417,7 +417,7 @@ class SyncProjectMcpTest(unittest.TestCase):
                 "import sys,json\n"
                 "for line in sys.stdin:\n"
                 " req=json.loads(line)\n"
-                " print(json.dumps({'id':req['id'],'result':{'tools':[]}}),flush=True)\n"
+                " if 'id' not in req: continue\n result={'protocolVersion':'2024-11-05','capabilities':{}} if req['id']==1 else {'tools':[]}\n print(json.dumps({'jsonrpc':'2.0','id':req['id'],'result':result}),flush=True)\n"
             )
             (root / ".mcp.json").write_text(json.dumps({"mcpServers": {
                 "a-closed": {"command": sys.executable, "args": [str(closed)]},

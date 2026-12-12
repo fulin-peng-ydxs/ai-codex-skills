@@ -8,7 +8,7 @@
 
 ## 项目依据识别
 
-从实际入口和实现核实项目依据：读取现有协作入口、README、设计/架构、源码及构建、启动、测试配置。项目命令识别按实际选择[Python](languages/python.md)、[Vue/Node](languages/vue.md)、[Java](languages/java.md)。
+从实际入口和实现核实项目依据：读取现有协作入口、README、设计/架构、源码及构建、启动、测试配置。先按构建配置、源码用途、依赖和实际入口确认组件边界。单个文件只提供线索，示例和辅助脚本不自动成为独立项目。项目命令识别按实际选择[Python](languages/python.md)、[Vue/Node](languages/vue.md)、[Java](languages/java.md)。
 
 ## 入口职责
 
@@ -44,7 +44,7 @@
 
 ## 命令呈现与落地
 
-- **核实命令候选的可用性。** 语言附属方法和 `scripts/detect_project_commands.py <repo-root>` 提供命令候选，不证明可运行，也不是默认全量执行清单或实现改动的验证方法。命令来源、执行范围、证据复用及正式落地条件使用[项目命令落地要求](../../common/verification/project-command-rules.md)，导航修改不触发无关命令执行。
+- **核实命令候选的可用性。** 语言附属方法和 [命令检测脚本](../../../scripts/detect_project_commands.py)提供命令候选（在技能根目录运行 `python3 -B scripts/detect_project_commands.py <repo-root>`，JSON 以 `status=candidate` 替代原 `required_for_landing`，是否必验由采用条件决定），不证明可运行，也不是默认全量执行清单或实现改动的验证方法。命令来源、执行范围、证据复用及正式落地条件使用[项目命令落地要求](../../common/verification/project-command-rules.md)，导航修改不触发无关命令执行。
 
 - **交代命令的条件与判断标准。** 本入口只承载有依据的精确命令或其权威正文，包含目的、执行条件及目录、成功标准和所需清理；复杂操作可展开必要步骤，已有完整正文则引用。
 - **失败、未验证候选、获准交付限制及补验入口按实际状态说明**，不因占据“常用命令”位置而暗示可用。

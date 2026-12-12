@@ -6,7 +6,7 @@
 
 存在 `package.json` 时，结合 scripts、依赖、engines、入口源码及构建/启动配置识别 Node 组件及其用途，不以 Vue 依赖为必要条件。
 
-当 `package.json` 包含 `vue`、`@vitejs/plugin-vue`、`vue-router`、`pinia`、`nuxt`，存在 Vite Vue 配置，或 `src/` 下存在 Vue 单文件组件时，将组件视为 Vue 项目。
+当 `package.json` 包含 `vue`、`@vitejs/plugin-vue`、`vue-router`、`pinia`、`nuxt`，存在 Vite Vue 配置，或 `src/` 下存在 Vue 单文件组件时，进一步核对实际构建和应用入口，区分 Vue 应用、工具依赖和示例。
 
 需要读取：
 
