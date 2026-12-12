@@ -24,7 +24,7 @@
 
 ### 文件维护与位置
 
-- **同一成果更新已有权威正文，新建时优先用户指定位置和项目约定。** 新说明没有既定位置时使用 `agent-works/architecture/<module-slug>.md`。
+- 新建说明没有既定位置时，使用 `agent-works/architecture/<module-slug>.md`。
 - slug 表示模块或技术主题，使用稳定业务名称，不用临时版本号、日期或人名；系统或部署主题可用 `system-architecture`、`deployment-architecture`。
 - 同名文档先查内容辨明主题归属，不能仅凭文件名认定为同一成果。
 
