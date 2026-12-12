@@ -8,7 +8,7 @@
   "categories": [
     "配置Agent环境",
     "任务执行",
-    "Agent规范优化"
+    "Agent优化"
   ],
   "commonContents": [
     {
@@ -43,7 +43,7 @@
         {
           "id": "5e84ed86-5437-4352-a298-353b5e65866b",
           "name": "生成通用约束文件",
-          "content": "根据专项要求，依次生成这个项目的{{name}}文件",
+          "content": "根据所属专项要求，依次生成这个项目的{{name}}文件",
           "variableHeights": {
             "审查对象及范围": 96
           },
@@ -138,17 +138,30 @@
       "prompts": [
         {
           "id": "ca9e0438-fa8f-4257-b81f-5ca0d8049aa8",
-          "name": "页面功能验收",
+          "name": "DESIGN规范统合理与实现",
+          "content": "审查项目中，\n\n1.DESIGN等规范文档是否设计合理\n2.代码有没有完全遵守这些约束文档的要求，脱离了规范的实现\n3.应该存在统一规则的，没有统一规则，"
+        },
+        {
+          "id": "fd0131bf-91fd-455e-8c57-69c74ded0b23",
+          "name": "统一规范化",
           "content": ""
         }
       ]
     },
     {
-      "id": "1e34be5f-b065-4e84-8861-790da3bb84aa",
-      "name": "技能规范审查",
+      "id": "49d124a0-17b1-4ea1-b414-9e08d6ddddc3",
+      "name": "优化检查",
       "description": "",
       "color": "blue",
-      "category": "Agent规范优化",
+      "category": "任务执行",
+      "prompts": []
+    },
+    {
+      "id": "1e34be5f-b065-4e84-8861-790da3bb84aa",
+      "name": "规范审查",
+      "description": "",
+      "color": "blue",
+      "category": "Agent优化",
       "prompts": [
         {
           "id": "067b4a1f-a197-46fe-ad0a-7cec2359b752",
