@@ -91,7 +91,7 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 | 仅调整查看或扩大验证目标 | 不重置时间 |
 | 明确获准延长 | 才使用 `--extend-seconds` |
 | 真实修复并核实新源 SHA | 使用 `--new-round`，保留旧轮结果 |
-| 用户明确改变目标 | 才传 `--allow-goal-change`；保留新旧目标、原源身份、终态及已取得的完整结果作为恢复依据，原预算继续生效 |
+| 用户明确改变目标 | 才传 `--allow-goal-change`。缩小范围时，`goal_changes` 保留新旧目标、原源提交身份、终态和已取得的完整检查结果。若最新快照没有检查结果，同时保存该快照和已有的 `last_checks`，保留后者的原验证范围。原预算继续生效 |
 
 脚本拒绝静默缩小已保存的检查范围、丢弃 run 或把验证目标改成只等合并。仍在既定预算内的正常 CI 不重复请求确认。状态文件与本地收尾串行写入，不同时运行监控和清理。
 

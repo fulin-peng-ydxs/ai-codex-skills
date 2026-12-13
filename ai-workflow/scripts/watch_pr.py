@@ -154,6 +154,8 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
     previous = state.get("watch", {})
     if not isinstance(previous, dict):
         raise TypeError("invalid watch checkpoint")
+    if not isinstance(previous.get("latest", {}), dict):
+        raise ValueError("invalid saved PR snapshot")
     old_scope = previous.get("scope")
     selected_scope = {"checks": scope, "run_ids": list(run_ids), "completion": completion}
     goal_change = None
@@ -178,9 +180,11 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
                 "last_status": previous.get("last_status"),
                 "latest": previous.get("latest"),
             })
+            # An outage leaves the only CI evidence in a rotating checkpoint.
+            # Archive it under its own scope without changing the latest status.
+            if "runs" not in previous.get("latest", {}) and "last_checks" in previous:
+                goal_change["last_checks"] = deepcopy(previous["last_checks"])
     original_base = previous.get("base_branch")
-    if not isinstance(previous.get("latest", {}), dict):
-        raise ValueError("invalid saved PR snapshot")
     if expected_base and original_base and expected_base != original_base:
         raise ValueError("target branch changed in the saved watch")
     context = state.setdefault("context", {"pr_url": pr_url, "source_sha": expected_head})

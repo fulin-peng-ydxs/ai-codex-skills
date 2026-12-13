@@ -575,6 +575,40 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(saved['goal_changes'][0], history)
             self.assertEqual(json.loads(path.read_text())['goal_changes'], [history])
 
+    def test_goal_change_after_outage_keeps_failure_when_last_checks_rotate(self):
+        for outage in (watcher.QueryFailure('network'),
+                       frame(merged(), metadata_error=watcher.QueryFailure('CI unreadable'))):
+            with self.subTest(outage=outage), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'state.json'
+                clock = FakeClock()
+
+                def resume(data, **options):
+                    state = json.loads(path.read_text()) if path.exists() else {}
+                    code, result, _, _ = self.run_watch(
+                        [data], clock=clock, state=state, state_path=path,
+                        completion='validation', **options)
+                    return code, result, json.loads(path.read_text())
+
+                gate = check()
+                code, result, failed = resume(
+                    frame(merged(), [gate, check('fail', 9, 'browser')], [gate], attempt=3),
+                    run_ids=(9,))
+                self.assertEqual((code, result['validation_status']), (1, 'failed'))
+                code, result, interrupted = resume(outage, run_ids=(9,))
+                self.assertEqual((code, result['validation_status']), (2, 'unverified'))
+                code, result, _ = resume(frame(merged()), allow_goal_change=True)
+                self.assertEqual((code, result['validation_status']), (0, 'passed'))
+                _, _, saved = resume(frame(merged()))
+                self.assertEqual(saved['watch']['last_checks']['scope']['run_ids'], [])
+                history = saved['goal_changes'][0]
+                self.assertEqual(history['last_status'], 'query_error')
+                self.assertEqual(history['latest'], interrupted['watch']['latest'])
+                self.assertEqual(history['last_checks']['scope'], failed['watch']['scope'])
+                self.assertEqual(history['last_checks']['latest'], failed['watch']['latest'])
+                run = next(r for r in history['last_checks']['latest']['runs'] if r['id'] == 9)
+                self.assertEqual((run['head_sha'], run['run_attempt'], run['conclusion']),
+                                 (HEAD, 3, 'failure'))
+
     def test_missing_tool_stops_immediately(self):
         code, result, clock, _ = self.run_watch([FileNotFoundError()])
         self.assertEqual((code, result['reason'], clock.elapsed), (2, 'gh_not_installed', 0))
