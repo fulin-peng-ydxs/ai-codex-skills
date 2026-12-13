@@ -2,9 +2,9 @@
 
 ## 用途与适用条件
 
-按本次已确定的范围、判断标准和检查安排，验证页面呈现、交互及终端能力；覆盖选择、用例和结果判定沿用[测试与验证标准](validation-rules.md)。
+按本次已确定的范围、判断标准和检查安排，验证页面呈现、交互及终端能力；覆盖选择、用例和结果判定沿用[测试与验证标准](rules.md)。
 
-页面设计依据按[项目设计规范的依据](../../tasks/frontend-design/rules.md#项目设计规范的依据)确定并处理冲突；交互检查采用项目规范及[任务界面交互判断标准](../../tasks/frontend-design/interaction-design.md)中的适用要求，后者不代替项目规范。普通验证不因此扩大为独立设计审核或完整体验审查。
+页面设计依据按[项目设计规范的依据](../frontend-design/rules.md#项目设计规范的依据)确定并处理冲突；交互检查采用项目规范及[任务界面交互判断标准](../frontend-design/interaction-design.md)中的适用要求，后者不代替项目规范。普通验证不因此扩大为独立设计审核或完整体验审查。
 
 ## 验证对象与环境
 
@@ -40,7 +40,7 @@
 
 对照项目规范和同类页面检查操作位置、分组、主次、对齐、间距、换行及遮挡。修复后复测发现的问题。
 
-依据[滚动与固定区域](../../tasks/frontend-design/interaction-design.md#滚动归属与固定区域)、[长内容承载](../../tasks/frontend-design/interaction-design.md#对齐与控件角色)及[输入与弹层](../../tasks/frontend-design/interaction-design.md#输入与弹层)判断。
+依据[滚动与固定区域](../frontend-design/interaction-design.md#滚动归属与固定区域)、[长内容承载](../frontend-design/interaction-design.md#对齐与控件角色)及[输入与弹层](../frontend-design/interaction-design.md#输入与弹层)判断。
 
 ### 状态与输入
 
@@ -48,23 +48,23 @@
 - **输入与焦点。** 实际点击或用键盘进入、切换、取消、重新进入控件。涉及软键盘时完成弹出和收起，记录命中、焦点顺序与恢复、输入值和可见区域。语义属性变化时核对可访问名称、角色及状态。
 - **动效。** 在常规和减少动态效果偏好下触发受影响的加载、骨架、过渡、展开收起、弹层或菜单。悬停、切换标签页、筛选和刷新时记录时长、频率、闪烁及布局、焦点、命中目标的变化。
 
-依据[控件角色](../../tasks/frontend-design/interaction-design.md#对齐与控件角色)、[输入与弹层](../../tasks/frontend-design/interaction-design.md#输入与弹层)、[任务状态](../../tasks/frontend-design/interaction-design.md#通用任务与状态)、[文案与恢复](../../tasks/frontend-design/interaction-design.md#文案与恢复)及[图表与瞬态反馈](../../tasks/frontend-design/interaction-design.md#图表与瞬态反馈)判断。
+依据[控件角色](../frontend-design/interaction-design.md#对齐与控件角色)、[输入与弹层](../frontend-design/interaction-design.md#输入与弹层)、[任务状态](../frontend-design/interaction-design.md#通用任务与状态)、[文案与恢复](../frontend-design/interaction-design.md#文案与恢复)及[图表与瞬态反馈](../frontend-design/interaction-design.md#图表与瞬态反馈)判断。
 
 ### 异步与表单
 
 以有效与无效输入触发提交、修正、重复点击，构造慢请求、空数据、筛选无结果、成功、失败和重试；切换筛选、排序和页码并控制返回顺序。记录请求参数与次数、当前页与选中项、错误位置、输入与内容保留、占位及布局转换、提交中和完成或恢复后的状态。
 
-依据[任务状态](../../tasks/frontend-design/interaction-design.md#通用任务与状态)及项目业务约定判断。
+依据[任务状态](../frontend-design/interaction-design.md#通用任务与状态)及项目业务约定判断。
 
 ### 路由与缓存页面
 
 直接进入、刷新、离开或隐藏，分别执行缓存返回和下钻返回，再次滚动后离开并返回，覆盖延迟结果与刷新接替；记录路径参数、条件、草稿、选择、位置、浮层及活动资源的前后状态。
 
-依据[导航与任务连续性](../../tasks/frontend-design/interaction-design.md#导航与任务连续性)判断。
+依据[导航与任务连续性](../frontend-design/interaction-design.md#导航与任务连续性)判断。
 
 ### 安装与资源更新
 
-按实际使用及受影响能力验证安装启动、断网操作、联网恢复与资源更新，记录入口、反馈、恢复后的数据及更新生效时点。预期来自项目约定及[安装态与缓存](../../tasks/frontend-design/interaction-design.md#安装态与缓存)。
+按实际使用及受影响能力验证安装启动、断网操作、联网恢复与资源更新，记录入口、反馈、恢复后的数据及更新生效时点。预期来自项目约定及[安装态与缓存](../frontend-design/interaction-design.md#安装态与缓存)。
 
 ### 共享组件的使用页面
 
@@ -93,7 +93,7 @@
 
 ## 截图保存与交付
 
-实测范围见[验证方式与执行条件](#验证方式与执行条件)。保存和展示截图须遵守[资料使用与记录](../execution/behavior-rules.md#资料使用与记录)。纯逻辑改动不自动触发截图交付。
+实测范围见[验证方式与执行条件](#验证方式与执行条件)。保存和展示截图须遵守[资料使用与记录](../execution/rules.md#资料使用与记录)。纯逻辑改动不自动触发截图交付。
 
 - **用户或项目要求截图，或视觉效果是主要交付内容时，保存并在最终答复中展示代表性截图。** 按要求覆盖指定范围，说明页面、视口、状态及测试数据或模拟条件。仅有中途图片、本机路径或文字声明不算交付。用户明确不要图片时遵从其要求，仍完成适用的实测。
 - **其他情况按证明需要交付证据。** 例如焦点恢复可用实际操作和前后焦点记录说明。敏感画面优先用安全测试数据复现，无法安全交付时说明限制。
