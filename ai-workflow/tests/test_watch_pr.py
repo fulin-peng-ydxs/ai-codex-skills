@@ -119,6 +119,37 @@ class WatchTests(unittest.TestCase):
         self.assertTrue(result['acceptance_complete'])
         self.assertEqual(clock.sleeps, [60])
 
+    def test_long_poll_interval_does_not_query_on_each_wakeup(self):
+        for pr, status, exit_code in (
+            (merged(), 'merged', 0),
+            (merged(headRefOid='c' * 40), 'head_changed', 1),
+            (merged(baseRefName='release'), 'target_changed', 1),
+        ):
+            with self.subTest(status=status):
+                code, result, clock, calls = self.run_watch(
+                    [frame(), frame(pr)], timeout=300, interval_seconds=90, expected_base='main')
+                self.assertEqual((code, result['status']), (exit_code, status))
+                self.assertEqual(result['cleanup_allowed'], status == 'merged')
+                self.assertEqual(clock.sleeps, [60, 30])
+                self.assertEqual(result['polls'], 2)
+                self.assertTrue(all(0 < timeout <= 30 for _, timeout in calls))
+
+    def test_long_interval_respects_deadline_and_does_not_extend_on_resume(self):
+        state = {}
+        code, result, clock, _ = self.run_watch(
+            [frame(), frame(merged())], state=state, timeout=125, interval_seconds=180)
+        self.assertEqual((code, result['status'], result['polls']), (8, 'timeout', 1))
+        self.assertEqual(clock.sleeps, [60, 60, 5])
+        self.assertFalse(result['cleanup_allowed'])
+        code, result, _, calls = self.run_watch(
+            [frame(merged())], state=state, clock=clock, interval_seconds=15)
+        self.assertEqual((code, result['polls'], calls), (8, 0, []))
+
+    def test_invalid_poll_intervals_are_rejected_before_monitoring(self):
+        for interval in (0, -1, float('inf'), float('nan'), True):
+            with self.subTest(interval=interval), self.assertRaises((TypeError, ValueError)):
+                self.run_watch([frame(merged())], interval_seconds=interval)
+
     def test_no_reported_checks_are_not_called_successful_checks(self):
         code, result, clock, _ = self.run_watch([frame(checks=[])], timeout=65)
         self.assertEqual((code, result['status']), (8, 'timeout'))
@@ -348,6 +379,113 @@ class WatchTests(unittest.TestCase):
         output = []
         self.run_watch([frame(checks=[check('pending')])], timeout=125, emit=output.append)
         self.assertEqual(len(output), 1)
+
+    def test_auto_merge_changes_are_visible_without_writes_or_request_metadata(self):
+        events = []
+        request = {'enabledAt': '2026-11-25T09:00:00Z', 'authorEmail': 'private@example.test'}
+        code, result, _, calls = self.run_watch([
+            frame(snapshot(autoMergeRequest=request)),
+            frame(snapshot(autoMergeRequest=None)),
+            frame(merged(autoMergeRequest=request)),
+        ], emit=events.append)
+        self.assertEqual((code, result['status']), (0, 'merged'))
+        self.assertEqual([e['auto_merge_status'] for e in events],
+                         ['enabled', 'disabled', 'not_applicable'])
+        self.assertNotIn('private@example.test', json.dumps([events, result]))
+        views = [args for args, _ in calls if args[:2] == ['pr', 'view']]
+        self.assertEqual(len(views), 3)
+        self.assertTrue(all('autoMergeRequest' in args[-1].split(',') for args in views))
+        self.assertFalse(any(args[:2] == ['pr', 'merge'] for args, _ in calls))
+
+    def test_auto_merge_requires_current_matching_open_pr_evidence(self):
+        active = {'enabledAt': '2026-11-25T09:00:00Z'}
+        for pr, expected in (
+            (snapshot(), 'unknown'),
+            (snapshot(autoMergeRequest={}), 'unknown'),
+            (snapshot(autoMergeRequest=False), 'unknown'),
+            (snapshot(autoMergeRequest=None, headRefOid='c' * 40), 'unknown'),
+            (snapshot(autoMergeRequest=active, baseRefName='other'), 'unknown'),
+            (snapshot(autoMergeRequest=active, state='CLOSED'), 'not_applicable'),
+            (snapshot(autoMergeRequest=active, reviewDecision='REVIEW_REQUIRED'), 'enabled'),
+        ):
+            with self.subTest(pr=pr):
+                _, result, _, _ = self.run_watch([frame(pr)], timeout=1, expected_base='main')
+                self.assertEqual(result['auto_merge_status'], expected)
+                self.assertFalse(result['cleanup_allowed'])
+
+    def test_saved_or_failed_query_cannot_confirm_auto_merge_is_off(self):
+        state = {}
+        _, result, clock, _ = self.run_watch(
+            [frame(snapshot(autoMergeRequest=None))], timeout=1, state=state)
+        self.assertEqual(result['auto_merge_status'], 'disabled')
+        _, result, _, calls = self.run_watch([frame()], state=state, clock=clock)
+        self.assertEqual((calls, result['auto_merge_status']), ([], 'unknown'))
+        code, result, _, _ = self.run_watch([
+            frame(snapshot(autoMergeRequest=None)), watcher.QueryFailure('network')])
+        self.assertEqual((code, result['auto_merge_status']), (2, 'unknown'))
+        self.assertEqual(result['validation_status'], 'unverified')
+        self.assertFalse(result['acceptance_complete'])
+
+    def test_ci_error_keeps_fresh_pr_status_but_not_stale_validation(self):
+        events, state = [], {}
+        active = snapshot(autoMergeRequest={'enabledAt': '2026-11-25T09:00:00Z'})
+        code, result, clock, _ = self.run_watch([
+            frame(snapshot(autoMergeRequest=None)),
+            frame(active, metadata_error=watcher.QueryFailure('CI unreadable')),
+        ], state=state, emit=events.append)
+        self.assertEqual((code, result['status'], clock.elapsed), (2, 'query_error', 180))
+        self.assertEqual([event['auto_merge_status'] for event in events], ['disabled', 'enabled'])
+        self.assertEqual(result['auto_merge_status'], 'enabled')
+        self.assertEqual(result['diagnostic_error'], 'CI unreadable')
+        self.assertEqual(result['validation_status'], 'unverified')
+        self.assertFalse(result['acceptance_complete'])
+        self.assertNotIn('runs', result)
+        self.assertEqual(state['watch']['latest']['auto_merge_status'], 'enabled')
+        self.assertEqual(state['watch']['last_checks']['latest']['validation_status'], 'passed')
+
+    def test_ci_failure_recovers_without_reviving_previous_errors(self):
+        error = frame(metadata_error=watcher.QueryFailure('CI unreadable'))
+        code, result, _, _ = self.run_watch([error, error, frame(), error, frame(merged())])
+        self.assertEqual((code, result['polls']), (0, 5))
+        self.assertTrue(result['acceptance_complete'])
+        self.assertNotIn('diagnostic_error', result)
+
+    def test_expired_resume_does_not_assign_old_success_to_new_scope(self):
+        state = {}
+        _, _, clock, _ = self.run_watch([frame()], timeout=1, state=state)
+        code, result, _, calls = self.run_watch(
+            [frame()], state=state, clock=clock, scope='all', completion='validation', run_ids=(42,))
+        self.assertEqual((code, calls), (8, []))
+        self.assertEqual(result['validation_status'], 'unverified')
+        self.assertFalse(result['acceptance_complete'])
+        self.assertNotIn('runs', result)
+        self.assertEqual(state['watch']['last_checks']['scope']['checks'], 'required')
+        self.assertEqual(state['watch']['latest']['validation_status'], 'unverified')
+
+    def test_ci_tool_missing_after_pr_read_keeps_pr_and_stops_immediately(self):
+        code, result, clock, _ = self.run_watch([
+            frame(snapshot(autoMergeRequest=None), metadata_error=FileNotFoundError())])
+        self.assertEqual((code, result['reason'], clock.elapsed), (2, 'gh_not_installed', 0))
+        self.assertEqual(result['auto_merge_status'], 'disabled')
+        self.assertFalse(result['acceptance_complete'])
+
+    def test_merge_goal_survives_repeated_ci_errors_when_merge_is_verified(self):
+        error = watcher.QueryFailure('CI unreadable')
+        code, result, _, _ = self.run_watch([
+            frame(metadata_error=error), frame(metadata_error=error),
+            frame(merged(), metadata_error=error)])
+        self.assertEqual((code, result['merge_sha']), (0, MERGE))
+        self.assertTrue(result['cleanup_allowed'])
+        self.assertFalse(result['acceptance_complete'])
+
+    def test_missing_pr_identity_is_not_confirmation(self):
+        for url in (None, '', 'https://github.com/example/project/pull/2'):
+            pr = snapshot(autoMergeRequest=None, url=url)
+            if url is None:
+                del pr['url']
+            code, result, _, _ = self.run_watch([frame(pr)])
+            self.assertEqual((code, result['auto_merge_status']), (2, 'unknown'))
+            self.assertFalse(result['cleanup_allowed'])
 
     def test_default_monitor_does_not_print_snapshots(self):
         with patch('builtins.print') as output:

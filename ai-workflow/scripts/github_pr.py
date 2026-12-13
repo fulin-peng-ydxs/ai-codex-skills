@@ -11,7 +11,7 @@ from urllib.parse import quote, urlparse
 SHA_PATTERN = re.compile(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?")
 PR_FIELDS = (
     "url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,mergeable,"
-    "isDraft,reviewDecision,mergeStateStatus"
+    "isDraft,reviewDecision,mergeStateStatus,autoMergeRequest"
 )
 BUCKETS = {"pass", "fail", "pending", "skipping", "cancel"}
 

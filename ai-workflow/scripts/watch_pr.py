@@ -28,6 +28,7 @@ from pr_state import (
 
 DEFAULT_TIMEOUT_SECONDS = 1800
 DEFAULT_INTERVAL_SECONDS = 60
+MAX_SLEEP_SECONDS = 60
 
 
 def verified_outcome(checks, expected_head):
@@ -36,6 +37,26 @@ def verified_outcome(checks, expected_head):
     if status == "passed" and any(row.get("head_sha") != expected_head for row in checks):
         return "unverified"
     return status
+
+
+def auto_merge_status(pr):
+    """Closed PRs can retain historical requests. Only explicit null means off on an open PR."""
+    if pr["state"] != "OPEN":
+        return "not_applicable"
+    if "autoMergeRequest" not in pr:
+        return "unknown"
+    request = pr["autoMergeRequest"]
+    if request is None:
+        return "disabled"
+    enabled_at = request.get("enabledAt") if isinstance(request, dict) else None
+    if isinstance(enabled_at, str) and enabled_at.strip():
+        return "enabled"
+    return "unknown"
+
+
+def unverified_snapshot():
+    return {"auto_merge_status": "unknown", "validation_status": "unverified",
+            "acceptance_complete": False, "cleanup_allowed": False}
 
 
 def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="required",
@@ -47,18 +68,19 @@ def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="requi
     head = pr.get("headRefOid")
     if not isinstance(head, str) or not SHA_PATTERN.fullmatch(head):
         raise QueryFailure("missing_pr_head")
-    if pr.get("url", pr_url).rstrip("/") != pr_url.rstrip("/"):
+    if not isinstance(pr.get("url"), str) or pr["url"].rstrip("/") != pr_url.rstrip("/"):
         raise QueryFailure("pr_identity_mismatch")
     details = {
+        **unverified_snapshot(),
         "head_sha": head, "base_branch": pr.get("baseRefName"),
         "head_branch": pr.get("headRefName"), "merge_status": pr["state"].lower(),
-        "validation_status": "unverified", "cleanup_allowed": False,
         "review_decision": pr.get("reviewDecision"),
     }
     if head.lower() != expected_head.lower():
         return "head_changed", details
     if expected_base and pr.get("baseRefName") != expected_base:
         return "target_changed", details
+    details["auto_merge_status"] = auto_merge_status(pr)
     if pr["state"] == "MERGED":
         commit = pr.get("mergeCommit")
         sha = commit.get("oid") if isinstance(commit, dict) else None
@@ -80,10 +102,8 @@ def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="requi
     try:
         checks = checks_snapshot(pr_url, expected_head, query, run_ids=run_ids)
     except (QueryFailure, OSError) as error:
-        if not details["cleanup_allowed"]:
-            raise
         details["diagnostic_error"] = "gh_not_installed" if isinstance(error, FileNotFoundError) else str(error)
-        return "merged", details
+        return ("merged" if details["cleanup_allowed"] else "pending"), details
     required_status = verified_outcome(checks["required"], expected_head)
     selected = checks["checks"] if scope == "all" else checks["required"]
     tracked = checks["runs"] if run_ids else []
@@ -111,7 +131,7 @@ def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="requi
     return "pending", details
 
 
-def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=60, *,
+def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAULT_INTERVAL_SECONDS, *,
              query=query_json, now=time.monotonic, sleep=time.sleep, wall=time.time,
              state=None, state_path=None, ci_timeout=None, ceiling=3600, new_round=False,
              extend=0, expected_base=None, scope="required", run_ids=(), completion="merge",
@@ -126,8 +146,6 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=60, *
     if any(isinstance(run, bool) or not isinstance(run, int) or run <= 0 for run in run_ids):
         raise ValueError("run IDs must be positive integers")
     interval_seconds = seconds(interval_seconds)
-    if interval_seconds > 60:
-        raise ValueError("interval must not exceed 60 seconds")
     state = {} if state is None else state
     if not isinstance(state, dict):
         raise TypeError("invalid state document")
@@ -161,6 +179,8 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=60, *
                 "latest": previous.get("latest"),
             })
     original_base = previous.get("base_branch")
+    if not isinstance(previous.get("latest", {}), dict):
+        raise ValueError("invalid saved PR snapshot")
     if expected_base and original_base and expected_base != original_base:
         raise ValueError("target branch changed in the saved watch")
     context = state.setdefault("context", {"pr_url": pr_url, "source_sha": expected_head})
@@ -193,13 +213,17 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=60, *
     expected_base = expected_base or saved_base
     if goal_change is not None:
         state.setdefault("goal_changes", []).append(goal_change)
-    record["scope"] = selected_scope
-    polls, failures, details = 0, 0, record.get("latest", {})
-    if new_round:
-        details = {}
+    polls, failures = 0, 0
+    details = unverified_snapshot()
     previous_signature = record.get("progress_signature")
 
     def persist():
+        # Keep the last CI evidence with its own scope, never as a fresh result.
+        latest = record.get("latest", {})
+        if "runs" not in details and "runs" in latest and not latest.get("reason"):
+            record["last_checks"] = {"scope": record.get("scope"), "latest": latest}
+        record["scope"] = selected_scope
+        record["latest"] = details
         checkpoint_wait(state, deadline, now())
         if state_path is not None:
             save_state(state_path, state)
@@ -229,11 +253,10 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=60, *
                 scope=scope, run_ids=run_ids, wait_for_review=wait_for_review,
             )
             details = current
-            failures = failures + 1 if current.get("diagnostic_error") and completion == "validation" else 0
+            failures = failures + 1 if current.get("diagnostic_error") else 0
             if status not in {"head_changed", "target_changed"}:
                 expected_base = expected_base or details.get("base_branch")
                 record["base_branch"] = expected_base
-            record["latest"] = details
             if details.get("cleanup_allowed"):
                 context.update(merge_sha=details["merge_sha"], merged_at=details["merged_at"])
                 if state["phase"] == "watching":
@@ -245,11 +268,14 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=60, *
             previous_signature = signature
             record["progress_signature"] = signature
             persist()
+            if status == "merged" and (completion == "merge" or details["acceptance_complete"]):
+                return finish("merged", 0)
+            if details.get("diagnostic_error") == "gh_not_installed":
+                details["reason"] = "gh_not_installed"
+                return finish("query_error", 2)
             if failures >= 3:
                 return finish("query_error", 2)
             if status == "merged":
-                if completion == "merge" or details["acceptance_complete"]:
-                    return finish("merged", 0)
                 if details.get("validation_status") in {"failed", "incomplete"}:
                     return finish("validation_failed", 1)
             elif status == "review_required":
@@ -257,18 +283,20 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=60, *
             elif status != "pending":
                 return finish(status, 1)
         except FileNotFoundError:
-            details = {**details, "reason": "gh_not_installed"}
+            details = {**unverified_snapshot(), "reason": "gh_not_installed"}
             return finish("query_error", 2)
         except (QueryFailure, OSError) as error:
             failures += 1
-            details = {**details, "reason": str(error)}
-            record["latest"] = details
+            details = {**unverified_snapshot(), "reason": str(error)}
             persist()
             if failures >= 3:
                 return finish("query_error", 2)
-        remaining = deadline - now()
-        if remaining > 0:
-            sleep(min(interval_seconds, remaining))
+        # Keep wakeups bounded without making extra API calls between polls.
+        next_poll = min(deadline, now() + interval_seconds)
+        remaining = next_poll - now()
+        while remaining > 0:
+            sleep(min(MAX_SLEEP_SECONDS, remaining))
+            remaining = next_poll - now()
     return finish("timeout", 8)
 
 
@@ -287,7 +315,8 @@ def main():
     parser.add_argument("--timeout-seconds", type=positive_seconds)
     parser.add_argument("--ci-timeout-seconds", type=positive_seconds)
     parser.add_argument("--max-wait-seconds", type=positive_seconds, default=3600)
-    parser.add_argument("--interval-seconds", type=positive_seconds, default=60)
+    parser.add_argument("--interval-seconds", type=positive_seconds, default=DEFAULT_INTERVAL_SECONDS,
+                        help="Seconds between PR polls (default: %(default)s). Does not extend the deadline.")
     parser.add_argument("--state", type=Path)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--new-round", action="store_true")

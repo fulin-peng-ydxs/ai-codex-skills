@@ -1,5 +1,5 @@
 interface:
   display_name: "通用任务工作流"
-  short_description: "默认普通模式；手动调用进入详细模式，在此基础上指定协作执行进入多 Agent 协作模式"
+  short_description: "默认单 Agent、普通反馈，手动调用默认详细反馈。可直接指定多 Agent 协作和反馈详略"
 policy:
   allow_implicit_invocation: true
