@@ -380,6 +380,22 @@ class WatchTests(unittest.TestCase):
         self.run_watch([frame(checks=[check('pending')])], timeout=125, emit=output.append)
         self.assertEqual(len(output), 1)
 
+    def test_progress_reports_query_outage_once_and_recovery_to_same_state(self):
+        events = []
+        active = frame(snapshot(autoMergeRequest={'enabledAt': '2026-11-25T09:00:00Z'}))
+        code, result, _, _ = self.run_watch([
+            active, watcher.QueryFailure('network'), watcher.QueryFailure('network'),
+            active, frame(merged()),
+        ], emit=events.append)
+        self.assertEqual((code, result['polls']), (0, 5))
+        self.assertEqual([e['status'] for e in events],
+                         ['pending', 'query_error', 'pending', 'merged'])
+        self.assertEqual([e['auto_merge_status'] for e in events],
+                         ['enabled', 'unknown', 'enabled', 'not_applicable'])
+        self.assertEqual(events[1]['reason'], 'network')
+        self.assertEqual(events[1]['validation_status'], 'unverified')
+        self.assertEqual(events[2], events[0])
+
     def test_auto_merge_changes_are_visible_without_writes_or_request_metadata(self):
         events = []
         request = {'enabledAt': '2026-11-25T09:00:00Z', 'authorEmail': 'private@example.test'}

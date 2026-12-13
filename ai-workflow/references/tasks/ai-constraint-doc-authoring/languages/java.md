@@ -14,12 +14,7 @@
 
 ## 命令选择
 
-优先使用 wrapper：
-
-- Maven wrapper：`./mvnw`
-- Gradle wrapper：`./gradlew`
-
-只有没有 wrapper 且仓库文档允许时，才使用全局 `mvn` 或 `gradle`。
+优先使用 Maven wrapper（`./mvnw`）或 Gradle wrapper（`./gradlew`）。项目要求使用 wrapper 时不得绕过。没有此要求且 wrapper 缺失或不可用时，可依据构建配置、CI 或项目说明核实全局 `mvn` 或 `gradle` 的适用版本和命令。
 
 按实际项目入口核实以下命令候选：
 

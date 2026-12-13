@@ -215,7 +215,12 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
         state.setdefault("goal_changes", []).append(goal_change)
     polls, failures = 0, 0
     details = unverified_snapshot()
-    previous_signature = record.get("progress_signature")
+
+    def report_progress(status):
+        signature = json.dumps({"status": status, **details}, sort_keys=True)
+        if emit and signature != record.get("progress_signature"):
+            emit({"event": "progress", "status": status, **details})
+        record["progress_signature"] = signature
 
     def persist():
         # Keep the last CI evidence with its own scope, never as a fresh result.
@@ -262,11 +267,7 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
                 if state["phase"] == "watching":
                     state["phase"] = "pending"
             details["acceptance_complete"] = details.get("validation_status") == "passed"
-            signature = json.dumps({"status": status, **details}, sort_keys=True)
-            if emit and signature != previous_signature:
-                emit({"event": "progress", "status": status, **details})
-            previous_signature = signature
-            record["progress_signature"] = signature
+            report_progress(status)
             persist()
             if status == "merged" and (completion == "merge" or details["acceptance_complete"]):
                 return finish("merged", 0)
@@ -288,6 +289,7 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
         except (QueryFailure, OSError) as error:
             failures += 1
             details = {**unverified_snapshot(), "reason": str(error)}
+            report_progress("query_error")
             persist()
             if failures >= 3:
                 return finish("query_error", 2)

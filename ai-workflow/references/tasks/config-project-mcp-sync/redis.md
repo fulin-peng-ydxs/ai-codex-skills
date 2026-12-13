@@ -31,7 +31,7 @@ javac -encoding UTF-8 -d build/classes src/main/java/com/gzzn/mcp/redis/RedisMcp
 
 提供 `health_check`（PING/PONG）、`keys`（pattern 与 limit）、`get`（string/hash/list/set 值及 TTL）、`set`（支持 TTL）、`del`、`ttl` 及 `execute_command`。TTL 的 `-1` 表示不过期，`-2` 表示不存在。
 
-SET/DEL 等写操作受写入开关控制，`dry_run` 默认 `true`。`execute_command` 只对模板 `READ_COMMANDS` 中的已知只读命令直接执行；其余命令（含未知命令及 CONFIG 等管理入口）均要求允许写入，且默认只做 dry-run；实际执行还需 `dry_run=false` 和相应操作授权。这样不会因命令未列入旧写命令集合而绕过只读限制。
+SET/DEL 等写操作受写入开关控制，`dry_run` 默认 `true`。`execute_command` 仅直接执行模板 `READ_COMMANDS` 中的已知只读命令。其余命令（含未知命令及 CONFIG 等管理入口）均要求允许写入，默认只做 dry-run，实际执行还需 `dry_run=false` 和相应操作授权。
 
 读取 key 时用业务 pattern 和适当 limit 缩小范围；`keys` 实现使用 KEYS 后截取返回值，limit 不减少服务端扫描成本，不能为接入使用 `*` 扫描全库。
 
