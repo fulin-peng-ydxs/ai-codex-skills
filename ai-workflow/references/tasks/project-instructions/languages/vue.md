@@ -22,7 +22,7 @@
 
 - 环境：`node --version`
 - 包管理器：`npm --version`、`pnpm --version`、`yarn --version` 或 `bun --version`
-- **依赖安装使用项目适用命令。** 使用 `npm ci`、`pnpm install --frozen-lockfile`、`yarn install --frozen-lockfile`，或仓库明确写出的安装命令。若安装会重写锁文件或访问私有源，按 [授权与确认](../../task-execution/rules.md#授权与确认) 核对授权，未覆盖时再确认。
+- **依赖安装使用项目适用命令。** 使用 `npm ci`、`pnpm install --frozen-lockfile`、`yarn install --frozen-lockfile`，或仓库明确写出的安装命令。若安装会重写锁文件或访问私有源，按 [授权与确认](../../task-execution/rules.md#授权处理) 核对授权，未覆盖时再确认。
 - 测试：`test`、`test:unit` 或仓库文档指定的测试脚本。
 - 构建：`build` 脚本，通常是 `npm run build` 或等价命令。
 - 本地启动：优先使用根目录封装脚本；否则根据 `package.json` 的 scripts 和项目说明核实实际启动脚本，并验证端口和清理方式。

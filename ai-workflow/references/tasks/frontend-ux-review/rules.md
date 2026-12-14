@@ -8,7 +8,7 @@
 
 ## 页面与任务依据
 
-页面对象选择使用[共同要求](../testing-and-verification/frontend-verification.md#验证对象与环境)，输入可为页面、模块、PR/diff及可用预览。
+页面对象选择使用[共同要求](../testing-and-verification/topics/frontend-verification.md#验证对象与环境)，输入可为页面、模块、PR/diff及可用预览。
 
 ## 比较依据
 
@@ -27,7 +27,7 @@
 选择验证范围与证据：
 
 - 按[任务界面交互判断标准](../frontend-design/interaction-design.md)确定适用的任务与状态边界，结合[体验实测清单](audit-checklist.md)选择操作场景与观察项。
-- 按[前端验证规范](../testing-and-verification/frontend-verification.md)选择并实测相关页面、视口、输入方式和平台能力。仅做静态审查时说明实测缺口，限定结论范围。
+- 按[前端验证规范](../testing-and-verification/topics/frontend-verification.md)选择并实测相关页面、视口、输入方式和平台能力。仅做静态审查时说明实测缺口，限定结论范围。
 
 ## 体验偏差
 

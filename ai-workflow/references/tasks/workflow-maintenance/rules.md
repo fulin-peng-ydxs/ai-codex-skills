@@ -19,7 +19,7 @@
 ## 专项要求
 
 ### 位置要求
-- 正文沿用 `references/tasks/<专项>/rules.md`
+- 专项正文放在 `references/tasks/<专项>/rules.md`。有独立主题需要展开时，附属文档放在同级 `topics/` 子目录，从正文按用途链接
 - 相对链接从当前文档解析。`scripts/`、`tests/` 及 `<本技能目录>` 指本技能根目录，`<skills-root>` 指其父目录。
 
 

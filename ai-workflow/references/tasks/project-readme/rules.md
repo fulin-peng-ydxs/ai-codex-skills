@@ -8,7 +8,7 @@
 
 ## 项目命令依据
 
-优先使用项目现有的有效命令来源。缺少统一说明时，结合项目指南、脚本和构建配置，按[项目依据识别](../project-instructions/rules.md#项目依据识别)中的语言方法查找候选命令。正式采用前按[项目命令落地要求](../testing-and-verification/project-command-rules.md)核实可用性。
+优先使用项目现有的有效命令来源。缺少统一说明时，结合项目指南、脚本和构建配置，按[项目依据识别](../project-instructions/rules.md#项目依据识别)中的语言方法查找候选命令。正式采用前按[项目命令落地要求](../project-instructions/project-command-rules.md)核实可用性。
 
 已有权威命令正文时只保留使用所需片段及来源，不并行定义；命令或专题变化时同步相关摘要和引用。
 
