@@ -19,7 +19,7 @@ DOCKER = 'docker --host unix:///var/run/docker.sock '
 
 class CommandTests(unittest.TestCase):
     def setUp(self):
-        self.policy = json.loads((ROOT / 'references/tasks/operation-workflow/command-policy.json').read_text())
+        self.policy = json.loads((ROOT / 'references/tasks/server-operations/command-policy.json').read_text())
         self.policy['targets'] = [{'server_id': 'test-01', 'user': 'ops'}]
         self.policy['approval_ref'] = 'fixture:adopted'
 

@@ -65,7 +65,7 @@ class HookTests(unittest.TestCase):
         self.project = Path(self.tmp.name).resolve()
         self.ops = self.project / "agent-works/operations"
         self.ops.mkdir(parents=True)
-        self.policy = json.loads((ROOT/"references/tasks/operation-workflow/command-policy.json").read_text())
+        self.policy = json.loads((ROOT/"references/tasks/server-operations/command-policy.json").read_text())
         self.policy["targets"] = [{"server_id": "fixture", "user": "operator"}]
         self.policy["approval_ref"] = "fixture:adopted"
         self.servers = {"servers": [{"server_id": "fixture", "address": "192.0.2.10",
@@ -97,7 +97,7 @@ class HookTests(unittest.TestCase):
                 self.assertEqual(decision, hook.evaluate(self.event(remote), self.project)["decision"])
 
     def test_workspace_inventory_example_is_directly_consumable(self):
-        workspace = (ROOT/'references/tasks/operation-workflow/workspace.md').read_text()
+        workspace = (ROOT/'references/tasks/server-operations/workspace.md').read_text()
         example = re.search(r'```yaml\n(.*?)\n```', workspace, re.DOTALL)
         self.assertIsNotNone(example, 'workspace must supply its inventory example')
         self.servers = yaml.safe_load(example.group(1))
