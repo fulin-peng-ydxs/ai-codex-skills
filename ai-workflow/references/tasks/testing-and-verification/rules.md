@@ -4,11 +4,7 @@
 
 ## 验证方案
 
-以下只是适用的场景参考
-
-- 页面、组件或样式，按[前端验证](topics/frontend-verification.md)验证 
-- Java 代码、配置或依赖，按[Java 验证](topics/java-verification.md)验证 
-- 文档，按[文档要求](../document-writing/rules.md)验证
+根据实际改动类型，选择合适的[验证方案](./topics)
 
 ## 验证要求
 
