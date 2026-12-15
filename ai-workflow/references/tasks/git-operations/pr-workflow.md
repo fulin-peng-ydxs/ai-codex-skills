@@ -93,7 +93,7 @@ python3 scripts/github_pr.py preflight OWNER/REPO --base TARGET
 
 仅获准合并时使用普通 merge，不擅自改用 squash/rebase、管理员绕过、强推、自动审批或修改仓库规则。先核实源提交、目标、平台条件和权限。普通合并只在条件满足时执行，绑定已核实的源 SHA。
 
-以下命令只用于明确获准启用自动合并的情况，可能立即合并。
+以下命令只用于明确获准启用自动合并的情况，**可能立即合并**。
 
 ```bash
 gh pr merge PR_URL --auto --merge --match-head-commit VERIFIED_SOURCE_SHA
