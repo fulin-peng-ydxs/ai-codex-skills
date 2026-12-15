@@ -1,6 +1,6 @@
 # PR 推送闭环
 
-按[PR 模式与授权](rules.md#pr-模式与授权)确定动作、确认方式和停止位置。仅创建时交付可审阅的 PR，不进入合并等待或清理。平台写入仍须在授权范围内。
+按[PR 模式与授权](../rules.md#pr-模式与授权)确定动作、确认方式和停止位置。仅创建时交付可审阅的 PR，不进入合并等待或清理。平台写入仍须在授权范围内。
 
 ## 只读预检
 
@@ -101,7 +101,7 @@ gh pr merge PR_URL --auto --merge --match-head-commit VERIFIED_SOURCE_SHA
 
 ### CI 诊断与修复
 
-CI 失败先通过 [诊断脚本](../../../scripts/github_pr.py) 取证，再决定修复或重跑：
+CI 失败先通过 [诊断脚本](../../../../scripts/github_pr.py) 取证，再决定修复或重跑：
 
 ```bash
 python3 scripts/github_pr.py diagnose PR_URL --expected-head VERIFIED_SOURCE_SHA
@@ -117,7 +117,7 @@ python3 scripts/github_pr.py diagnose PR_URL --expected-head VERIFIED_SOURCE_SHA
 
 只等待 CI 时，通过可用的只读检查接口跟踪指定源提交的检查，按下文预算控制等待，核实 PR 身份、源和目标、检查归属及终态。可用上文的 `diagnose` 辅助取证，不能只凭命令退出码判定通过。达成检查目标即可交付，无需等到合并，也不执行合并或收尾。
 
-需要等待实际合并时，使用[等待脚本](../../../scripts/watch_pr.py)。以下两种目标都要求已合并。脚本只读，不发起合并或取消自动合并。
+需要等待实际合并时，使用[等待脚本](../../../../scripts/watch_pr.py)。以下两种目标都要求已合并。脚本只读，不发起合并或取消自动合并。
 
 | 完成目标 | 等待条件 |
 | --- | --- |
@@ -130,7 +130,7 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 
 ### 等待预算与恢复
 
-第一轮开始前核对用户硬期限、仓库 CI job 限时及获准资源预算。未指定硬期限时，用 `--ci-timeout-seconds` 提供已核实的 CI 限时，无可靠限时则省略该参数。预算由[等待预算规则](../../../scripts/pr_state.py)确定。调整资源上限使用 `--max-wait-seconds`，不得超出获准预算
+第一轮开始前核对用户硬期限、仓库 CI job 限时及获准资源预算。未指定硬期限时，用 `--ci-timeout-seconds` 提供已核实的 CI 限时，无可靠限时则省略该参数。预算由[等待预算规则](../../../../scripts/pr_state.py)确定。调整资源上限使用 `--max-wait-seconds`，不得超出获准预算
 
 同一 `--state` 持久保存预算、源身份和结果。恢复或改变等待安排时，按具体情况处理：
 
@@ -202,7 +202,7 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 
 监控结束后保留预算与结果；`context` 在收尾期间保持不变，允许提交列表包括首次提交和本轮已审阅的修复提交。原分支不是 PR 目标时，`return_upstream` 仍填写原分支自己的远端引用。
 
-进度保存与恢复由[收尾脚本](../../../scripts/finish_pr.py)负责，同一记录串行执行。中断后先重新查询同一 PR、刷新远端引用，再用同一记录重跑，由脚本核验并复用已完成步骤。不得通过手工推进阶段、清除尝试标记或重建记录绕过保护。
+进度保存与恢复由[收尾脚本](../../../../scripts/finish_pr.py)负责，同一记录串行执行。中断后先重新查询同一 PR、刷新远端引用，再用同一记录重跑，由脚本核验并复用已完成步骤。不得通过手工推进阶段、清除尝试标记或重建记录绕过保护。
 
 删除结果不明（含旧格式无法确认）或同名分支在删除后重建时，无论 SHA 是否相同均保留现场；须取得用户明确授权并重新核实分支归属后才另行处理。
 
@@ -211,7 +211,7 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 - 工作区、暂存区及未跟踪文件须干净，当前分支只能是本次返回分支或工作分支。相关分支被其他 worktree 占用、源 SHA 变化或返回分支偏离已保存进度时停止
 - 切换或移动返回分支前核对最新 upstream，恢复时同样先核对。相等不动，落后仅快进。历史分叉或有未审阅的领先提交时停止，不 reset、rebase 或制造额外 merge commit
 - **原分支不是 PR 目标时，允许安全领先自身 upstream。** upstream 必须是原分支祖先，全部本地领先提交须在 `allowed_commits` 中，并已进入核实的 PR 合并提交。不把目标 main 强行合入原分支
-- 删除依据是本轮源提交已进入 PR 目标，不要求它是当前返回分支的祖先。使用收尾脚本及[删除保护钩子](../../../scripts/guard_branch_delete.py)，保留 Git 原生 worktree 占用检查、事务内源 SHA 与占用复核及仓库已有引用事务 Hook 的拒绝结果，不使用 `-D` 或底层引用强删，不改变持久 upstream
+- 删除依据是本轮源提交已进入 PR 目标，不要求它是当前返回分支的祖先。使用收尾脚本及[删除保护钩子](../../../../scripts/guard_branch_delete.py)，保留 Git 原生 worktree 占用检查、事务内源 SHA 与占用复核及仓库已有引用事务 Hook 的拒绝结果，不使用 `-D` 或底层引用强删，不改变持久 upstream
 - 收尾脚本在已核实的合并提交上创建专用 detached 验证 worktree，仅用于安全删除。**用户明确禁止创建 worktree 时不调用完整收尾脚本**。正常完成后用 Git 原生方式移除，遇改动、非预期 HEAD、锁定或身份不符时保留并报告。记录和删除凭证保留为恢复依据，不批量清理其他分支、worktree 或远端引用
 
 ### 执行收尾脚本
@@ -245,4 +245,4 @@ python3 <本技能目录>/scripts/finish_pr.py --repo <仓库目录> --state <Gi
 
 ## PR 工具回归
 
-修改 PR 工具时运行[完整回归](../../../tests/)。分支同步、删除保护及中断恢复使用真实 Git 仓库，平台合并证据使用测试夹具，不将本地回归当作真实 GitHub CI 验收。
+修改 PR 工具时运行[完整回归](../../../../tests/)。分支同步、删除保护及中断恢复使用真实 Git 仓库，平台合并证据使用测试夹具，不将本地回归当作真实 GitHub CI 验收。
