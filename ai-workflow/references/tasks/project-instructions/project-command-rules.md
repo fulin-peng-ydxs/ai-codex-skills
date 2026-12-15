@@ -17,8 +17,8 @@
 | 技术栈 | 项目特有要求 |
 | --- | --- |
 | Java | 注明 JDK 要求，优先使用 `./mvnw` 或 `./gradlew`。项目要求使用 wrapper 时不得绕过。未强制且 wrapper 缺失或不可用时，核实全局工具版本及命令，不混写项目不支持的构建方式<br>服务启动注明经验证的 profile、端口及启停方式 |
-| Python | 沿用项目指定的解释器，注明 Python 版本要求、虚拟环境、测试路径及范围。已安装的依赖可用 `python -m pip check` 检查。使用 `unittest discover` 时核对子目录用例能否被发现，混用 `test_*.py` 与 `*_test.py` 时避免遗漏或重复执行<br>仅在项目已配置 Ruff 或声明其依赖时执行检查，`python -m build` 仅用于可打包且 `build` 可用或已声明的项目 |
-| Vue / Node | 注明 Node 版本要求，使用当前组件有效锁文件对应的包管理器。锁文件缺失或有多个候选时，对照 `packageManager`、工作区配置和 CI 核实，不因本机工具不同而切换<br>安装会重写锁文件或访问私有源时核对[授权范围](../task-execution/rules.md#授权处理)。注明经验证的开发服务器端口和代理行为，只有单独推荐生产预览时才验证预览命令 |
+| Python | 沿用项目指定的解释器，注明 Python 版本要求、虚拟环境、测试路径及范围。已安装的依赖可用 `python -m pip check` 检查。没有独立测试配置时，结合当前组件的依赖声明、测试用例和导入语句识别框架及路径，不沿用其他组件的测试依据。使用 `unittest discover` 时核对子目录用例能否被发现，混用 `test_*.py` 与 `*_test.py` 时避免遗漏或重复执行<br>仅在项目已配置 Ruff 或声明其依赖时执行 Ruff 检查，`python -m build` 仅用于可打包且 `build` 可用或已声明的项目 |
+| Vue / Node | 注明 Node 版本要求，使用当前组件有效锁文件对应的包管理器。锁文件缺失或有多个候选时，对照 `packageManager`、工作区配置和 CI 核实，不因本机工具不同而切换<br>依赖安装优先使用项目指定命令，或按锁文件使用 `npm ci`、`pnpm install --frozen-lockfile`、`yarn install --frozen-lockfile` 等。安装会重写锁文件或访问私有源时核对[授权范围](../task-execution/rules.md#授权处理)。注明经验证的开发服务器端口和代理行为，只有单独推荐生产预览时才验证预览命令 |
 
 ## 正式命令验证
 

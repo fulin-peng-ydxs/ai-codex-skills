@@ -11,7 +11,8 @@ python3 scripts/github_pr.py preflight OWNER/REPO --base TARGET
 ```
 
 - 同时检查传统分支保护和 rulesets、审批要求、普通 merge 和自动合并开关、源仓库推送权限。跨仓库使用 `--source-repository OWNER/FORK`，GitHub Enterprise 可传 `--hostname HOST`
-- 预检返回 `needs_attention` 时核实影响。403、含义不明的 404 等保留未核实，只有明确的 `Branch not protected` 才判传统保护不存在。仅合并能力缺失不阻止具备条件的 PR 创建
+- 预检返回 `needs_attention` 时核实影响。权限或策略未知、403、含义不明的 404 均保留未核实，不能当作没有保护。只有明确的 `Branch not protected` 才判传统保护不存在
+- 能力缺失时只暂停依赖步骤。仅合并能力缺失不阻止已具备条件的 PR 创建
 - SSH 只证明 Git 传输通道，API 登录另行核验；登录通过工具原生入口，不索取聊天中的令牌。
 - 需要审核时一次说明实际仓库要求、审批账号限制和平台操作；对话中的“已批准”不能代替 GitHub 审核记录。
 
@@ -66,7 +67,8 @@ python3 scripts/github_pr.py preflight OWNER/REPO --base TARGET
 ### 分支记录
 
 - 记录放在 `git rev-parse --path-format=absolute --git-common-dir` 所指目录内的 `codex/pr-push/`。PR 编号未知时可用目标仓库标识与工作分支标识组成稳定文件名，已有 `<仓库>-<PR编号>.json` 继续沿用。
-- 准备阶段使用 `version=1, phase=preparing`，`context` 先保存返回分支、upstream、保护 SHA、工作分支、目标远端引用和允许提交清单；提交并正常推送、核实远端 SHA 后补 `source_sha`，创建/复用 PR 后补 `pr_url`。
+- 准备阶段使用 `version=1, phase=preparing`，`context` 先保存返回分支、upstream、保护 SHA、工作分支、目标远端引用和允许提交清单 `allowed_commits`。
+- **首次推送成功并核实远端源 SHA 后，同步更新 `context` 中的 `source_sha` 和 `allowed_commits`。** 保留原清单，逐条补入本次已审阅并推送的提交 SHA。创建或复用 PR 后补 `pr_url`。开始等待前确认 `source_sha` 与远端源 SHA 一致且已在清单中。
 - 不得写入凭据或业务数据。返回身份及保护 SHA 始终不变；收尾字段示例见下方。
 
 ## 推送、PR 与真实修复轮次
@@ -105,7 +107,8 @@ CI 失败先通过 [诊断脚本](../../../scripts/github_pr.py) 取证，再决
 python3 scripts/github_pr.py diagnose PR_URL --expected-head VERIFIED_SOURCE_SHA
 ```
 
-- 同名或相同 dashboard URL 只作线索。核对源 SHA、app、事件、run ID、attempt 和失败步骤，只读阻塞项的相关日志。身份有歧义或 SHA 不符时保留未核实，已有失败须确认是否被新运行替代
+- 同名或相同 dashboard URL 只作线索。按检查名、源 SHA、app、事件、run ID、attempt 和当前或失败步骤关联结果，定位规划、依赖安装、实际执行或汇总阶段。依赖安装停滞不能报成正在执行测试。需要日志时只读阻塞项的相关片段
+- 身份有歧义、SHA 不符或证据不完整时记为未核实，已发现的失败继续保留。新 run 成功后，还须确认它是否替代原失败
 - 计划或检查绑定出错时，先查根因和修复授权，再决定定向修复或重跑。不得用盲目完整重跑、空提交、删除失败记录或更改检查状态促成合并。
 
 修复在同一源分支完成，复核累计差异和新提交后正常推送。远端确认成功后更新 `source_sha`、工作分支预期 SHA、`allowed_commits` 和已授权的验证范围；首次返回分支及其保护 SHA 不变。新一轮等待必须对应真实已审阅且已推送的源码变化，不能将网络重试、换查询方式或同 SHA 重跑视为新轮次。
@@ -119,7 +122,7 @@ python3 scripts/github_pr.py diagnose PR_URL --expected-head VERIFIED_SOURCE_SHA
 | 完成目标 | 等待条件 |
 | --- | --- |
 | `--completion merge`（默认） | 等待实际合并；即使返回 0，也须分别报告验证状态，不能宣称其余检查都通过。 |
-| `--completion validation --checks-scope all` | 同时要求合并与完整 CI/修复验收时，等待实际合并及范围内检查完成。`all` 指该 PR 源提交的检查，不扩展到随后 `main` 的新提交；还可用重复 `--run-id ID` 跟踪已核实的特定运行。原有必需失败不会因另指定 run 而被忽略。 |
+| `--completion validation --checks-scope all` | 同时要求合并与完整 CI/修复验收时，等待实际合并及范围内检查通过。`all` 指该 PR 源提交的检查，不扩展到随后 `main` 的新提交；还可用重复 `--run-id ID` 跟踪已核实的特定运行。原有必需失败不会因另指定 run 而被忽略。 |
 
 ```bash
 python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expected-base TARGET --repo REPO_DIRECTORY --state GIT_PRIVATE_STATE --ci-timeout-seconds 1800 --completion validation --checks-scope all --progress
@@ -149,7 +152,10 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 | 查询与通知 | 默认每 60 秒查询一次，按需调整 `--interval-seconds`。`--progress` 在状态、CI 步骤或阻塞变化时通知。改用事件监听时，唤醒后仍须读取真实状态，不延长预算 |
 | 自动合并 | 以本次查询的 `auto_merge_status` 为准。恢复后未取得新结果或 PR 查询失败时按未知处理 |
 | 合并与验证 | 分别核对 `merge_status`、合并提交及时间、`required_checks_status`、`additional_checks_status` 和 `validation_status`。CI 查询失败时保留已核实的 PR 状态，历史检查结果只适用于原范围及版本 |
-| 检查结果 | 检查通过不代表已合并。失败、取消、跳过、等待中、未报告及无法核实均不计通过。依赖安装停滞不能报成正在执行测试 |
+| 检查通过 `passed` | 未合并仍须等待，不能据此推断已合并 |
+| 失败或取消 `failed` | 未合并时必需或所选检查失败会停止等待，先诊断再决定修复或重跑。已合并时按完成目标判断 |
+| 检查不完整 `incomplete` | 如检查跳过。单凭此状态不结束未合并的等待，已合并且要求验证时说明缺少的执行证据 |
+| 等待中 `pending`、未报告 `not_reported`、无法核实 `unverified` | 均不计通过。要求验证时，在剩余预算内继续等待，遇连续查询失败等停止条件按下表处理 |
 
 | 退出码 | 含义与处理 |
 | --- | --- |
@@ -205,8 +211,8 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 - 工作区、暂存区及未跟踪文件须干净，当前分支只能是本次返回分支或工作分支。相关分支被其他 worktree 占用、源 SHA 变化或返回分支偏离已保存进度时停止
 - 切换或移动返回分支前核对最新 upstream，恢复时同样先核对。相等不动，落后仅快进。历史分叉或有未审阅的领先提交时停止，不 reset、rebase 或制造额外 merge commit
 - **原分支不是 PR 目标时，允许安全领先自身 upstream。** upstream 必须是原分支祖先，全部本地领先提交须在 `allowed_commits` 中，并已进入核实的 PR 合并提交。不把目标 main 强行合入原分支
-- 删除依据是本轮源提交已进入 PR 目标，不要求它是当前返回分支的祖先。使用收尾脚本及[删除保护钩子](../../../scripts/guard_branch_delete.py)，保留 Git 原生占用检查和仓库已有 Hook 的拒绝结果，不使用 `-D` 或底层引用强删，不改变持久 upstream
-- 收尾脚本在已核实的合并提交上创建专用 detached 验证 worktree，仅用于安全删除。**用户明确禁止创建 worktree 时不调用完整收尾脚本**。正常完成后用 Git 原生方式移除，遇改动、非预期 HEAD、锁定或身份不符时保留并报告。不批量清理其他分支、worktree 或远端引用
+- 删除依据是本轮源提交已进入 PR 目标，不要求它是当前返回分支的祖先。使用收尾脚本及[删除保护钩子](../../../scripts/guard_branch_delete.py)，保留 Git 原生 worktree 占用检查、事务内源 SHA 与占用复核及仓库已有引用事务 Hook 的拒绝结果，不使用 `-D` 或底层引用强删，不改变持久 upstream
+- 收尾脚本在已核实的合并提交上创建专用 detached 验证 worktree，仅用于安全删除。**用户明确禁止创建 worktree 时不调用完整收尾脚本**。正常完成后用 Git 原生方式移除，遇改动、非预期 HEAD、锁定或身份不符时保留并报告。记录和删除凭证保留为恢复依据，不批量清理其他分支、worktree 或远端引用
 
 ### 执行收尾脚本
 
