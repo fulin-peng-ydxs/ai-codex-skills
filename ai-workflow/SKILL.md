@@ -29,14 +29,14 @@ description: 适用条件：所有任务。默认单 Agent、普通反馈。可�
 遵守[任务执行要求](references/tasks/task-execution/rules.md)，结合用户要求、项目约定和实际操作，从[专项目录](references/tasks/)选读相应的 `rules.md` 和附属文档。涉及多个主题时组合使用，工作内容变化时补充相应专项
 
 - 开发时按需选用[需求闭环](references/tasks/requirement-closure/rules.md)、[开发方案](references/tasks/development-plan/rules.md)、[编码](references/tasks/coding-standards/rules.md)和[测试验证](references/tasks/testing-and-verification/rules.md)要求，涉及页面时结合[前端设计](references/tasks/frontend-design/rules.md)
-- 进行[业务审查](references/tasks/business-review/rules.md)或[代码审查](references/tasks/code-review/rules.md)时，同时对照受审对象适用的专项要求
+- 审查时，根据审查目标和实际对象选用[业务审查](references/tasks/business-review/rules.md)、[代码审查](references/tasks/code-review/rules.md)及相关专项要求
 
 ## 落实工作的要求
 
-制定方案、实施、审查和验收时沿用同一套要求。任务执行必须逐项落实以下要求：
+制定方案、实施、审查和验收时沿用同一套要求，按本次任务范围逐项落实。
 
-- 制定方案时，明确交付目标，结合实际情况和选择的专项要求确定做法和验收要求
-- 方案实施前，对照原始需求，审查执行方案内容是否合理或有没有遗漏的
-- 方案实施时，按确定的方案执行，结合实际情况调整。遵守适用的专项要求与项目约定，完成后对实际改动及影响进行全面自审
-- 实施完成后，对照原始要求与执行方案，检查实际结果是否满足对应的验收要求
-- 任务交付时，输出核心成果、关键查看入口，有缺口时说明未完成事项、影响及继续条件
+- 制定方案时，明确交付目标、改动范围和需要保留的内容，结合实际情况和选择的专项要求确定做法和验收要求
+- 方案实施前，对照原始需求，审查执行方案是否合理、有无遗漏
+- 方案实施时，按确定的方案执行，结合实际情况调整，遵守适用的专项要求与项目约定
+- 实施完成后，对实际改动及影响进行全面自审，并实际执行相应的测试。对照原始需求与执行方案，确认实际结果是否满足验收要求
+- 任务交付时，输出核心成果、关键查看入口，有缺口时说明未完成事项、影响及继续条件。开发任务还需说明实际改动、验证结果及需要另行执行的配置调整、数据变更和发布操作
