@@ -47,17 +47,22 @@ Codex 使用[注册脚本](../../../scripts/sync_project_mcp.py)发现候选、�
 
 ## Codex 注册及宿主差异
 
+### Codex
+
 Codex 从实际技能安装位置调用，`--project` 使用已核实的项目目录，`MCP_SERVER_NAME` 为本次项目声明中的实际候选名，按模式表追加参数：
 
 ```bash
 python3 "<本技能目录>/scripts/sync_project_mcp.py" --project "$PWD" --server "$MCP_SERVER_NAME"
 ```
 
-| 适用范围 | 注册要求 |
-| --- | --- |
-| Codex 候选范围 | 候选来自 `.mcp.json` 的 `mcpServers` 和 `.codex-mcp/*/run.sh`。`--server` 可重复指定，**仅当请求包含当前项目全部服务时才省略**。未找到指定候选时不回退到全量注册 |
-| Codex 配置更新 | 历史名称、去重、配置比较、备份及替换由注册脚本处理。不同服务共用启动命令不能据此合并，归属不唯一时先停止核实。保留 Codex 独有的超时、启停、审批等选项及无关注册 |
-| Claude 项目授权 | Claude 直接使用项目声明。<br>仅当请求包含免确认授权时，向已有项目 `.claude/settings.json` 的 `permissions.allow` 去重添加 `mcp__{实际服务名}__*`。保留已有设置，不改全局权限。文件不存在则不创建，说明需手动添加。通配项包含该服务的全部工具 |
+- **候选范围**　候选来自 `.mcp.json` 的 `mcpServers` 和 `.codex-mcp/*/run.sh`。`--server` 可重复指定，**仅当请求包含当前项目全部服务时才省略**。未找到指定候选时不回退到全量注册
+- **配置更新**　历史名称、去重、配置比较、备份及替换由注册脚本处理。不同服务共用启动命令不能据此合并，归属不唯一时先停止核实。保留 Codex 独有的超时、启停、审批等选项及无关注册
+
+### Claude
+
+Claude 直接使用项目声明。
+
+仅当请求包含免确认授权时，向已有项目 `.claude/settings.json` 的 `permissions.allow` 去重添加 `mcp__{实际服务名}__*`。保留已有设置，不改全局权限。文件不存在则不创建，说明需手动添加。通配项包含该服务的全部工具
 
 ## 协议握手、目标能力与宿主加载
 

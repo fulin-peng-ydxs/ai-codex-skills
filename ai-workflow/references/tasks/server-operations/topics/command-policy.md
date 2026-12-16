@@ -27,9 +27,10 @@ allow只决定动作是否免额外询问，不代表任意目标、秘密输出
 
 ## 配置格式与要求
 
-顶层仅有`version`、`targets`、`approval_ref`、`deny`和`scenarios`。版本为正整数；targets是精确的`{server_id,user}`对；approval_ref指向真实采用/批准来源，未采用时为null，不能伪造批准。场景只含`name`、`prefix`、`default`以及与默认行为相反的一张例外表。
-
-`prefix` 是实际命令的字面量参数前缀，不支持通配，可指定程序、已核实的管理入口或子入口。空前缀表示兜底场景。Docker 命令和 `prefix` 先按[Docker 参数规范化](#docker参数规范化)处理，再选参数前缀最长的唯一场景；不合并其他场景的例外，不依赖数组顺序。例外只匹配去掉prefix后的参数，因此Docker规则直接写`service update **`，不反复抄完整socket前缀。
+- **顶层配置**　顶层仅有`version`、`targets`、`approval_ref`、`deny`和`scenarios`。版本为正整数；targets是精确的`{server_id,user}`对；approval_ref指向真实采用/批准来源，未采用时为null，不能伪造批准。
+- **场景配置**　场景只含`name`、`prefix`、`default`以及与默认行为相反的一张例外表。
+- **前缀匹配**　`prefix` 是实际命令的字面量参数前缀，不支持通配，可指定程序、已核实的管理入口或子入口。空前缀表示兜底场景。Docker 命令和 `prefix` 先按[Docker 参数规范化](#docker参数规范化)处理，再选参数前缀最长的唯一场景；不合并其他场景的例外，不依赖数组顺序。
+- **例外匹配**　例外只匹配去掉prefix后的参数，因此Docker规则直接写`service update **`，不反复抄完整socket前缀。
 
 ## 通配写法
 
@@ -62,19 +63,31 @@ allow只决定动作是否免额外询问，不代表任意目标、秘密输出
 
 先读取`decision`和`reason`，不能仅凭退出码或ask决定发起命令确认。下表维护分类结果的处理入口；任务审批范围由[运维审批判定](../rules.md#审批判定)维护，Hook如何继续、确认或停止见[宿主接入](host-integration.md)。
 
+#### 禁止与异常
+
 | 结果或原因 | 下一动作 |
 | --- | --- |
 | `deny / deny-pattern` | 停止；普通任务批准不能覆盖共同禁止项 |
 | `ask / invalid-policy` | 恢复有效策略，重新核对deny后再判定；不得用单次命令确认绕过 |
 | `ask / target-not-covered` | 核实目标、账号及策略覆盖关系，再判定；不得把未登记目标视为已授权 |
 | `ask / unapproved-policy` | 核实真实采用/批准来源，按既有授权维护策略；不能用本次命令答复伪造策略采用来源 |
+| 未识别的结果或原因 | 停止并核对判定器与适配器版本，不能自行归入普通ask |
+
+#### 命令解析
+
+| 结果或原因 | 下一动作 |
+| --- | --- |
 | `ask / unsupported-shell`、`shell-expansion` | 展开并审阅完整动作，改为具体对象和可直接分类的单条命令后重新判定；不能可靠改写则停止并说明缺口 |
 | `ask / unsupported-docker-options` | 核对实际参数及解析器支持范围，存在等效受支持写法时重新判定；否则停止，不忽略参数或改动目标来获得放行 |
 | `ask / wrapped-command` | 按下方包装边界处理；当前Hook停止，不进入普通命令确认 |
+
+#### 确认与放行
+
+| 结果或原因 | 下一动作 |
+| --- | --- |
 | `ask / scenario-default`、`scenario-exception`、`scenario-not-covered` | 普通ask，进入[当次命令确认](host-integration.md#适配与命令确认) |
 | 旧格式的`ask / ask-pattern`、`unmatched` | 普通ask，进入[当次命令确认](host-integration.md#适配与命令确认)；不因此迁移策略 |
 | `allow` | 按[运维审批判定](../rules.md#审批判定)核对任务范围及变更方案批准后继续；不扩大对象、输出或采集范围 |
-| 未识别的结果或原因 | 停止并核对判定器与适配器版本，不能自行归入普通ask |
 
 ### 传输与包装边界
 
