@@ -11,7 +11,7 @@
 
 ## 审批判定
 
-**先处理禁止与异常。** 每次命令按[命令策略](topics/command-policy.md#判定结果与下一动作)核对分类及[传输与包装边界](topics/command-policy.md#传输与包装边界)。命令权限、任务批准和平台权限须同时满足。批准依据按[授权处理](../task-execution/rules.md#授权处理)判断
+**先处理禁止与异常。** 每次命令按[命令策略](topics/command-policy.md#判定结果与下一动作)核对分类及[传输与包装边界](topics/command-policy.md#传输与包装边界)。命令权限、任务批准和平台权限须同时满足。
 
 | 条件 | 决定与范围 |
 | --- | --- |
