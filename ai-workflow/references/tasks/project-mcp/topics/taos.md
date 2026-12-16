@@ -4,12 +4,12 @@
 
 默认服务名后缀为 `-taos-database`（如 `aiot-admin` → `aiot-taos-database`）。使用 RESTful JDBC，无需本地 TDengine 客户端；启动目录为项目 `.codex-mcp/taos-db-mcp/`：
 
-| 本目录模板 | 项目内相对启动目录的位置 |
+| 接入模板 | 项目内相对启动目录的位置 |
 | --- | --- |
-| [TaosDbMcpServer.java](templates/taos/TaosDbMcpServer.java) | `src/main/java/com/gzzn/mcp/taosdb/TaosDbMcpServer.java` |
-| [run.sh](templates/taos/run.sh) | `run.sh` |
+| [TaosDbMcpServer.java](../templates/taos/TaosDbMcpServer.java) | `src/main/java/com/gzzn/mcp/taosdb/TaosDbMcpServer.java` |
+| [run.sh](../templates/taos/run.sh) | `run.sh` |
 
-启动脚本内置本地 Maven 仓库的依赖路径，默认版本与路径以[启动脚本](templates/taos/run.sh)的 JAR 定义为准。下表说明覆盖变量及对应依赖；环境变量覆盖优先，实际版本不同时定位对应的运行 JAR（排除 sources/javadoc），按项目兼容性选择，覆盖值写入服务 `env`：
+启动脚本内置本地 Maven 仓库的依赖路径，默认版本与路径以[启动脚本](../templates/taos/run.sh)的 JAR 定义为准。下表说明覆盖变量及对应依赖；环境变量覆盖优先，实际版本不同时定位对应的运行 JAR（排除 sources/javadoc），按项目兼容性选择，覆盖值写入服务 `env`：
 
 | 覆盖变量 | 对应依赖 |
 | --- | --- |

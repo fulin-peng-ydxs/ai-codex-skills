@@ -4,10 +4,10 @@
 
 默认服务名后缀为 `-redis`（如 `aiot-admin` → `aiot-redis`）。启动目录为项目 `.codex-mcp/redis-mcp/`：
 
-| 本目录模板 | 项目内相对启动目录的位置 |
+| 接入模板 | 项目内相对启动目录的位置 |
 | --- | --- |
-| [RedisMcpServer.java](templates/redis/RedisMcpServer.java) | `src/main/java/com/gzzn/mcp/redis/RedisMcpServer.java` |
-| [run.sh](templates/redis/run.sh) | `run.sh` |
+| [RedisMcpServer.java](../templates/redis/RedisMcpServer.java) | `src/main/java/com/gzzn/mcp/redis/RedisMcpServer.java` |
+| [run.sh](../templates/redis/run.sh) | `run.sh` |
 
 纯 Java、内置 RESP 协议，无第三方 JAR。试编译在启动目录执行：
 

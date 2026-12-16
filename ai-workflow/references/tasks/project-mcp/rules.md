@@ -6,9 +6,9 @@
 
 | 服务 | 差异方法与模板 |
 | --- | --- |
-| 达梦 DM | [DM 接入](dm.md) |
-| Redis | [Redis 接入](redis.md) |
-| TDengine / TaoS | [TDengine 接入](taos.md) |
+| 达梦 DM | [DM 接入](topics/dm.md) |
+| Redis | [Redis 接入](topics/redis.md) |
+| TDengine / TaoS | [TDengine 接入](topics/taos.md) |
 
 ## 模式与副作用
 

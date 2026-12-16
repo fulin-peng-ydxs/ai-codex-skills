@@ -97,7 +97,7 @@ class HookTests(unittest.TestCase):
                 self.assertEqual(decision, hook.evaluate(self.event(remote), self.project)["decision"])
 
     def test_workspace_inventory_example_is_directly_consumable(self):
-        workspace = (ROOT/'references/tasks/server-operations/workspace.md').read_text()
+        workspace = (ROOT/'references/tasks/server-operations/topics/workspace.md').read_text()
         example = re.search(r'```yaml\n(.*?)\n```', workspace, re.DOTALL)
         self.assertIsNotNone(example, 'workspace must supply its inventory example')
         self.servers = yaml.safe_load(example.group(1))
