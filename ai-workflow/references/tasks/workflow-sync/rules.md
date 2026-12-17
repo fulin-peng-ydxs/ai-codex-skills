@@ -27,4 +27,4 @@
 
 ## AGENTS.md 同步到两端
 
-从包根 `AGENTS.md` 分别更新 Codex 的 `AGENTS.md`、Claude 的 `CLAUDE.md`。将导航链接适配为对应端实际已安装的 `ai-workflow/SKILL.md` 路径，其他内容合理则不改。入口只保留导航，正文仍在工作流包维护。
+从包根 `AGENTS.md` 分别更新 Codex 的 `AGENTS.md`、Claude 的 `CLAUDE.md`。将导航链接适配为对应端实际已安装的 `ai-workflow/SKILL.md` 路径，其他内容合理则不改。

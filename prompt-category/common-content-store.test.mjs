@@ -4,7 +4,7 @@ import { mergeCommonContents } from './common-content-store.mjs';
 import { validateStore, migrateStore } from './schema.mjs';
 
 test('old stores remain valid and independent library entries validate at the import boundary', () => {
-  const store = { version: 2, nodes: [] };
+  const store = { version: 3, prompts: [] };
   assert.equal(validateStore(store), store);
   const entry = { id: 'file', name: '项目说明', content: 'README.md\n第二行 🌱' };
   assert.deepEqual(migrateStore({ ...store, commonContents: [entry] }).commonContents, [entry]);
@@ -42,6 +42,6 @@ test('content lists preserve item boundaries, order and independent copies acros
   list.content[0] = 'changed';
   assert.equal(merged[1].content[0], 'a');
   for (const content of [[], [null], ['a', ' '], [['x']], ['a'.repeat(99999), 'b']]) {
-    assert.throws(() => validateStore({ version: 2, nodes: [], commonContents: [{ ...legacy, content }] }), /常用内容/);
+    assert.throws(() => validateStore({ version: 3, prompts: [], commonContents: [{ ...legacy, content }] }), /常用内容/);
   }
 });

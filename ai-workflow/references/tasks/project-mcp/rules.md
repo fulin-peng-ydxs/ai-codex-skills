@@ -41,7 +41,7 @@ Codex 使用[注册脚本](../../../scripts/sync_project_mcp.py)发现候选、�
 ## 创建实现与项目声明
 
 - 优先复用项目已有实现，路径占用、实现不完整或参数不兼容时按授权修复，不用模板覆盖整个目录
-- 需要创建时按类型模板生成项目实例，启动入口放在 `.codex-mcp/<类型>/run.sh`。三类 Java 模板按对应目录复制源码与 `run.sh`，创建 `build/classes/`，给 `run.sh` 执行权限，使用 JDK 8+ 及对应依赖试编译
+- 新建实例使用对应类型模板，启动入口为可执行的 `.codex-mcp/<类型>/run.sh`。三类 Java 模板保留源码与启动脚本，核实 JDK 8+ 及依赖下能编译启动。
 - 没有模板或现有模板缺少所需能力时，按实际依赖补足工具及 stdio MCP 入口，至少支持初始化和工具发现。连接信息与源码分离，限制可执行操作，标准输出只用于协议。验证通过后按[保存可复用模板](#保存可复用模板)维护
 - 合并 `.mcp.json` 的 `mcpServers`，缺失文件才创建。`command` 使用项目启动脚本绝对路径，`env` 合并连接参数及必要依赖覆盖值，保留其他服务、无关字段和有效选项
 
@@ -72,14 +72,7 @@ Claude 直接使用项目声明。
 | 目标连接与能力 | 三类服务的接入还需用同一启动配置调用 `health_check({})` 验证真实连接。新类型有健康检查时优先使用。按需选取最小无副作用调用，验证所需工具确实能访问目标对象并返回预期结果。不试写业务数据 |
 | 宿主加载 | 直接 stdio 检查不能证明宿主已加载。`env_vars` 的传递及 `experimental_environment` 的生效须在对应宿主核实 |
 
-已加载的工具可直接调用。尚未加载时，从 `.mcp.json` 读取该服务的 `command`、`args`、`cwd` 和环境，以 stdio 启动。以下为模板支持的请求，每行一个 JSON 对象，收到前序成功响应后再继续
-
-```jsonl
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"project-mcp-check","version":"1"}}}
-{"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"health_check","arguments":{}}}
-```
+已加载时直接调用。未加载时沿用 `.mcp.json` 中的 `command`、`args`、`cwd` 和环境，以 stdio 验证。三类模板使用逐行 JSON-RPC，按 `initialize`（协议 `2024-11-05`）、`notifications/initialized`、`tools/list`、`tools/call` 的顺序验证，前一请求成功后再继续。
 
 按请求 ID 核对协议错误、工具 `isError` 和健康结果，初始化通知无响应。设置超时并回收本次进程与管道，不停止用户已有服务。只显示参数数量，不回显环境变量值、服务错误正文或原始日志
 

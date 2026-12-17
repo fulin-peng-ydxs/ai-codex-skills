@@ -11,7 +11,7 @@ async function checkVersion() {
       const stable = previous === version;
       previous = version;
       if (stable && version && version !== initial &&
-          window.dispatchEvent(new Event('prompt-flow-reload', { cancelable: true }))) {
+          window.dispatchEvent(new Event('prompt-studio-reload', { cancelable: true }))) {
         location.reload();
         return;
       }

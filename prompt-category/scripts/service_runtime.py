@@ -55,8 +55,8 @@ def launch_service(command, *, cwd, env, log):
             )
         return child.pid, lambda: _stop_child(child)
 
-    label = f"local.prompt-flow.server.{uuid.uuid4().hex}"
-    with tempfile.TemporaryDirectory(prefix="prompt-flow-service-") as directory:
+    label = f"local.prompt-category.server.{uuid.uuid4().hex}"
+    with tempfile.TemporaryDirectory(prefix="prompt-category-service-") as directory:
         envelope = Path(directory) / "environment.json"
         state = Path(directory) / "started.json"
         _write_private(envelope, {

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { renderMarkdown } from './public/markdown.mjs';
 
 test('guide preview renders headings, lists, emphasis and repository references', () => {
-  const html = renderMarkdown('# AI 场景使用指南\n\n## 简单任务\n\n直接描述需求。\n\n## 专项任务\n\n[提示词工作台](prompt-flow/README.md)\n\n## 复杂任务\n\n- **核心工作必须协作**：按流程推进。');
+  const html = renderMarkdown('# AI 场景使用指南\n\n## 简单任务\n\n直接描述需求。\n\n## 专项任务\n\n[提示词工作台](prompt-category/README.md)\n\n## 复杂任务\n\n- **核心工作必须协作**：按流程推进。');
   assert.match(html, /<h1>AI 场景使用指南<\/h1>/);
   assert.equal((html.match(/<h2>/g) || []).length, 3);
   assert.match(html, /<ul>/);
   assert.match(html, /<strong>核心工作必须协作<\/strong>/);
-  assert.match(html, /<code>prompt-flow\/README.md<\/code>/);
+  assert.match(html, /<code>prompt-category\/README.md<\/code>/);
 });
 
 test('guide preview escapes HTML and prevents unsafe link schemes', () => {

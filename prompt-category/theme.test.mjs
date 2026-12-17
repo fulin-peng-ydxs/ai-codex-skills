@@ -7,9 +7,10 @@ const source = await readFile(new URL('./public/theme.js', import.meta.url), 'ut
 
 // Run the shipped first-paint script against controlled browser event boundaries.
 // Visual appearance and native radio interaction are verified in the browser.
-function browser({ saved = null, palette = null, dark = false, denied = false, mediaAvailable = true } = {}) {
-  const storage = new Map(saved === null ? [] : [['prompt-flow-theme', saved]]);
-  if (palette !== null) storage.set('prompt-flow-palette', palette);
+function browser({ legacy = {}, saved = null, palette = null, dark = false, denied = false, mediaAvailable = true } = {}) {
+  const storage = new Map(saved === null ? [] : [['prompt-category-theme', saved]]);
+  if (palette !== null) storage.set('prompt-category-palette', palette);
+  for (const [suffix, value] of Object.entries(legacy)) storage.set(`prompt-flow-${suffix}`, value);
   const listeners = new Set();
   const windowEvents = {};
   const documentEvents = {};
@@ -58,7 +59,7 @@ function browser({ saved = null, palette = null, dark = false, denied = false, m
       assert.match(button['aria-label'], /点击切换/);
     },
     system(value) { media.matches = value; [...listeners].forEach((handler) => handler()); },
-    sync(value, key = 'prompt-flow-theme') { windowEvents.storage({ key, newValue: value }); },
+    sync(value, key = 'prompt-category-theme') { windowEvents.storage({ key, newValue: value }); },
   };
 }
 
@@ -79,11 +80,11 @@ test('manual intent persists, detaches system listener, and survives refresh', (
   const page = browser();
   page.mount();
   page.choose('dark');
-  assert.equal(page.storage.get('prompt-flow-theme'), 'dark');
+  assert.equal(page.storage.get('prompt-category-theme'), 'dark');
   assert.equal(page.listeners.size, 0);
   page.system(false);
   assert.equal(page.root.dataset.theme, 'dark');
-  const reloaded = browser({ saved: page.storage.get('prompt-flow-theme'), dark: false });
+  const reloaded = browser({ saved: page.storage.get('prompt-category-theme'), dark: false });
   assert.equal(reloaded.root.dataset.theme, 'dark');
   page.choose('light');
   page.system(true);
@@ -127,9 +128,9 @@ test('palette restores before paint and persists without changing appearance mod
   assert.equal(page.paletteName.textContent, '深空紫');
   page.choosePalette('mist');
   assert.equal(page.root.dataset.themeMode, 'dark');
-  assert.equal(page.storage.get('prompt-flow-palette'), 'mist');
+  assert.equal(page.storage.get('prompt-category-palette'), 'mist');
   page.choosePalette('purple');
-  const reload = browser({ saved: page.storage.get('prompt-flow-theme'), palette: page.storage.get('prompt-flow-palette') });
+  const reload = browser({ saved: page.storage.get('prompt-category-theme'), palette: page.storage.get('prompt-category-palette') });
   assert.equal(reload.root.dataset.palette, 'purple');
   page.choose('light');
   assert.equal(page.root.dataset.palette, 'purple');
@@ -139,7 +140,7 @@ test('palette restores before paint and persists without changing appearance mod
 test('palette sync, invalid preferences and storage denial keep controls usable', () => {
   assert.equal(browser({ palette: 'invalid' }).root.dataset.palette, 'mist');
   const page = browser({ dark: true }); page.mount();
-  page.sync('purple', 'prompt-flow-palette');
+  page.sync('purple', 'prompt-category-palette');
   assert.equal(page.paletteName.textContent, '深空紫');
   assert.equal(page.root.dataset.themeMode, 'system');
   page.system(false);
@@ -163,4 +164,20 @@ test('palette sync, invalid preferences and storage denial keep controls usable'
   page.options[0].keydown({key: 'ArrowDown', preventDefault() { prevented = true; }});
   assert.equal(prevented, true);
   assert.equal(page.options[1].focused, true);
+});
+
+test('migrates legacy preferences before first paint without overwriting newer values', () => {
+  const legacy = {
+    theme: 'dark', palette: 'purple', collapsed: '["开发"]', 'collapsed-nodes': '["a"]',
+    'prompt-view': 'edit', 'last-common-selection': '{"id":"a"}',
+    'sidebar-width': '330', 'editor-ratio': '55',
+  };
+  const page = browser({ legacy });
+  assert.equal(page.root.dataset.themeMode, 'dark');
+  for (const [suffix, value] of Object.entries(legacy)) {
+    assert.equal(page.storage.get(`prompt-category-${suffix}`), value);
+  }
+  const updated = browser({ legacy, saved: 'light', palette: 'mist' });
+  assert.equal(updated.root.dataset.themeMode, 'light');
+  assert.equal(updated.storage.get('prompt-category-palette'), 'mist');
 });

@@ -1,0 +1,49 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { migrateStore, validateStore } from './schema.mjs';
+test('legacy flows become distinct categories with all node and prompt data retained', () => {
+  const old = { version: 1, categories: ['旧分组'], flows: [
+    { id: 'f1', name: '开发', description: '', category: '旧分组', color: 'blue', nodes: [
+      { id: 'n1', name: '需求', description: '描述', prompts: [{ id: 'p1', name: '第一版', content: '{{主题}}' }, { id: 'p2', name: '第二版', content: '保留正文' }] },
+      { id: 'n2', name: '实现', description: '', prompts: [] },
+    ] },
+    { id: 'f2', name: '开发', description: '', color: 'green', nodes: [] },
+  ] };
+  const snapshot = structuredClone(old);
+  const next = migrateStore(old);
+  assert.deepEqual(old, snapshot);
+  assert.deepEqual(next.categories, ['开发', '开发 (2)']);
+  assert.deepEqual(next.categoryOrder, ['开发', '开发 (2)', '']);
+  assert.deepEqual(next.prompts.map(p => [p.id, p.name, p.content]), [
+    ['n1', '需求 · 第一版', '{{主题}}'], ['p2', '需求 · 第二版', '保留正文'], ['n2', '实现', ''],
+  ]);
+  assert.equal(next.prompts[1].description, '描述');
+  assert.equal(next.prompts[0].category, '开发');
+  assert.equal(migrateStore(next), next);
+  assert.equal(validateStore(next), next);
+});
+
+test('v2 splits siblings, retains links and variables, and v3 rejects nested prompts', () => {
+  const base = { color: 'blue', description: '', category: '开发' };
+  const variables = { variableValues: { x: '初始' }, previewVariableValues: { x: '' }, variableHeights: { x: 180 } };
+  const old = { version: 2, nodes: [
+    { ...base, id: 'child', parentId: 'root', name: '下级', prompts: [] },
+    { ...base, id: 'root', name: '任务', prompts: [
+      { id: 'a', name: '默认', content: '第一条' },
+      { id: 'b', name: '草稿', content: '{{x}}', ...variables },
+    ] },
+  ] };
+  const snapshot = structuredClone(old);
+  const result = migrateStore(old);
+  assert.deepEqual(old, snapshot);
+  assert.equal(result.version, 3);
+  assert.deepEqual(result.prompts.map(p => p.id), ['child', 'root', 'b']);
+  assert.equal(result.prompts[0].parentId, 'root');
+  assert.equal(result.prompts[1].name, '任务');
+  assert.deepEqual(JSON.parse(JSON.stringify(result.prompts[2])), {
+    ...base, id: 'b', name: '任务 · 草稿', content: '{{x}}', ...variables,
+  });
+  result.prompts[0].prompts = [];
+  assert.throws(() => validateStore(result), /一份正文/);
+  assert.throws(() => validateStore(old), /v3/);
+});

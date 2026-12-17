@@ -12,12 +12,12 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Exercise the shipped shell entry in a separate checkout and data directory.
 test('service script lifecycle, PID protection, conflicts and graceful save', { timeout: 90000 }, async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'prompt-flow-service-'));
+  const directory = await mkdtemp(join(tmpdir(), 'prompt-category-service-'));
   for (const path of ['start.sh', 'scripts', 'server.mjs', 'schema.mjs', 'category-store.mjs', 'node-store.mjs', 'common-content-store.mjs', 'public']) {
     await cp(join(root, path), join(directory, path), { recursive: true });
   }
   await mkdir(join(directory, 'data'));
-  await writeFile(join(directory, 'data/workflows.json'), JSON.stringify({ version: 2, nodes: [] }));
+  await writeFile(join(directory, 'data/categories.json'), JSON.stringify({ version: 3, prompts: [] }));
   const occupied = http.createServer((req, res) => res.end('other service'));
   await new Promise((resolve) => occupied.listen(0, '127.0.0.1', resolve));
   const occupiedPort = occupied.address().port;
@@ -49,7 +49,7 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     assert.equal(Number(execFileSync('ps', ['-p', String(parent), '-o', 'ppid='], { encoding: 'utf8' }).trim()), 1,
       'service supervisor must be created by launchd');
     const job = execFileSync('/bin/launchctl', ['list'], { encoding: 'utf8' }).split('\n')
-      .find((line) => line.startsWith(`${parent}\t`) && line.includes('local.prompt-flow.server.'));
+      .find((line) => line.startsWith(`${parent}\t`) && line.includes('local.prompt-category.server.'));
     assert.ok(job, 'supervisor must be registered as our transient launchd job');
     jobs.push(job.split('\t').at(-1));
   };
@@ -72,7 +72,7 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     const version = async () => (await (await fetch(`http://127.0.0.1:${port}/api/code-version`)).json()).version;
     const initialVersion = await version();
     assert.match(await (await fetch(`http://127.0.0.1:${port}/`)).text(), new RegExp(initialVersion));
-    await writeFile(join(directory, 'data/workflows.json'), JSON.stringify({ version: 2, nodes: [] }, null, 2));
+    await writeFile(join(directory, 'data/categories.json'), JSON.stringify({ version: 3, prompts: [] }, null, 2));
     assert.equal(await version(), initialVersion);
     await writeFile(join(directory, 'public/style.css'), '/* refresh */', { flag: 'a' });
     const pageVersion = await version();
@@ -99,7 +99,7 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     verifyLaunchd((await state()).pid);
 
     const current = await (await fetch(`http://127.0.0.1:${port}/api/store`)).json();
-    const saved = { version: 2, nodes: [{ id: 'saved', name: '停服期间完成保存', description: '', color: 'blue', prompts: [] }] };
+    const saved = { version: 3, prompts: [{ id: 'saved', name: '停服期间完成保存', description: '', color: 'blue', content: '' }] };
     const body = JSON.stringify({ revision: current.revision, data: saved });
     const previousStops = (await readFile(join(directory, 'logs/server.log'), 'utf8')).split('正在停止').length;
     let request;
@@ -125,7 +125,7 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     assert.equal(await response, 200);
     assert.ok(observedStop, 'must observe this stop signal before finishing the save request');
     assert.equal((await stopping).code, 0);
-    assert.deepEqual(JSON.parse(await readFile(join(directory, 'data/workflows.json'), 'utf8')), saved);
+    assert.deepEqual(JSON.parse(await readFile(join(directory, 'data/categories.json'), 'utf8')), saved);
     assert.match(await check(['stop']), /未运行/);
     await check();
     process.kill((await state()).pid, 'SIGSTOP');
@@ -135,10 +135,10 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     await writeFile(join(directory, 'logs/server-runtime.json'), JSON.stringify({ pid: process.pid, started: 'stale', command: 'node', port }));
     assert.match(await check(['stop']), /未运行/);
     process.kill(process.pid, 0);
-    await writeFile(join(directory, 'data/workflows.json'), '{broken');
+    await writeFile(join(directory, 'data/categories.json'), '{broken');
     assert.equal((await run()).code, 1);
     assert.match(await check(['status']), /未运行/);
-    assert.equal(await readFile(join(directory, 'data/workflows.json'), 'utf8'), '{broken');
+    assert.equal(await readFile(join(directory, 'data/categories.json'), 'utf8'), '{broken');
   } finally {
     await run(['stop', '--force']);
     occupied.closeAllConnections();

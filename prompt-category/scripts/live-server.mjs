@@ -9,7 +9,7 @@ export function serve(entry, createApp, dependencies) {
     const port = Number(process.env.PORT || 4173);
     parentPort.on('message', command => {
       if (command === 'start') {
-        server.listen(port, '127.0.0.1', () => console.log(`Prompt Flow · http://127.0.0.1:${port}`));
+        server.listen(port, '127.0.0.1', () => console.log(`Prompt Studio · http://127.0.0.1:${port}`));
       } else if (command === 'stop') {
         server.close(() => parentPort.close());
         server.closeIdleConnections();

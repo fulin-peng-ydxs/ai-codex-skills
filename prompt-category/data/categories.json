@@ -1,0 +1,137 @@
+{
+  "version": 3,
+  "categoryOrder": [
+    "开发任务",
+    "配置环境",
+    ""
+  ],
+  "categories": [
+    "配置环境",
+    "开发任务",
+    "优化agent",
+    "文档审查",
+    "前端处理"
+  ],
+  "commonContents": [
+    {
+      "id": "81ca5325-efbe-4856-9dd7-cf4fb6344b2e",
+      "name": "AI约束文件",
+      "content": [
+        "AGENTS.md、CLAUDE.md、README.md",
+        "DESIGN.md"
+      ]
+    },
+    {
+      "id": "fa249f65-4302-4382-8df2-8073720a9c6b",
+      "name": "操作范围",
+      "content": [
+        "当前改动",
+        "项目整体",
+        "ai-workflow",
+        "长期文档",
+        "所有文档"
+      ]
+    }
+  ],
+  "prompts": [
+    {
+      "id": "678b1d29-ffb9-413c-b63f-0f425ba9023f",
+      "name": "生成基础约束文件 · 生成通用约束文件",
+      "description": "按指定范围生成 AGENTS.md、README.md 等项目文档",
+      "color": "blue",
+      "category": "配置环境",
+      "content": "按照zhua依次生成这个项目的{{name}}文件",
+      "variableHeights": {
+        "审查对象及范围": 96
+      },
+      "variableValues": {
+        "审查对象及范围": "",
+        "name": "DESIGN.md"
+      }
+    },
+    {
+      "id": "90d5b053-c32d-4161-8fde-f08aaa35fa6c",
+      "name": "MCP配置生成",
+      "description": "接入项目所需要的MCP能力",
+      "color": "blue",
+      "category": "配置环境",
+      "content": ""
+    },
+    {
+      "id": "f632e25e-b496-4e81-bd0d-10364d932903",
+      "name": "需求闭环 · 需求闭环交叉审查",
+      "description": "",
+      "color": "green",
+      "category": "开发任务",
+      "content": ""
+    },
+    {
+      "id": "cdc5cb82-89a9-4930-8f6d-ee8e08cf7f89",
+      "name": "开发方案 · 开发方案交叉审查",
+      "description": "",
+      "color": "green",
+      "category": "开发任务",
+      "content": ""
+    },
+    {
+      "id": "eb6b7b22-a2f1-4afe-bb0f-2006bc4c2812",
+      "name": "开发实施 · 总体实施",
+      "description": "",
+      "color": "green",
+      "category": "开发任务",
+      "content": ""
+    },
+    {
+      "id": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "name": "结果验收 · 1.结果交叉验证",
+      "description": "",
+      "color": "green",
+      "category": "开发任务",
+      "content": ""
+    },
+    {
+      "id": "1ee9fbe2-eed8-4050-aa6e-7e9b61aa03af",
+      "name": "结果验收 · 2.代码交叉验证",
+      "description": "",
+      "color": "green",
+      "category": "开发任务",
+      "content": ""
+    },
+    {
+      "id": "da33b71e-3b17-410e-b567-2d9c3d6e8d03",
+      "name": "结果验收 · 3.功能开发报告",
+      "description": "",
+      "color": "green",
+      "category": "开发任务",
+      "content": ""
+    },
+    {
+      "id": "3e750cbd-6c86-4c91-99e6-36857ad05fb1",
+      "name": "结果验收 · 4.业务交叉审查",
+      "description": "",
+      "color": "green",
+      "category": "开发任务",
+      "content": ""
+    },
+    {
+      "id": "4fae3065-3159-4f6b-acba-abad9d7beea5",
+      "name": "前端专项 · 规范交叉审查",
+      "description": "",
+      "color": "green",
+      "category": "开发任务",
+      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "content": "审查 {{range}}  的前端\n\nDESIGN.md 等前端规范是否正确\n没有遵守前端的规范、没有统一规范，使用私有规范的、有统一规范，但私有实现的",
+      "variableValues": {
+        "range": "当前改动"
+      }
+    },
+    {
+      "id": "9ec3cd3b-ff0e-4d63-8522-ce3232013f4a",
+      "name": "编排审查",
+      "description": "",
+      "color": "blue",
+      "category": "文档审查",
+      "content": "对 {{target}} 进行文档审查，以全局{{rule}}“文档编写”专项为主要判断依据，覆盖{{range}}\n\n重点：规范本身是否正确、职责重复、规则冲突、表达啰嗦且不够通俗易懂、流水账记录、内容归属及编排不合理等问题\n\n按问题类型分轮审查，每轮覆盖全部相关文档，结合全文语义及跨文档关联进行判断，不以关键词匹配、结构扫描或局部抽查代替实质审查。发现问题后同步排查同类问题，最后交叉复核，说明各轮覆盖情况、未验证内容及遗漏风险"
+    }
+  ]
+}

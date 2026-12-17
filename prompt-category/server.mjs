@@ -3,7 +3,7 @@ import { readFile, writeFile, rename, mkdir, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateStore } from './schema.mjs';
+import { migrateStore, validateStore } from './schema.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const maxBytes = 5 * 1024 * 1024;
@@ -33,15 +33,21 @@ async function codeVersion() {
 }
 
 // A single server owns these resources. Writes are serialized and atomically replace each file.
-export function createApp({ dataFile = join(root, 'data/workflows.json'), guideFile = join(dirname(dataFile), 'guide.json') } = {}) {
+export function createApp({ dataFile = join(root, 'data/categories.json'), guideFile = join(dirname(dataFile), 'guide.json') } = {}) {
   let queue = Promise.resolve();
   const send = (res, status, value) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(value));
   };
-  const read = async () => {
+  const read = async (beforeWrite = false) => {
     const text = await readFile(dataFile, 'utf8');
-    return { data: validateStore(JSON.parse(text)), revision: revision(text) };
+    const source = JSON.parse(text);
+    const result = { data: migrateStore(source), revision: revision(text) };
+    // 只在首次覆盖旧格式时备份，读取和健康检查均不改动磁盘。
+    if (beforeWrite && source.version !== 3) {
+      result.backup = { path: `${dataFile}.v${source.version}-${Date.now()}.bak`, text };
+    }
+    return result;
   };
   // The guide has its own workspace data file and revision, separate from ordinary nodes.
   const readGuide = async () => {
@@ -64,7 +70,7 @@ export function createApp({ dataFile = join(root, 'data/workflows.json'), guideF
       }
       if (path === '/api/health' && req.method === 'GET') {
         await read();
-        return send(res, 200, { service: 'prompt-flow', pid: process.pid, ready: true });
+        return send(res, 200, { service: 'prompt-category', pid: process.pid, ready: true });
       }
       const isGuide = path === '/api/guide';
       const isResource = isGuide || path === '/api/store';
@@ -89,29 +95,30 @@ export function createApp({ dataFile = join(root, 'data/workflows.json'), guideF
           return send(res, 400, { error: error.message });
         }
         const write = queue.then(async () => {
-          const current = await readResource();
+          const current = await readResource(true);
           if (payload.revision !== current.revision) {
             send(res, 409, { error: isGuide ? '使用指南已被其他窗口或编辑器修改。请先下载指南，再重新加载。' : '文件已被其他窗口修改。请先导出当前草稿，再重新加载。' });
             return;
           }
           // Normalize storage to the documented hierarchy; unknown import fields are ignored.
           const clean = isGuide ? { version: 1, content: payload.content } : {
-            version: 2,
+            version: 3,
             ...(payload.data.categoryOrder !== undefined ? { categoryOrder: payload.data.categoryOrder } : {}),
             ...(payload.data.categories !== undefined ? { categories: payload.data.categories } : {}),
             ...(payload.data.commonContents !== undefined ? { commonContents: payload.data.commonContents.map(({ id, name, content }) => ({ id, name, content })) } : {}),
-            nodes: payload.data.nodes.map(({ id, name, description, color, category, parentId, prompts }) => ({
+            prompts: payload.data.prompts.map(({ id, name, description, color, category, parentId, content, variableValues, previewVariableValues, variableHeights }) => ({
               id, name, description, color,
               ...(category !== undefined ? { category } : {}),
               ...(parentId !== undefined ? { parentId } : {}),
-              prompts: prompts.map(({ id, name, content, variableValues, previewVariableValues, variableHeights }) => ({
-                id, name, content, variableHeights, variableValues, previewVariableValues,
-              })),
+              content, variableHeights, variableValues, previewVariableValues,
             })),
           };
           const text = JSON.stringify(clean, null, 2) + '\n';
           const target = isGuide ? guideFile : dataFile;
           await mkdir(dirname(target), { recursive: true });
+          if (current.backup) {
+            await writeFile(current.backup.path, current.backup.text, { flag: 'wx', mode: 0o600 });
+          }
           await writeFile(`${target}.tmp`, text, { mode: 0o600 });
           await rename(`${target}.tmp`, target);
           send(res, 200, { revision: revision(text) });

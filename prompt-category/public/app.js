@@ -2,15 +2,16 @@ import { validateStore, migrateStore } from '/schema.mjs';
 import { renderMarkdown } from '/markdown.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
-import { nextPromptName, MAX_NODE_PROMPTS, transferPrompt, indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
+import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const paths = {
   document: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>',
-  flow: '<rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/><path d="M9 6h6a3 3 0 0 1 3 3v6M6 9v6a3 3 0 0 0 3 3h6"/>',
+  node: '<rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/><path d="M9 6h6a3 3 0 0 1 3 3v6M6 9v6a3 3 0 0 0 3 3h6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   edit: '<path d="m14 5 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14v6Z"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>',
   minus: '<path d="M5 12h14"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>',
@@ -19,7 +20,7 @@ const paths = {
   right: '<path d="m10 6 6 6-6 6"/>',
   variable: '<path d="M8 3H6a2 2 0 0 0-2 2v4l-2 3 2 3v4a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v4l2 3-2 3v4a2 2 0 0 1-2 2h-2M10 12h4"/>',
 };
-const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.flow}</svg>`;
+const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.node}</svg>`;
 const iconButton = (action, label, glyph, disabled = false) => `<button class="icon-button" data-action="${action}" title="${label}" aria-label="${label}" ${disabled ? 'disabled' : ''}>${icon(glyph)}</button>`;
 const id = () => crypto.randomUUID();
 let data = null;
@@ -31,35 +32,34 @@ let workspaceView = 'guide';
 let commonSearch = '';
 const commonContents = () => data?.commonContents || [];
 let guideView = 'preview';
-let nodeId, promptId;
+let nodeId;
 const collapsedCategories = new Set();
-try { for (const name of JSON.parse(localStorage.getItem('prompt-flow-collapsed') || '[]')) collapsedCategories.add(name); } catch {}
+try { for (const name of JSON.parse(localStorage.getItem('prompt-category-collapsed') || '[]')) collapsedCategories.add(name); } catch {}
 const collapsedNodes = new Set();
-try { for (const id of JSON.parse(localStorage.getItem('prompt-flow-collapsed-nodes') || '[]')) collapsedNodes.add(id); } catch {}
+try { for (const id of JSON.parse(localStorage.getItem('prompt-category-collapsed-nodes') || '[]')) collapsedNodes.add(id); } catch {}
 function saveCollapsedNodes() {
-  try { localStorage.setItem('prompt-flow-collapsed-nodes', JSON.stringify([...collapsedNodes])); } catch {}
+  try { localStorage.setItem('prompt-category-collapsed-nodes', JSON.stringify([...collapsedNodes])); } catch {}
 }
 
 function saveCollapsedCategories() {
-  try { localStorage.setItem('prompt-flow-collapsed', JSON.stringify([...collapsedCategories])); } catch {}
+  try { localStorage.setItem('prompt-category-collapsed', JSON.stringify([...collapsedCategories])); } catch {}
 }
 
 function revealNode(id) {
-  const item = data.nodes.find((entry) => entry.id === id);
-  collapsedCategories.delete(flowCategory(item));
-  for (const ancestor of nodeAncestors(data.nodes, id)) collapsedNodes.delete(ancestor.id);
+  const item = data.prompts.find((entry) => entry.id === id);
+  collapsedCategories.delete(categoryName(item));
+  for (const ancestor of nodeAncestors(data.prompts, id)) collapsedNodes.delete(ancestor.id);
   saveCollapsedNodes();
   saveCollapsedCategories();
 }
-const flowCategory = categoryName;
 const categories = () => categoryNames(data);
 const categoryGroups = () => {
-  const names = new Set([...categories(), ...(data.nodes.some((entry) => !flowCategory(entry)) ? [''] : [])]);
+  const names = new Set([...categories(), ...(data.prompts.some((entry) => !categoryName(entry)) ? [''] : [])]);
   return [...new Set([...(data.categoryOrder || []).filter((name) => names.has(name)), ...names])];
 };
 let saveTimer, toastTimer;
 // 只记住主动选择的模式，查看 JSON 和新建时自动进入编辑都只是临时切换。
-const promptViewKey = 'prompt-flow-prompt-view';
+const promptViewKey = 'prompt-category-prompt-view';
 let preferredView = 'preview';
 try {
   if (localStorage.getItem(promptViewKey) === 'edit') preferredView = 'edit';
@@ -76,24 +76,26 @@ function selectPromptView(mode) {
   } catch {
     notify('浏览器无法保存视图偏好，本次选择仅在当前页面有效');
   }
-  render();
+  render({ keepSidebar: true });
+  if (mode === 'edit') $('#prompt-content').focus({ preventScroll: true });
 }
 
-let promptTabsObserver;
 let variableResizeObserver;
-let cleanupPromptDrag;
-let cleanupFlowDrag;
+let editorResizeObserver;
+// 视图切换会重建编辑区。按提示词对象保存浏览位置，删除后随对象一起释放。
+const positions = new WeakMap();
+let rememberEditorPosition;
+let cleanupNodeDrag;
 let cleanupCategoryDrag;
 let modalSubmit = null;
 
-const node = () => data?.nodes.find((item) => item.id === nodeId);
-const prompt = () => node()?.prompts.find((item) => item.id === promptId);
-const promptCount = (item) => item.prompts.length;
+const prompt = () => data?.prompts.find((item) => item.id === nodeId);
 
 function ensureSelection() {
-  if (!data) return;
-  if (!node()) nodeId = data?.nodes[0]?.id;
-  if (!prompt()) { promptId = node()?.prompts[0]?.id; view = preferredView; }
+  if (data && !prompt()) {
+    nodeId = data.prompts[0]?.id;
+    view = preferredView;
+  }
 }
 
 function notify(message) {
@@ -195,97 +197,194 @@ async function loadResource(resource) {
 
 const load = () => loadResource(storeDraft);
 
+function setCategoryClosed(group, closed) {
+  const name = group.dataset.category;
+  if (closed) collapsedCategories.add(name);
+  else collapsedCategories.delete(name);
+  group.querySelector('.category-items').hidden = closed;
+  group.querySelector('.category-heading').setAttribute('aria-expanded', String(!closed));
+}
+
+function setBranchClosed(button, row, closed) {
+  const id = row.dataset.nodeId;
+  if (closed) collapsedNodes.add(id);
+  else collapsedNodes.delete(id);
+  button.setAttribute('aria-expanded', String(!closed));
+  button.setAttribute('aria-label', `${closed ? '展开' : '收起'}子提示词：${row.querySelector('strong').textContent}`);
+}
+
+function hasCollapsedBranch() {
+  return Boolean($('#category-list :is(.category-heading, .node-toggle)[aria-expanded="false"]'));
+}
+
+function syncTreeToggle() {
+  const button = $('[data-action="toggle-all"]');
+  const list = $('#category-list');
+  const searching = Boolean($('#search').value.trim());
+  // 只看当前列表，避免已删除的分类或已无下级的提示词影响切换方向。
+  const expand = hasCollapsedBranch();
+  const label = expand ? '全部展开' : '全部折叠';
+  button.disabled = searching || !list.childElementCount;
+  button.title = searching ? '清空搜索后可使用' : label;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-expanded', String(!expand));
+}
+
+function setAllClosed(closed) {
+  const list = $('#category-list');
+  // 每行只处理一次，避免深层列表重复遍历同一批后代。
+  collapsedCategories.clear();
+  collapsedNodes.clear();
+  for (const group of list.querySelectorAll('.category-group')) {
+    setCategoryClosed(group, closed);
+  }
+  for (const row of list.querySelectorAll('.node-item')) {
+    const hidden = closed && row.dataset.depth !== '0';
+    if (row.hidden !== hidden) row.hidden = hidden;
+    const button = row.querySelector('.node-toggle');
+    if (button) setBranchClosed(button, row, closed);
+  }
+  saveCollapsedCategories();
+  saveCollapsedNodes();
+  syncTreeToggle();
+}
+
+function rowMoreButton(escapedName) {
+  return `<button class="row-more icon-button" type="button" aria-expanded="false" aria-label="更多操作：${escapedName}" title="更多操作">${icon('more')}</button>`;
+}
+
+function renderPromptRow({ entry, depth, childCount, matched }, search, hidden) {
+  const key = escape(entry.id);
+  const name = escape(entry.name);
+  const active = workspaceView === 'prompts' && entry.id === nodeId;
+  const expanded = Boolean(search) || !collapsedNodes.has(entry.id);
+  const toggle = childCount
+    ? `<button class="node-toggle" aria-label="${expanded ? '收起' : '展开'}子提示词：${name}" aria-expanded="${expanded}">${icon('right')}</button>`
+    : '<span class="node-toggle-spacer" aria-hidden="true"></span>';
+  const count = childCount ? `<small aria-label="${childCount} 条子提示词">${childCount}</small>` : '';
+  return `<div class="node-item node-depth-${Math.min(depth, 4)} ${active ? 'active' : ''} ${search && !matched ? 'search-ancestor' : ''}"
+    data-depth="${depth}" ${hidden ? 'hidden' : ''} data-node-id="${key}">
+    ${toggle}
+    <button class="node-select" data-node-id="${key}" title="${name}（第 ${depth + 1} 层）· 双击重命名" aria-current="${active ? 'page' : 'false'}">
+      <span class="node-icon ${entry.color}">${icon('node')}</span>
+      <span class="node-copy"><strong>${name}</strong>${count}</span>
+    </button>
+    ${rowMoreButton(name)}
+    <div class="node-actions row-actions">
+      ${iconButton('sidebar-new-child', `新建子提示词：${name}`, 'plus')}
+      ${iconButton('sidebar-edit-node', `编辑提示词：${name}`, 'edit')}
+      ${iconButton('sidebar-delete-node', `删除提示词：${name}`, 'trash')}
+    </div>
+  </div>`;
+}
+
 function renderSidebar() {
-  cleanupFlowDrag?.();
+  cleanupNodeDrag?.();
   cleanupCategoryDrag?.();
   $('#guide-entry').setAttribute('aria-current', workspaceView === 'guide' ? 'page' : 'false');
   $('#library-entry').setAttribute('aria-current', workspaceView === 'library' ? 'page' : 'false');
-  if (!data) { $('#flow-list').innerHTML = ''; return; }
-  const list = $('#flow-list'), scroll = list.scrollTop;
+  if (!data) { $('#category-list').innerHTML = ''; return; }
+  const list = $('#category-list'), scroll = list.scrollTop;
   const search = $('#search').value.trim().toLocaleLowerCase();
-  const { rows } = nodeRows(data.nodes, { search, collapsed: collapsedNodes });
+  const { rows } = nodeRows(data.prompts, { search });
   const rowGroups = new Map();
+  const hiddenIds = new Set();
   for (const row of rows) {
-    const category = flowCategory(row.entry);
+    const category = categoryName(row.entry);
+    const parent = row.entry.parentId;
+    if (!search && (collapsedNodes.has(parent) || hiddenIds.has(parent))) hiddenIds.add(row.entry.id);
     if (!rowGroups.has(category)) rowGroups.set(category, []);
     rowGroups.get(category).push(row);
   }
   const groups = categoryGroups();
-  // 空流程也计入总数，“未分组”只是没有所属流程的节点的展示位置。
-  const flows = groups.filter(Boolean);
-  const matchedFlows = search
-    ? flows.filter(name => rowGroups.has(name) || name.toLocaleLowerCase().includes(search)).length
-    : flows.length;
-  $('#flow-count').textContent = matchedFlows === flows.length ? flows.length : `${matchedFlows} / ${flows.length}`;
-  list.innerHTML = groups.map((name, index) => {
+  // 空分类也计入总数，“未分类”只是没有所属分类的提示词的展示位置。
+  const namedCategories = groups.filter(Boolean);
+  const visibleGroups = search
+    ? groups.filter(name => rowGroups.has(name) || name.toLocaleLowerCase().includes(search))
+    : groups;
+  const matchedCategoryCount = visibleGroups.filter(Boolean).length;
+  $('#category-count').textContent = matchedCategoryCount === namedCategories.length ? namedCategories.length : `${matchedCategoryCount} / ${namedCategories.length}`;
+  list.innerHTML = visibleGroups.map((name, index) => {
     const entries = rowGroups.get(name) || [];
-    // 子节点命中搜索时保留所属流程，展示路径中的一级节点不计入匹配数。
-    const rootCount = entries.filter(row => row.depth === 0 && row.matched).length;
+    // 搜索时统计直接命中的各级提示词，排除仅为展示路径保留的上级。
+    const count = entries.filter(row => search ? row.matched : row.depth === 0).length;
     const closed = !search && collapsedCategories.has(name);
-    return `<section class="flow-group" data-category="${escape(name)}"><div class="category-header"><button class="category-heading" title="${name ? escape(name) + ' · 双击重命名' : '未分组'}" aria-expanded="${!closed}" aria-controls="category-items-${index}"><span class="category-chevron" aria-hidden="true">${icon('right')}</span><strong>${escape(name || '未分组')}</strong><small>${rootCount}</small></button><div class="category-actions">${iconButton('category-new-node', `新建节点：${escape(name || '未分组')}`, 'plus')}${name ? `${iconButton('rename-category', `重命名流程：${escape(name)}`, 'edit')}${iconButton('remove-category', `删除流程：${escape(name)}`, 'trash')}` : ''}</div></div><div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>${entries.map(({ entry, depth, childCount, matched }) => `<div class="flow-item node-depth-${Math.min(depth, 4)} ${workspaceView === 'prompts' && entry.id === nodeId ? 'active' : ''} ${search && !matched ? 'search-ancestor' : ''}" data-flow="${escape(entry.id)}">${childCount ? `<button class="node-toggle" aria-label="${!search && collapsedNodes.has(entry.id) ? '展开' : '收起'}子节点：${escape(entry.name)}" aria-expanded="${Boolean(search) || !collapsedNodes.has(entry.id)}">${icon('right')}</button>` : '<span class="node-toggle-spacer" aria-hidden="true"></span>'}<button class="node-select" data-flow="${escape(entry.id)}" title="${escape(entry.name)}（第 ${depth + 1} 层）· 双击重命名" aria-current="${workspaceView === 'prompts' && entry.id === nodeId ? 'page' : 'false'}"><span class="flow-icon ${entry.color}">${icon('flow')}</span><span class="flow-copy"><strong>${escape(entry.name)}</strong><small>${promptCount(entry)} 个提示词${childCount ? ` · ${childCount} 个子节点` : ''}</small></span></button><div class="node-actions">${iconButton('sidebar-new-child', `新建子节点：${escape(entry.name)}`, 'plus')}${iconButton('sidebar-edit-node', `编辑节点：${escape(entry.name)}`, 'edit')}${iconButton('sidebar-delete-node', `删除节点：${escape(entry.name)}`, 'trash')}</div></div>`).join('') || `<div class="category-empty">${search ? '没有匹配的节点' : '拖入节点'}</div>`}</div></section>`;
+    const title = escape(name || '未分类');
+    const actions = iconButton('category-new-node', `新建提示词：${title}`, 'plus')
+      + (name ? iconButton('rename-category', `重命名分类：${title}`, 'edit')
+        + iconButton('remove-category', `删除分类：${title}`, 'trash') : '');
+    const items = entries.map(row => renderPromptRow(row, search, hiddenIds.has(row.entry.id))).join('');
+    return `<section class="category-group" data-category="${escape(name)}">
+      <div class="category-header">
+        <button class="category-heading" title="${title}" aria-expanded="${!closed}" aria-controls="category-items-${index}">
+          <span class="category-chevron" aria-hidden="true">${icon('right')}</span><strong>${title}</strong><small>${count}</small>
+        </button>
+        ${rowMoreButton(title)}
+        <div class="category-actions row-actions">${actions}</div>
+      </div>
+      <div class="category-items" id="category-items-${index}" ${closed ? 'hidden' : ''}>
+        ${items || `<div class="category-empty">${search ? '空分类' : '拖入提示词'}</div>`}
+      </div>
+    </section>`;
   }).join('');
+  if (search && !visibleGroups.length) {
+    list.innerHTML = '<div class="category-empty" role="status">没有匹配的分类或提示词，请更换关键词。</div>';
+  }
   list.scrollTop = scroll;
+  syncTreeToggle();
   list.querySelectorAll('.category-heading').forEach(button => {
-    const group = button.closest('.flow-group');
-    const name = group.dataset.category;
-    let timer, wasClosed;
-    const toggle = () => {
-      if (!button.isConnected || search || group.querySelector('.inline-name')) return;
-      const items = group.querySelector('.category-items');
-      items.hidden = !items.hidden;
-      button.setAttribute('aria-expanded', String(!items.hidden));
-      const key = group.dataset.category;
-      if (items.hidden) collapsedCategories.add(key); else collapsedCategories.delete(key);
+    const group = button.closest('.category-group');
+    button.addEventListener('click', () => {
+      if (search || group.querySelector('.inline-name')) return;
+      setCategoryClosed(group, !collapsedCategories.has(group.dataset.category));
       saveCollapsedCategories();
-    };
-    button.addEventListener('click', event => {
-      clearTimeout(timer);
-      // 名称单击稍候再折叠，避免双击改名时列表跳动。箭头和键盘仍即时响应。
-      if (name && event.detail && !event.target.closest('.category-chevron')) {
-        if (event.detail === 1) {
-          wasClosed = group.querySelector('.category-items').hidden;
-          timer = setTimeout(toggle, 320);
-        }
-      } else toggle();
-    });
-    if (name) button.addEventListener('dblclick', event => {
-      if (event.target.closest('.category-chevron')) return;
-      clearTimeout(timer);
-      if (group.querySelector('.category-items').hidden !== wasClosed) toggle();
-      renameGroup(group);
+      syncTreeToggle();
     });
   });
   list.querySelectorAll('.node-select').forEach(button => button.addEventListener('dblclick', () => {
-    const item = data.nodes.find(entry => entry.id === button.dataset.flow);
-    editName(button.parentElement, button, '节点名称', item.name, name => {
+    const item = data.prompts.find(entry => entry.id === button.dataset.nodeId);
+    editName(button.parentElement, button, '提示词名称', item.name, name => {
       const previous = item.name;
       item.name = name;
       sidebarNameChanged(button, previous, name);
     });
   }));
   list.querySelectorAll('.category-actions button').forEach((button) => button.addEventListener('click', () => {
-    const group = button.closest('.flow-group');
-    if (button.dataset.action === 'category-new-node') createFlow(group.dataset.category);
+    const group = button.closest('.category-group');
+    if (button.dataset.action === 'category-new-node') createNode(group.dataset.category);
     else if (button.dataset.action === 'remove-category') deleteGroup(group.dataset.category);
     else renameGroup(group);
   }));
   list.querySelectorAll('.node-actions button').forEach((button) => button.addEventListener('click', () => {
-    const item = data.nodes.find((entry) => entry.id === button.closest('.flow-item').dataset.flow);
-    if (button.dataset.action === 'sidebar-delete-node') removeEntity('node', item);
-    else if (button.dataset.action === 'sidebar-new-child') createFlow(flowCategory(item), item);
+    const item = data.prompts.find((entry) => entry.id === button.closest('.node-item').dataset.nodeId);
+    if (button.dataset.action === 'sidebar-delete-node') deletePrompt(item);
+    else if (button.dataset.action === 'sidebar-new-child') createNode(categoryName(item), item);
     else editNode(item);
   }));
   list.querySelectorAll('.node-toggle').forEach((button) => button.addEventListener('click', () => {
-    const id = button.closest('.flow-item').dataset.flow;
-    if ($('#search').value.trim()) return notify('搜索时展开匹配节点的路径，清空搜索后可折叠');
-    if (collapsedNodes.has(id)) collapsedNodes.delete(id); else collapsedNodes.add(id);
+    if (search) return notify('清空搜索后可折叠提示词');
+    const row = button.closest('.node-item');
+    const closing = !collapsedNodes.has(row.dataset.nodeId);
+    setBranchClosed(button, row, closing);
+    // 行按深度优先排列。遇到已折叠的下级，保留它自己的折叠状态。
+    const depth = Number(row.dataset.depth);
+    let hiddenBelow = closing ? depth : Infinity;
+    for (let next = row.nextElementSibling; next; next = next.nextElementSibling) {
+      if (!next.matches('.node-item')) continue;
+      const level = Number(next.dataset.depth);
+      if (level <= depth) break;
+      if (level <= hiddenBelow) hiddenBelow = collapsedNodes.has(next.dataset.nodeId) ? level : Infinity;
+      const hidden = level > hiddenBelow;
+      if (next.hidden !== hidden) next.hidden = hidden;
+    }
     saveCollapsedNodes();
-    renderSidebar();
-    [...list.querySelectorAll('.node-toggle')].find((entry) => entry.closest('.flow-item').dataset.flow === id)?.focus();
+    syncTreeToggle();
   }));
-  initFlowGroupDrag(list);
+  initNodeDrag(list);
+  // 搜索时只展示部分分类，不能用筛选结果覆盖完整顺序。
+  if (search) return;
   cleanupCategoryDrag = initSortableList(list, {
-    selector: '.flow-group', handle: '.category-heading', key: 'category', axis: 'y', restore: renderSidebar,
+    selector: '.category-group', handle: '.category-heading', key: 'category', axis: 'y', restore: renderSidebar,
     commit: (names) => {
       if (names.some((name, index) => name !== categoryGroups()[index])) {
         data.categoryOrder = names;
@@ -296,9 +395,40 @@ function renderSidebar() {
   });
 }
 
+// 窄行复用同一组操作。焦点离开本行或按 Esc 时收起，避免覆盖其他标题。
+$('#category-list').addEventListener('click', event => {
+  const actions = event.target.closest('.row-actions');
+  if (actions) actions.previousElementSibling.setAttribute('aria-expanded', 'false');
+  const button = event.target.closest('.row-more');
+  if (!button) return;
+  button.focus({ preventScroll: true });
+  button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+});
+// 某些浏览器点击按钮不转移焦点，避免 blur 在 click 前隐藏操作。
+$('#category-list').addEventListener('mousedown', event => {
+  if (event.target.closest('.row-more[aria-expanded="true"] + .row-actions')) event.preventDefault();
+});
+$('#category-list').addEventListener('focusout', event => {
+  const row = event.target.closest('.node-item, .category-header');
+  if (row && !row.contains(event.relatedTarget)) {
+    row.querySelector('.row-more').setAttribute('aria-expanded', 'false');
+  }
+});
+$('#category-list').addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const button = event.target.closest('.node-item, .category-header')?.querySelector('.row-more[aria-expanded="true"]');
+  if (button) {
+    button.setAttribute('aria-expanded', 'false');
+    button.focus();
+  }
+});
+
 function sidebarNameChanged(button, previous, name) {
   changed(false);
-  if (workspaceView === 'prompts') updateBreadcrumb();
+  if (workspaceView === 'prompts') {
+    updateBreadcrumb();
+    if (view === 'json') $('#resolved-preview').textContent = JSON.stringify(prompt(), null, 2);
+  }
   // 只更新当前行，避免失焦保存时销毁下一次双击的目标。
   button.title = name + button.title.slice(previous.length);
   const actions = button.parentElement.querySelectorAll('.icon-button, .node-toggle');
@@ -317,7 +447,7 @@ function sidebarNameChanged(button, previous, name) {
 function renameGroup(group) {
   const previous = group.dataset.category;
   if (!previous) return;
-  editName(group.querySelector('.category-header'), group.querySelector('.category-heading'), '流程名称', previous, name => {
+  editName(group.querySelector('.category-header'), group.querySelector('.category-heading'), '分类名称', previous, name => {
     const next = renameCategory(data, previous, name);
     group.dataset.category = next;
     if (collapsedCategories.delete(previous)) collapsedCategories.add(next);
@@ -327,33 +457,33 @@ function renameGroup(group) {
 }
 
 function deleteGroup(name) {
-  const count = data.nodes.filter(entry => flowCategory(entry) === name).length;
-  openModal(`<h2>删除流程“${escape(name)}”？</h2><p>其中 ${count} 个节点将移到“未分组”，其中的提示词会保留。</p>`, () => {
+  const count = data.prompts.filter(entry => categoryName(entry) === name).length;
+  openModal(`<h2>删除分类“${escape(name)}”？</h2><p>其中 ${count} 条提示词将移到“未分类”，原有层级会保留。</p>`, () => {
     removeCategory(data, name);
     collapsedCategories.delete(name);
     if (count) collapsedCategories.delete('');
     saveCollapsedCategories();
     changed();
-  }, '仅删除流程');
+  }, '仅删除分类');
 }
 
-function initFlowGroupDrag(list) {
+function initNodeDrag(list) {
   const controller = new AbortController(), options = { signal: controller.signal };
-  const index = indexNodes(data.nodes);
+  const index = indexNodes(data.prompts);
   let drag, frame;
   const clear = () => list.querySelectorAll('.drop-target, .drop-before, .drop-after, .drop-inside').forEach((item) => item.classList.remove('drop-target', 'drop-before', 'drop-after', 'drop-inside'));
   const target = () => {
     clear();
     const hit = document.elementFromPoint(drag.x, drag.y);
-    const group = hit?.closest('.flow-group');
+    const group = hit?.closest('.category-group');
     drag.target = group && list.contains(group) ? group : null;
     drag.destination = null;
     if (!drag.target) return;
     drag.destination = { category: group.dataset.category };
-    const card = hit.closest('.flow-item');
-    if (card && drag.branch.has(card.dataset.flow)) { drag.target = null; drag.destination = null; return; }
+    const card = hit.closest('.node-item');
+    if (card && drag.branch.has(card.dataset.nodeId)) { drag.target = null; drag.destination = null; return; }
     if (card) {
-      const item = index.byId.get(card.dataset.flow);
+      const item = index.byId.get(card.dataset.nodeId);
       const box = card.getBoundingClientRect();
       const fraction = (drag.y - box.top) / box.height;
       if (fraction >= .25 && fraction <= .75) {
@@ -361,7 +491,7 @@ function initFlowGroupDrag(list) {
         drag.destination.parentId = item.id;
       } else {
         const before = fraction < .25;
-        const siblings = (index.children.get(item.parentId || null) || []).filter((entry) => flowCategory(entry) === group.dataset.category && !drag.branch.has(entry.id));
+        const siblings = (index.children.get(item.parentId || null) || []).filter((entry) => categoryName(entry) === group.dataset.category && !drag.branch.has(entry.id));
         card.classList.add(before ? 'drop-before' : 'drop-after');
         drag.destination.parentId = item.parentId;
         drag.destination.beforeId = before ? item.id : siblings[siblings.indexOf(item) + 1]?.id;
@@ -388,9 +518,9 @@ function initFlowGroupDrag(list) {
       // Keep empty categories available after moving a whole branch to another category.
       const names = categories();
       try {
-        if (moveNode(data, done.card.dataset.flow, done.destination)) {
+        if (moveNode(data, done.card.dataset.nodeId, done.destination)) {
           data.categories = names;
-          revealNode(done.card.dataset.flow);
+          revealNode(done.card.dataset.nodeId);
           if (done.destination.parentId) collapsedNodes.delete(done.destination.parentId);
           saveCollapsedNodes();
           changed(false);
@@ -400,10 +530,10 @@ function initFlowGroupDrag(list) {
     render();
   };
   list.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.node-actions, .node-toggle, .inline-name')) return;
-    const card = event.target.closest('.flow-item');
+    if (event.target.closest('.node-actions, .row-more, .node-toggle, .inline-name')) return;
+    const card = event.target.closest('.node-item');
     if (!card || event.button !== 0 || !event.isPrimary) return;
-    drag = { card, branch: subtreeIds(data.nodes, card.dataset.flow, index), id: event.pointerId, startY: event.clientY, x: event.clientX, y: event.clientY, active: false };
+    drag = { card, branch: subtreeIds(data.prompts, card.dataset.nodeId, index), id: event.pointerId, startY: event.clientY, x: event.clientX, y: event.clientY, active: false };
   }, options);
   list.addEventListener('pointermove', (event) => {
     if (!drag || drag.id !== event.pointerId) return;
@@ -420,46 +550,65 @@ function initFlowGroupDrag(list) {
   list.addEventListener('lostpointercapture', () => finish(false), options);
   list.addEventListener('pointerleave', () => { if (drag && !drag.active) drag = null; }, options);
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') finish(false); }, options);
-  cleanupFlowDrag = () => { cancelAnimationFrame(frame); controller.abort(); drag = null; };
+  cleanupNodeDrag = () => { cancelAnimationFrame(frame); controller.abort(); drag = null; };
 }
 
 function updateBreadcrumb() {
-  const n = node();
-  $('#breadcrumb').textContent = n ? [flowCategory(n) || '未分组', ...nodeAncestors(data.nodes, n.id).map((entry) => entry.name), n.name].join(' / ') : '提示词工作台';
+  const n = prompt();
+  $('#breadcrumb').textContent = n ? [categoryName(n) || '未分类', ...nodeAncestors(data.prompts, n.id).map((entry) => entry.name), n.name].join(' / ') : '提示词工作台';
   $('#breadcrumb').title = $('#breadcrumb').textContent;
 }
 
 function render({ keepSidebar = false } = {}) {
+  rememberEditorPosition?.();
+  rememberEditorPosition = null;
+  editorResizeObserver?.disconnect();
   variableResizeObserver?.disconnect();
-  cleanupPromptDrag?.();
-  promptTabsObserver?.disconnect();
   ensureSelection();
   if (!keepSidebar) renderSidebar();
   if (workspaceView === 'guide') { renderGuide(); return; }
   if (!data) {
-    $('#breadcrumb').textContent = workspaceView === 'library' ? '常用内容库' : '我的流程';
+    $('#breadcrumb').textContent = workspaceView === 'library' ? '常用内容库' : '提示词库';
     $('#main-content').innerHTML = storeDraft.loading ? '<div class="empty">正在读取工作空间…</div>' : '<div class="empty"><h2>暂时无法打开工作空间</h2><p>请检查本地服务和数据文件后重试。</p><button class="button" data-action="load">重新加载工作空间</button></div>';
     return;
   }
   if (workspaceView === 'library') { renderLibrary(); return; }
-  const n = node();
+  const n = prompt();
   updateBreadcrumb();
   if (!n) {
-    $('#main-content').innerHTML = '<div class="empty"><h2>从一个节点开始</h2><p>在流程中创建节点，添加并管理提示词。</p><button class="button primary" data-action="new-node">添加节点</button></div>';
+    $('#main-content').innerHTML = '<div class="empty"><h2>新建第一条提示词</h2><p>在分类中创建提示词，直接编辑正文。</p><button class="button primary" data-action="new-node">添加提示词</button></div>';
     return;
   }
-  $('#main-content').innerHTML = `<section class="prompt-workspace prompt-pane"><div class="editor-layout"><section class="editor-card"><div class="prompt-navigation"><div class="prompt-count">提示词 · ${n.prompts.length} 个</div><div class="prompt-tab-row">${iconButton('tabs-left', '向左滚动提示词标签', 'left')}<div class="prompt-tab-strip" role="tablist" aria-label="当前节点的提示词">${n.prompts.map((entry) => `<div class="prompt-tab-item ${entry.id === promptId ? 'active' : ''}" data-prompt-id="${escape(entry.id)}"><button role="tab" class="prompt-tab ${entry.id === promptId ? 'active' : ''}" data-prompt="${escape(entry.id)}" aria-selected="${entry.id === promptId}" tabindex="${entry.id === promptId ? '0' : '-1'}" title="${escape(promptTabTitle(entry.name))}">${escape(entry.name)}</button><span class="prompt-tab-actions">${iconButton('tab-rename-prompt', `重命名提示词：${escape(entry.name)}`, 'edit')}${iconButton('tab-delete-prompt', `删除提示词：${escape(entry.name)}`, 'trash')}</span></div>`).join('')}</div>${iconButton('tabs-right', '向右滚动提示词标签', 'right')}${iconButton('new-prompt', '添加提示词', 'plus')}</div></div></section><div id="editor-divider" class="pane-divider" role="separator" tabindex="0" aria-label="调整正文与变量区域宽度" aria-orientation="vertical" aria-valuemin="35" aria-valuemax="85" title="拖拽调整宽度，双击恢复默认"></div><aside class="inspector"><div class="variables-heading"><h3>${icon('variable')}变量</h3><div class="variable-actions"><button class="quiet" data-action="clear-variables">清空变量</button>${view === 'preview' ? '<button class="quiet" data-action="restore-variables" title="重新使用编辑时填写的变量值">恢复默认值</button>' : ''}</div></div><div id="variables"></div></aside></div></section>`;
-  renderPromptBody();
-  initPromptTabs();
+  $('#main-content').innerHTML = `<section class="prompt-workspace prompt-pane"><div class="editor-layout"><section class="editor-card"></section><div id="editor-divider" class="pane-divider" role="separator" tabindex="0" aria-label="调整正文与变量区域宽度" aria-orientation="vertical" aria-valuemin="35" aria-valuemax="85" title="拖拽调整宽度，双击恢复默认"></div><aside class="inspector"><div class="variables-heading"><h3>${icon('variable')}变量</h3><div class="variable-actions"><button class="quiet" data-action="clear-variables">清空变量</button>${view === 'preview' ? '<button class="quiet" data-action="restore-variables" title="重新使用编辑时填写的变量值">恢复默认值</button>' : ''}</div></div><div id="variables"></div></aside></div></section>`;
   initEditorResize();
+  renderPromptBody();
+  restoreEditorPosition(n, view);
 }
 
-// 单击切换只更新内容，保留标签元素以接收第二次点击和原生双击事件。
+function restoreEditorPosition(item, mode) {
+  const editor = $('#prompt-content, #resolved-preview');
+  const variables = $('#variables');
+  const state = positions.get(item) || {};
+  const previous = state[mode];
+  if (previous) {
+    if (mode === 'edit') editor.setSelectionRange(previous.start, previous.end, previous.direction);
+    editor.scrollTop = previous.top;
+    editor.scrollLeft = previous.left;
+  }
+  variables.scrollTop = state.variableTop || 0;
+  rememberEditorPosition = () => {
+    state[mode] = {
+      top: editor.scrollTop, left: editor.scrollLeft,
+      start: editor.selectionStart, end: editor.selectionEnd, direction: editor.selectionDirection,
+    };
+    state.variableTop = variables.scrollTop;
+    positions.set(item, state);
+  };
+}
+
 function renderPromptBody() {
   const p = prompt();
-  const navigation = $('.prompt-navigation');
-  while (navigation.nextElementSibling) navigation.nextElementSibling.remove();
-  navigation.insertAdjacentHTML('afterend', `${p ? `<div class="editor-toolbar"><div class="segmented"><button data-action="view-edit" class="${view === 'edit' ? 'active' : ''}">编辑</button><button data-action="preview" class="${view === 'preview' ? 'active' : ''}">预览</button><button data-action="view-json" class="${view === 'json' ? 'active' : ''}">JSON</button></div><button class="button" data-action="copy">${icon('copy')}${view === 'json' ? '复制 JSON' : view === 'preview' ? '复制完整提示词' : '复制提示词'}</button></div>${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下这个节点的提示词。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? resolvedPrompt() : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>` : '<div class="empty"><h2>暂无提示词</h2><p>点击标签栏右侧的 + 添加提示词。</p></div>'}`);
+  $('.editor-card').innerHTML = `<div class="editor-toolbar"><div class="segmented"><button data-action="view-edit" class="${view === 'edit' ? 'active' : ''}">编辑</button><button data-action="preview" class="${view === 'preview' ? 'active' : ''}">预览</button><button data-action="view-json" class="${view === 'json' ? 'active' : ''}">JSON</button></div><button class="button" data-action="copy">${icon('copy')}${view === 'json' ? '复制 JSON' : view === 'preview' ? '复制完整提示词' : '复制提示词'}</button></div>${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下提示词正文。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? resolvedPrompt() : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>`;
   renderVariables();
 }
 
@@ -574,6 +723,30 @@ function resolvedPrompt({ forCopy = false } = {}) {
   });
 }
 
+let originalForm;
+
+function formSnapshot() {
+  return JSON.stringify([...new FormData($('#dialog-form'))]);
+}
+
+function hasModalChanges() {
+  return originalForm !== undefined && formSnapshot() !== originalForm;
+}
+
+function cancelModal() {
+  if (hasModalChanges()) $('#discard-dialog').showModal();
+  else $('#dialog').close();
+}
+
+$('#dialog').addEventListener('cancel', event => {
+  event.preventDefault();
+  cancelModal();
+});
+$('#discard-dialog').addEventListener('close', event => {
+  if (event.target.returnValue === 'discard') $('#dialog').close();
+  event.target.returnValue = '';
+});
+
 function openModal(html, submit, label = '保存', danger = false) {
   $('#dialog').classList.remove('content-preview-dialog');
   $('#dialog-content').innerHTML = html;
@@ -583,6 +756,7 @@ function openModal(html, submit, label = '保存', danger = false) {
   $('#dialog-submit').disabled = false;
   $('#dialog-submit').hidden = false;
   $('#dialog-form [data-action="cancel"]').textContent = '取消';
+  originalForm = undefined;
   modalSubmit = submit;
   $('#dialog').showModal();
 }
@@ -660,6 +834,7 @@ function editCommonContent(entry) {
   }
   contentItems(entry?.content ?? '').forEach(appendItem);
   updateRows();
+  originalForm = formSnapshot();
   add.addEventListener('click', () => {
     const field = appendItem('');
     updateRows();
@@ -674,7 +849,7 @@ function deleteCommonContent(entry) {
   }, '确认删除', true);
 }
 
-const pickerKey = 'prompt-flow-last-common-selection';
+const pickerKey = 'prompt-category-last-common-selection';
 
 // 只缓存选择位置和列表指纹，避免复制正文或在列表修改后误选同一位置的新内容。
 function itemFingerprint(items) {
@@ -768,24 +943,12 @@ function pickCommonContent(name) {
 }
 
 // 新建后直接写正文，临时进入编辑模式，保留用户的预览偏好。
-function createPrompt() {
-  const current = node();
-  if (!current) return;
-  if (current.prompts.length >= MAX_NODE_PROMPTS) return notify(`每个节点最多添加 ${MAX_NODE_PROMPTS} 个提示词`);
-  const item = { id: id(), name: nextPromptName(current.prompts), content: '' };
-  current.prompts.push(item);
-  promptId = item.id;
-  view = 'edit';
-  changed();
-  $('#prompt-content').focus();
-}
-
 // 草稿只在侧栏占位，提交有效名称后才写入工作空间。
 function createSidebarEntry(label, anchor, commit) {
   const row = document.createElement('div');
   row.className = 'sidebar-draft';
   if (anchor) anchor.after(row);
-  else $('#flow-list').append(row);
+  else $('#category-list').append(row);
   row.scrollIntoView({ block: 'nearest' });
   const trigger = document.activeElement;
   let refresh;
@@ -799,9 +962,9 @@ function createSidebarEntry(label, anchor, commit) {
       row.remove();
       if (!refresh) return;
       function update() {
-        const next = $('#flow-list .inline-name');
+        const next = $('#category-list .inline-name');
         if (!next) return refresh();
-        // 已开始下一项操作时，只同步列表，不抢回新节点的选中状态。
+        // 已开始下一项操作时，只同步列表，不抢回新提示词的选中状态。
         refresh = renderSidebar;
         next.addEventListener('blur', () => afterPointerClick(update), { once: true });
       }
@@ -811,49 +974,56 @@ function createSidebarEntry(label, anchor, commit) {
 }
 
 function createGroup() {
-  createSidebarEntry('流程名称', null, name => {
+  createSidebarEntry('分类名称', null, name => {
     const names = categories();
-    if (names.includes(name)) throw new Error('该流程已存在');
-    if (names.length >= 1000) throw new Error('最多支持 1000 个流程');
+    if (names.includes(name)) throw new Error('该分类已存在');
+    if (names.length >= 1000) throw new Error('最多支持 1000 个分类');
     data.categories = [...names, name];
-    return renderSidebar;
+    return () => {
+      $('#search').value = '';
+      renderSidebar();
+      const group = [...document.querySelectorAll('.category-group')].find(entry => entry.dataset.category === name);
+      group?.scrollIntoView({ block: 'nearest' });
+    };
   });
 }
 
-function createFlow(category = workspaceView === 'prompts' ? node()?.category ?? '' : '', parent) {
-  const group = [...$('#flow-list').querySelectorAll('.flow-group')].find(entry => entry.dataset.category === category);
+function createNode(category = workspaceView === 'prompts' ? prompt()?.category ?? '' : '', parent) {
+  const group = [...$('#category-list').querySelectorAll('.category-group')].find(entry => entry.dataset.category === category);
   const anchor = parent
-    ? [...group.querySelectorAll('.flow-item')].find(entry => entry.dataset.flow === parent.id)
+    ? [...group.querySelectorAll('.node-item')].find(entry => entry.dataset.nodeId === parent.id)
     : group?.querySelector('.category-header');
-  createSidebarEntry(parent ? '子节点名称' : '节点名称', anchor, name => {
-    if (data.nodes.length >= 10000) throw new Error('最多支持 10000 个节点');
-    const item = { id: id(), name, description: '', color: parent?.color || 'blue', prompts: [] };
+  createSidebarEntry(parent ? '子提示词名称' : '提示词名称', anchor, name => {
+    if (data.prompts.length >= 10000) throw new Error('最多支持 10000 条提示词');
+    const item = { id: id(), name, description: '', color: parent?.color || 'blue', content: '' };
     if (category) item.category = category;
     if (parent) item.parentId = parent.id;
-    data.nodes.push(item);
+    data.prompts.push(item);
     revealNode(item.id);
     return () => {
       workspaceView = 'prompts';
       nodeId = item.id;
+      view = 'edit';
       $('#search').value = '';
       render();
-      $('.flow-item.active')?.scrollIntoView({ block: 'nearest' });
+      $('#prompt-content').focus({ preventScroll: true });
+      $('.node-item.active')?.scrollIntoView({ block: 'nearest' });
     };
   });
 }
 
 function editNode(source) {
-  const excluded = subtreeIds(data.nodes, source.id);
-  const parentOptions = nodeRows(data.nodes).rows.filter(({ entry }) => !excluded.has(entry.id));
-  const locationFields = `<label>描述<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="description" maxlength="2000">${escape(source.description || '')}</textarea></label><label>父节点<select name="parentId"><option value="">无（流程下的顶层节点）</option>${parentOptions.map(({ entry, depth }) => `<option value="${escape(entry.id)}" ${source.parentId === entry.id ? 'selected' : ''}>${escape(flowCategory(entry) || '未分组')} / ${'　'.repeat(Math.min(depth, 8))}${escape(entry.name)}</option>`).join('')}</select></label><label>流程<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="category" list="category-options" maxlength="120" value="${escape(flowCategory(source))}" placeholder="选择已有流程或输入新流程"></label><datalist id="category-options">${categories().map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist><p class="field-hint">子节点沿用父节点所在的流程；顶层节点可填写新流程或留空。</p><label>位置<select name="beforeId"></select></label>`;
-  openModal(`<h2>编辑节点</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${locationFields}`, (form) => {
+  const excluded = subtreeIds(data.prompts, source.id);
+  const parentOptions = nodeRows(data.prompts).rows.filter(({ entry }) => !excluded.has(entry.id));
+  const locationFields = `<label>描述<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="description" maxlength="2000">${escape(source.description || '')}</textarea></label><label>上级提示词<select name="parentId"><option value="">无（分类下的顶层提示词）</option>${parentOptions.map(({ entry, depth }) => `<option value="${escape(entry.id)}" ${source.parentId === entry.id ? 'selected' : ''}>${escape(categoryName(entry) || '未分类')} / ${'　'.repeat(Math.min(depth, 8))}${escape(entry.name)}</option>`).join('')}</select></label><label>分类<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="category" list="category-options" maxlength="120" value="${escape(categoryName(source))}" placeholder="选择已有分类或输入新分类"></label><datalist id="category-options">${categories().map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist><p class="field-hint">子提示词沿用上级提示词所在的分类；顶层提示词可填写新分类或留空。</p><label>位置<select name="beforeId"></select></label>`;
+  openModal(`<h2>编辑提示词</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${locationFields}`, (form) => {
     const name = form.get('name').trim();
     if (!name) throw new Error('请输入名称');
     const parentId = form.get('parentId') || undefined;
-    const parent = data.nodes.find((entry) => entry.id === parentId);
-    const category = parent ? flowCategory(parent) : form.get('category').trim();
+    const parent = data.prompts.find((entry) => entry.id === parentId);
+    const category = parent ? categoryName(parent) : form.get('category').trim();
     const nextCategories = [...new Set([...categories(), ...(category ? [category] : [])])];
-    if (nextCategories.length > 1000) throw new Error('流程数量超过上限');
+    if (nextCategories.length > 1000) throw new Error('分类数量超过上限');
     moveNode(data, source.id, { parentId, category, beforeId: form.get('beforeId') || undefined });
     source.name = name;
     source.description = form.get('description').trim();
@@ -866,42 +1036,41 @@ function editNode(source) {
   const positionField = $('#dialog-content select[name="beforeId"]');
   const updateLocation = (initial = false) => {
     const parentId = parentField.value || undefined;
-    const parent = data.nodes.find((entry) => entry.id === parentId);
+    const parent = data.prompts.find((entry) => entry.id === parentId);
     categoryField.readOnly = Boolean(parent);
-    if (parent) categoryField.value = flowCategory(parent);
-    const category = parent ? flowCategory(parent) : categoryField.value.trim();
-    const siblings = data.nodes.filter((entry) => !excluded.has(entry.id) && (entry.parentId || undefined) === parentId && flowCategory(entry) === category);
+    if (parent) categoryField.value = categoryName(parent);
+    const category = parent ? categoryName(parent) : categoryField.value.trim();
+    const siblings = data.prompts.filter((entry) => !excluded.has(entry.id) && (entry.parentId || undefined) === parentId && categoryName(entry) === category);
     positionField.innerHTML = `<option value="">同级末尾</option>${siblings.map((entry) => `<option value="${escape(entry.id)}">在「${escape(entry.name)}」之前</option>`).join('')}`;
     if (initial) {
-      const currentSiblings = data.nodes.filter((entry) => (entry.parentId || undefined) === parentId && flowCategory(entry) === category);
+      const currentSiblings = data.prompts.filter((entry) => (entry.parentId || undefined) === parentId && categoryName(entry) === category);
       positionField.value = currentSiblings[currentSiblings.indexOf(source) + 1]?.id || '';
     }
   };
   parentField.addEventListener('change', () => updateLocation());
   categoryField.addEventListener('input', () => updateLocation());
   updateLocation(true);
+  originalForm = formSnapshot();
 }
 
-function removeEntity(kind, target) {
-  const item = target || (kind === 'node' ? node() : prompt());
-  const branch = kind === 'node' ? subtreeIds(data.nodes, item.id) : null;
-  const label = kind === 'node' ? '节点及其中的提示词' : '提示词';
-  const descendants = branch ? branch.size - 1 : 0;
-  openModal(`<h2>删除${label}？</h2><p>“${escape(item.name)}”${descendants ? `及其全部 ${descendants} 个子节点、其中的提示词` : ''}将被删除。需要时可先导出 JSON 备份。</p>`, () => {
-    if (kind === 'node') {
-      const removed = removeNode(data, item.id);
-      for (const id of removed) collapsedNodes.delete(id);
-      saveCollapsedNodes();
-      if (removed.has(nodeId)) nodeId = item.parentId;
-    } else node().prompts = node().prompts.filter((entry) => entry.id !== item.id);
+function deletePrompt(item) {
+  const descendants = subtreeIds(data.prompts, item.id).size - 1;
+  openModal(`<h2>删除提示词？</h2><p>“${escape(item.name)}”${descendants ? `及其全部 ${descendants} 条子提示词` : ''}将被删除。需要时可先导出 JSON 备份。</p>`, () => {
+    const removed = removeNode(data, item.id);
+    for (const id of removed) collapsedNodes.delete(id);
+    saveCollapsedNodes();
+    if (removed.has(nodeId)) {
+      nodeId = item.parentId;
+      view = preferredView;
+    }
     changed();
   }, '确认删除', true);
 }
 
 function exportData() {
   if (!data) return notify('请先加载工作空间');
-  download(JSON.stringify(data, null, 2), `prompt-flow-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
-  notify(storeDraft.dirty ? '已导出当前草稿' : '已导出全部流程、节点与常用内容');
+  download(JSON.stringify(data, null, 2), `prompt-categories-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+  notify(storeDraft.dirty ? '已导出当前草稿' : '已导出全部分类、提示词与常用内容');
 }
 
 function download(content, filename, type) {
@@ -946,17 +1115,12 @@ const actions = {
       variablesChanged(current);
     }, '确认清空', true);
   },
+  'toggle-all': () => setAllClosed(!hasCollapsedBranch()),
   'new-category': createGroup,
-  'tabs-left': () => scrollPromptTabs(-1),
-  'tabs-right': () => scrollPromptTabs(1),
-  'new-node': () => createFlow(),
-  'edit-node': () => editNode(node()),
-  'new-prompt': createPrompt,
-  'delete-node': () => removeEntity('node'),
-  'delete-prompt': () => removeEntity('prompt'),
+  'new-node': () => createNode(),
   'view-edit': () => selectPromptView('edit'),
-  'view-json': () => { view = 'json'; render(); },
-  cancel: () => $('#dialog').close(),
+  'view-json': () => { view = 'json'; render({ keepSidebar: true }); },
+  cancel: cancelModal,
   copy: () => copy(view === 'json' ? JSON.stringify(prompt(), null, 2) : view === 'preview' ? resolvedPrompt({ forCopy: true }) : prompt().content),
   preview: () => selectPromptView('preview'),
   export: exportData,
@@ -965,7 +1129,7 @@ const actions = {
   load,
   reload: () => {
     const conflicted = [storeDraft, guideDraft].filter((entry) => entry.conflict);
-    openModal('<h2>重新加载冲突的内容？</h2><p>冲突内容的未保存修改将被替换。请先导出节点 JSON 或下载指南，再继续。</p>', () => Promise.all(conflicted.map(loadResource)), '重新加载');
+    openModal('<h2>重新加载冲突的内容？</h2><p>冲突内容的未保存修改将被替换。请先导出提示词 JSON 或下载指南，再继续。</p>', () => Promise.all(conflicted.map(loadResource)), '重新加载');
   },
 };
 
@@ -988,20 +1152,18 @@ document.addEventListener('click', (event) => {
     if (!data && !['load', 'cancel', 'open-guide', 'open-library', 'load-guide', 'guide-edit', 'guide-preview', 'copy-guide', 'download-guide', 'retry', 'reload'].includes(action)) return notify('工作空间尚未加载，请先重试');
     actions[action]?.();
   }
-  if (button.dataset.flow) {
-    if (workspaceView === 'prompts' && nodeId === button.dataset.flow && !$('#search').value.trim()) return;
+  if (button.dataset.nodeId) {
+    if (workspaceView === 'prompts' && nodeId === button.dataset.nodeId && !$('#search').value.trim()) return;
     workspaceView = 'prompts';
     view = preferredView;
-    nodeId = button.dataset.flow;
-    const term = $('#search').value.trim().toLocaleLowerCase();
-    if (term) promptId = node().prompts.find((p) => `${p.name} ${p.content}`.toLocaleLowerCase().includes(term))?.id;
+    nodeId = button.dataset.nodeId;
     // 保留首次点击的名称元素，浏览器才能把第二次点击识别为双击。
     $('#guide-entry').setAttribute('aria-current', 'false');
     $('#library-entry').setAttribute('aria-current', 'false');
-    const active = $('.flow-item.active');
+    const active = $('.node-item.active');
     active?.classList.remove('active');
     active?.querySelector('.node-select').setAttribute('aria-current', 'false');
-    button.closest('.flow-item').classList.add('active');
+    button.closest('.node-item').classList.add('active');
     button.setAttribute('aria-current', 'page');
     render({ keepSidebar: true });
   }
@@ -1009,7 +1171,10 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('input', (event) => {
   if (event.target.id === 'common-search') { commonSearch = event.target.value; renderCommonList(); }
-  if (event.target.id === 'search') { if (data) renderSidebar(); }
+  if (event.target.id === 'search' && data) {
+    $('#category-list').scrollTop = 0;
+    renderSidebar();
+  }
   if (event.target.id === 'guide-content') {
     guideDraft.content = event.target.value;
     $('#guide-char-count').textContent = guideDraft.content.length;
@@ -1047,19 +1212,19 @@ $('#import-file').addEventListener('change', async (event) => {
   try {
     if (file.size > 5 * 1024 * 1024) throw new Error('JSON 文件不能超过 5 MB');
     const imported = migrateStore(JSON.parse(await file.text()));
-    if (!imported.nodes.length && !imported.categories?.length && !imported.commonContents?.length) throw new Error('文件中没有可导入的流程、节点或常用内容');
-    if (data.nodes.length + imported.nodes.length > 10000) throw new Error('导入后节点不能超过 10000 个');
-    openModal(`<h2>导入工作空间内容？</h2><p>将追加 ${imported.nodes.length} 个节点、${imported.commonContents?.length || 0} 条常用内容。同名流程会合并；名称和正文都相同的常用内容会跳过，其余追加，原有内容保留。</p>`, () => {
+    if (!imported.prompts.length && !imported.categories?.length && !imported.commonContents?.length) throw new Error('文件中没有可导入的分类、提示词或常用内容');
+    if (data.prompts.length + imported.prompts.length > 10000) throw new Error('导入后提示词不能超过 10000 条');
+    openModal(`<h2>导入工作空间内容？</h2><p>将追加 ${imported.prompts.length} 条提示词、${imported.commonContents?.length || 0} 条常用内容。同名分类会合并；名称和正文都相同的常用内容会跳过，其余追加，原有内容保留。</p>`, () => {
       const nextCategories = [...new Set([...categories(), ...categoryNames(imported)])];
-      if (nextCategories.length > 1000) throw new Error('流程数量超过上限');
+      if (nextCategories.length > 1000) throw new Error('分类数量超过上限');
       // Validate the full merge before mutating either nodes or the library.
       const nextContents = mergeCommonContents(commonContents(), imported.commonContents || [], id);
-      const importedNodes = copyImportedNodes(imported.nodes, id);
-      data.nodes.push(...importedNodes);
+      const importedNodes = copyImportedNodes(imported.prompts, id);
+      data.prompts.push(...importedNodes);
       data.categories = nextCategories;
       data.categoryOrder = [...new Set([...categoryGroups(), ...(imported.categoryOrder || [])])];
       if (data.commonContents !== undefined || imported.commonContents !== undefined) data.commonContents = nextContents;
-      if (importedNodes.length) { nodeId = importedNodes[0].id; workspaceView = 'prompts'; revealNode(nodeId); }
+      if (importedNodes.length) { nodeId = importedNodes[0].id; view = preferredView; workspaceView = 'prompts'; revealNode(nodeId); }
       else if (imported.commonContents?.length) { workspaceView = 'library'; commonSearch = ''; }
       $('#search').value = '';
       changed(); notify('工作空间内容已导入，正在保存');
@@ -1079,47 +1244,45 @@ document.addEventListener('keydown', (event) => {
   }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
     event.preventDefault();
+    if ($('#dialog').open) {
+      if (originalForm !== undefined && !$('#discard-dialog').open && !$('#dialog-submit').disabled) {
+        $('#dialog-form').requestSubmit();
+      }
+      return;
+    }
     save();
   }
 });
 window.addEventListener('beforeunload', (event) => {
-  if ([storeDraft, guideDraft].some((entry) => entry.dirty || entry.saving)) { event.preventDefault(); event.returnValue = ''; }
+  if (($('#dialog').open && hasModalChanges()) || [storeDraft, guideDraft].some((entry) => entry.dirty || entry.saving)) { event.preventDefault(); event.returnValue = ''; }
 });
 // 仅在自动更新时临时记录当前位置，不保存正文，也不改变手动刷新时的启动页。
-const resume = history.state?.promptFlowReload;
+const resume = history.state?.workspaceReload;
 if (resume) {
   history.replaceState(null, '');
-  ({ workspaceView, nodeId, promptId, view, guideView, commonSearch } = resume);
+  ({ workspaceView, nodeId, view, guideView, commonSearch } = resume);
   $('#search').value = resume.search;
 }
 
 // 保存失败、弹窗填写或拖拽时暂缓更新。下次版本检查会再次询问。
-window.addEventListener('prompt-flow-reload', event => {
+window.addEventListener('prompt-studio-reload', event => {
   const busy = [storeDraft, guideDraft].some(entry => entry.dirty || entry.saving || entry.loading || entry.conflict);
   if (busy || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
     event.preventDefault();
     return;
   }
-  history.replaceState({ promptFlowReload: {
-    workspaceView, nodeId, promptId, view, guideView, commonSearch, search: $('#search').value,
+  history.replaceState({ workspaceReload: {
+    workspaceView, nodeId, view, guideView, commonSearch, search: $('#search').value,
   } }, '');
 });
 
 initSidebarResize();
+$('[data-action="new-category"]').innerHTML = icon('plus');
 $('#search-icon').innerHTML = icon('search');
 $('#guide-icon').innerHTML = icon('document');
 $('#library-icon').innerHTML = icon('copy');
 load();
 loadResource(guideDraft);
-
-function scrollPromptTabs(direction) {
-  const strip = document.querySelector('.prompt-tab-strip');
-  if (strip) strip.scrollBy({ left: direction * Math.max(100, strip.clientWidth * 0.8), behavior: 'auto' });
-}
-
-function promptTabTitle(name) {
-  return `${name} · 双击重命名 · 拖到其他节点可移动，按住 Option 可复制`;
-}
 
 // 鼠标按下时失焦，先保存数据，等点击结束后再更新布局，避免移走点击目标。
 function afterPointerClick(update) {
@@ -1136,7 +1299,7 @@ function afterPointerClick(update) {
 
 function editName(row, tab, label, original, commit, onFinish) {
   const input = document.createElement('input');
-  input.className = tab.matches('[role=tab]') ? 'inline-name prompt-name-input' : 'inline-name';
+  input.className = 'inline-name';
   input.setAttribute('aria-label', label);
   input.maxLength = 120;
   input.autocomplete = 'off';
@@ -1157,7 +1320,7 @@ function editName(row, tab, label, original, commit, onFinish) {
     event.stopPropagation();
     cancelled = event.key === 'Escape';
     input.blur();
-    tab.focus();
+    if (document.activeElement === document.body) tab.focus();
   });
   input.addEventListener('blur', () => {
     const name = input.value.trim();
@@ -1174,134 +1337,7 @@ function editName(row, tab, label, original, commit, onFinish) {
   }, { once: true });
 }
 
-function renamePrompt(row, item) {
-  const tab = row.querySelector('[role="tab"]');
-  editName(row, tab, '提示词名称', item.name, name => {
-    item.name = name;
-    afterPointerClick(() => {
-      tab.textContent = name;
-      if ($('#search').value.trim()) renderSidebar();
-    });
-    tab.title = promptTabTitle(name);
-    for (const button of row.querySelectorAll('.prompt-tab-actions button')) {
-      button.title = `${button.dataset.action === 'tab-delete-prompt' ? '删除' : '重命名'}提示词：${name}`;
-      button.setAttribute('aria-label', button.title);
-    }
-    if (item === prompt() && view === 'json') $('#resolved-preview').textContent = JSON.stringify(item, null, 2);
-    changed(false);
-  });
-}
-
-function initPromptTabs() {
-  const strip = document.querySelector('.prompt-tab-strip');
-  if (!strip) return;
-  initPromptTabDrag(strip);
-  strip.addEventListener('click', event => {
-    const button = event.target.closest('button');
-    const row = button?.closest('.prompt-tab-item');
-    if (!row) return;
-    const item = node().prompts.find(entry => entry.id === row.dataset.promptId);
-    if (button.dataset.action === 'tab-delete-prompt') return removeEntity('prompt', item);
-    if (button.dataset.action === 'tab-rename-prompt') return renamePrompt(row, item);
-    if (promptId === item.id) return;
-    promptId = item.id;
-    view = preferredView;
-    for (const tab of strip.querySelectorAll('[role="tab"]')) {
-      const active = tab === button;
-      tab.classList.toggle('active', active);
-      tab.closest('.prompt-tab-item').classList.toggle('active', active);
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-    }
-    renderPromptBody();
-  });
-  strip.addEventListener('dblclick', event => {
-    const tab = event.target.closest('[role="tab"]');
-    if (tab && tab.dataset.prompt === promptId) renamePrompt(tab.closest('.prompt-tab-item'), prompt());
-  });
-  const revealSelected = () => {
-    const selected = strip.querySelector('.prompt-tab-item.active');
-    if (!selected) return;
-    const parent = strip.getBoundingClientRect(), child = selected.getBoundingClientRect();
-    strip.scrollLeft += child.left - parent.left - (parent.width - child.width) / 2;
-  };
-  revealSelected();
-  const update = () => {
-    document.querySelector('[data-action="tabs-left"]').disabled = strip.scrollLeft <= 1;
-    document.querySelector('[data-action="tabs-right"]').disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1;
-  };
-  strip.addEventListener('scroll', update, { passive: true });
-  promptTabsObserver = new ResizeObserver(() => { revealSelected(); update(); });
-  promptTabsObserver.observe(strip);
-  update();
-  strip.addEventListener('keydown', (event) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const tabs = [...strip.querySelectorAll('[role="tab"]')];
-    const current = tabs.indexOf(event.target);
-    if (current < 0) return;
-    event.preventDefault();
-    const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (current + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length;
-    tabs[index].click();
-    document.querySelector('.prompt-tab-strip [aria-selected="true"]')?.focus();
-  });
-}
-
-function initPromptTabDrag(strip) {
-  const list = $('#flow-list');
-  const hint = document.createElement('div');
-  hint.className = 'prompt-drag-hint';
-  hint.setAttribute('role', 'status');
-  cleanupPromptDrag = initSortableList(strip, {
-    external: {
-      list,
-      target(hit) {
-        const row = hit?.closest('.flow-item');
-        return row && list.contains(row) && row.dataset.flow !== nodeId ? row : null;
-      },
-      feedback(drag) {
-        if (!drag || drag.inside) {
-          hint.remove();
-          return;
-        }
-        const target = drag.target;
-        const message = target
-          ? (drag.altKey ? '＋ 松开复制，保留原提示词' : '松开移动，按住 Option 复制')
-          : (drag.altKey ? '拖到其他节点即可复制' : '拖到其他节点移动，按住 Option 复制');
-        if (!hint.isConnected) document.body.append(hint);
-        if (hint.textContent !== message) hint.textContent = message;
-        hint.style.left = `${list.getBoundingClientRect().right + 12}px`;
-        hint.style.top = `${Math.max(28, Math.min(innerHeight - 28, drag.y))}px`;
-      },
-      drop(sourceId, row, copying) {
-        const target = data.nodes.find(entry => entry.id === row.dataset.flow);
-        let item;
-        try {
-          item = transferPrompt(node(), target, sourceId, copying ? { copyId: id() } : {});
-          if (!item) return render();
-        } catch (error) {
-          render();
-          return notify(error.message);
-        }
-        nodeId = target.id;
-        promptId = item.id;
-        revealNode(nodeId);
-        changed();
-        notify(copying ? `已复制到“${target.name}”，原提示词已保留` : `提示词已移至“${target.name}”`);
-      },
-    },
-    selector: '.prompt-tab-item', handle: '[role="tab"]', key: 'promptId', axis: 'x', restore: render,
-    commit: (ids) => {
-      const prompts = node().prompts;
-      if (ids.some((id, index) => id !== prompts[index].id)) {
-        const byId = new Map(prompts.map((item) => [item.id, item]));
-        node().prompts = ids.map((id) => byId.get(id));
-        changed();
-      } else render();
-    },
-  });
-}
-
-function initSortableList(strip, { selector, handle, key, axis, commit, restore, external }) {
+function initSortableList(strip, { selector, handle, key, axis, commit, restore }) {
   const coordinate = axis === 'x' ? 'clientX' : 'clientY';
   const start = axis === 'x' ? 'left' : 'top';
   const end = axis === 'x' ? 'right' : 'bottom';
@@ -1310,19 +1346,6 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore,
   let drag = null, frame = 0;
   const controller = new AbortController();
   const options = { signal: controller.signal };
-  // 跨列表拖动时，第一次移动就可能越过标签栏边界。
-  const surface = external ? document : strip;
-  function updateTarget(x, y) {
-    const hit = document.elementFromPoint(x, y);
-    const target = external.target(hit);
-    if (target !== drag.target) {
-      drag.target?.classList.remove('drop-inside');
-      target?.classList.add('drop-inside');
-      drag.target = target;
-    }
-    drag.inside = strip.contains(hit);
-    external.feedback(drag);
-  }
   const reorder = () => {
     const before = [...strip.querySelectorAll(selector)].find((tab) => {
       const bounds = tab.getBoundingClientRect();
@@ -1332,18 +1355,6 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore,
   };
   const tick = () => {
     if (!drag?.active) return;
-    if (external && !drag.inside) {
-      const list = external.list;
-      const box = list.getBoundingClientRect();
-      if (drag.x >= box.left && drag.x <= box.right && drag.y >= box.top && drag.y <= box.bottom) {
-        const previous = list.scrollTop;
-        if (drag.y < box.top + 28) list.scrollTop -= 6;
-        else if (drag.y > box.bottom - 28) list.scrollTop += 6;
-        if (list.scrollTop !== previous) updateTarget(drag.x, drag.y);
-      }
-      frame = requestAnimationFrame(tick);
-      return;
-    }
     const bounds = strip.getBoundingClientRect();
     const edge = Math.min(28, bounds[size] / 3);
     const speed = drag.x < bounds[start] + edge ? -6 : drag.x > bounds[end] - edge ? 6 : 0;
@@ -1352,9 +1363,7 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore,
   };
   const finish = (shouldCommit) => {
     if (!drag) return;
-    const { active, pointerId, tab, target, inside, altKey } = drag;
-    external?.feedback(null);
-    target?.classList.remove('drop-inside');
+    const { active, pointerId, tab } = drag;
     drag = null;
     cancelAnimationFrame(frame);
     tab.classList.remove('dragging');
@@ -1364,65 +1373,43 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore,
     const suppressClick = (event) => { event.preventDefault(); event.stopImmediatePropagation(); };
     document.addEventListener('click', suppressClick, { capture: true, once: true });
     setTimeout(() => document.removeEventListener('click', suppressClick, true), 0);
-    // 放到节点时忽略途中产生的临时排序，落在空白处或原节点则撤销。
     if (!shouldCommit) return restore();
-    if (target) return external.drop(tab.dataset[key], target, altKey);
-    if (external && !inside) return restore();
     commit([...strip.querySelectorAll(selector)].map(item => item.dataset[key]));
   };
   strip.addEventListener('pointerdown', (event) => {
     if (handle && !event.target.closest(handle)) return;
     const tab = event.target.closest(selector);
-    if (!tab || event.button !== 0 || !event.isPrimary || (!external && strip.querySelectorAll(selector).length < 2)) return;
-    drag = { tab, pointerId: event.pointerId, startX: event[coordinate], startY: event.clientY, x: event[coordinate], active: false };
+    if (!tab || event.button !== 0 || !event.isPrimary || strip.querySelectorAll(selector).length < 2) return;
+    drag = { tab, pointerId: event.pointerId, startX: event[coordinate], x: event[coordinate], active: false };
   }, options);
-  surface.addEventListener('pointermove', (event) => {
+  strip.addEventListener('pointermove', (event) => {
     if (!drag || event.pointerId !== drag.pointerId) return;
     drag.x = event[coordinate];
-    drag.y = event.clientY;
-    drag.altKey = event.altKey;
     if (!drag.active) {
-      if (Math.abs(drag.x - drag.startX) < 5 && (!external || Math.abs(drag.y - drag.startY) < 5)) return;
+      if (Math.abs(drag.x - drag.startX) < 5) return;
       drag.active = true;
       strip.setPointerCapture(event.pointerId);
       drag.tab.classList.add('dragging');
       frame = requestAnimationFrame(tick);
     }
     event.preventDefault();
-    if (external) updateTarget(event.clientX, event.clientY);
-    if (!external || drag.inside) reorder();
+    reorder();
   }, options);
-  surface.addEventListener('pointerup', (event) => {
+  strip.addEventListener('pointerup', (event) => {
     if (drag?.pointerId !== event.pointerId) return;
-    // 提示跟随按键变化，实际操作以松开鼠标时的 Option 状态为准。
-    drag.altKey = event.altKey;
-    if (external && drag.active) updateTarget(event.clientX, event.clientY);
     finish(true);
   }, options);
-  surface.addEventListener('pointercancel', (event) => {
+  strip.addEventListener('pointercancel', (event) => {
     if (drag?.pointerId === event.pointerId) finish(false);
   }, options);
   strip.addEventListener('lostpointercapture', () => finish(false), options);
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && drag) { event.preventDefault(); finish(false); }
   }, options);
-  if (external) {
-    const updateModifier = (event) => {
-      if (!drag?.active || drag.altKey === event.altKey) return;
-      drag.altKey = event.altKey;
-      external.feedback(drag);
-    };
-    document.addEventListener('keydown', updateModifier, options);
-    document.addEventListener('keyup', updateModifier, options);
-    window.addEventListener('blur', () => finish(false), options);
-  } else {
-    strip.addEventListener('pointerleave', () => { if (drag && !drag.active) drag = null; }, options);
-  }
+  strip.addEventListener('pointerleave', () => { if (drag && !drag.active) drag = null; }, options);
   return () => {
     cancelAnimationFrame(frame);
     controller.abort();
-    external?.feedback(null);
-    drag?.target?.classList.remove('drop-inside');
     if (drag && strip.hasPointerCapture(drag.pointerId)) strip.releasePointerCapture(drag.pointerId);
     drag = null;
   };
@@ -1433,7 +1420,7 @@ function initSidebarResize() {
   const workspace = document.querySelector('.workspace');
   const divider = $('#sidebar-divider');
   let preferred = 240;
-  try { const saved = Number(localStorage.getItem('prompt-flow-sidebar-width')); if (saved >= 180 && saved <= 480) preferred = saved; } catch {}
+  try { const saved = Number(localStorage.getItem('prompt-category-sidebar-width')); if (saved >= 180 && saved <= 480) preferred = saved; } catch {}
   const maximum = () => Math.max(180, Math.min(480, window.innerWidth - 360));
   const apply = () => {
     const width = Math.min(preferred, maximum());
@@ -1442,7 +1429,7 @@ function initSidebarResize() {
     divider.setAttribute('aria-valuemax', String(maximum()));
     divider.setAttribute('aria-valuenow', String(Math.round(width)));
   };
-  const persist = () => { try { localStorage.setItem('prompt-flow-sidebar-width', String(preferred)); } catch {} };
+  const persist = () => { try { localStorage.setItem('prompt-category-sidebar-width', String(preferred)); } catch {} };
   let drag;
   divider.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
@@ -1477,13 +1464,31 @@ function initSidebarResize() {
 function initEditorResize() {
   const layout = $('.editor-layout'), divider = $('#editor-divider');
   let ratio = 72;
-  try { const saved = Number(localStorage.getItem('prompt-flow-editor-ratio')); if (saved >= 35 && saved <= 85) ratio = saved; } catch {}
+  try { const saved = Number(localStorage.getItem('prompt-category-editor-ratio')); if (saved >= 35 && saved <= 85) ratio = saved; } catch {}
+  // 保留用户偏好，窗口变窄时只约束本次显示比例。
+  const editorMin = 300, variablesMin = 240, dividerWidth = 12;
+  let lower, upper, current;
+  const clamp = value => Math.max(lower, Math.min(upper, value));
   const apply = () => {
-    layout.style.gridTemplateColumns = `minmax(0, ${ratio}fr) 12px minmax(0, ${100 - ratio}fr)`;
-    divider.setAttribute('aria-valuenow', String(Math.round(ratio)));
+    const stacked = layout.clientWidth < editorMin + variablesMin + dividerWidth;
+    layout.classList.toggle('stacked', stacked);
+    if (stacked) {
+      layout.style.removeProperty('grid-template-columns');
+      return;
+    }
+    const width = layout.clientWidth - dividerWidth;
+    lower = Math.max(35, editorMin / width * 100);
+    upper = Math.min(85, 100 - variablesMin / width * 100);
+    current = clamp(ratio);
+    layout.style.gridTemplateColumns = `minmax(0, ${current}fr) ${dividerWidth}px minmax(0, ${100 - current}fr)`;
+    divider.setAttribute('aria-valuemin', String(Math.round(lower)));
+    divider.setAttribute('aria-valuemax', String(Math.round(upper)));
+    divider.setAttribute('aria-valuenow', String(Math.round(current)));
   };
-  const persist = () => { try { localStorage.setItem('prompt-flow-editor-ratio', String(ratio)); } catch {} };
+  const persist = () => { try { localStorage.setItem('prompt-category-editor-ratio', String(ratio)); } catch {} };
   apply();
+  editorResizeObserver = new ResizeObserver(apply);
+  editorResizeObserver.observe(layout);
   divider.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -1493,7 +1498,8 @@ function initEditorResize() {
   divider.addEventListener('pointermove', (event) => {
     if (!divider.hasPointerCapture(event.pointerId)) return;
     const bounds = layout.getBoundingClientRect();
-    ratio = Math.max(35, Math.min(85, (event.clientX - bounds.left - 6) / (bounds.width - 12) * 100));
+    if (!divider.offsetWidth) return;
+    ratio = clamp((event.clientX - bounds.left - dividerWidth / 2) / (bounds.width - dividerWidth) * 100);
     apply();
   });
   const finish = (event) => {
@@ -1508,7 +1514,7 @@ function initEditorResize() {
   divider.addEventListener('keydown', (event) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    ratio = event.key === 'Home' ? 35 : event.key === 'End' ? 85 : Math.max(35, Math.min(85, ratio + (event.key === 'ArrowRight' ? 2 : -2)));
+    ratio = event.key === 'Home' ? lower : event.key === 'End' ? upper : clamp(current + (event.key === 'ArrowRight' ? 2 : -2));
     apply(); persist();
   });
 }

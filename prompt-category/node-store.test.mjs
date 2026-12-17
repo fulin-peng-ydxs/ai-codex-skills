@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { validateStore, migrateStore } from './schema.mjs';
+import { nodeRows, nodeAncestors, subtreeIds, moveNode, removeNode, copyImportedNodes } from './node-store.mjs';
+import { renameCategory, removeCategory } from './category-store.mjs';
+
+const node = (id, parentId, category = '开发') => ({ id, name: id, description: '', color: 'blue', category, ...(parentId ? { parentId } : {}), content: '' });
+const fixture = () => ({ version: 3, categories: ['开发', '内容'], prompts: [node('root'), node('a', 'root'), node('a1', 'a'), node('b', 'root'), node('other', undefined, '内容')] });
+const ids = (rows) => rows.map(({ entry }) => entry.id);
+
+test('multiple children, deeper nesting and child-first imports preserve sibling order', () => {
+  const store = fixture();
+  store.prompts.unshift(store.prompts.splice(2, 1)[0]);
+  assert.equal(validateStore(store), store);
+  assert.equal(migrateStore(store), store);
+  const { rows } = nodeRows(store.prompts);
+  assert.deepEqual(ids(rows), ['root', 'a', 'a1', 'b', 'other']);
+  assert.deepEqual(rows.map((row) => row.depth), [0, 1, 2, 1, 0]);
+  assert.deepEqual(nodeAncestors(store.prompts, 'a1').map((entry) => entry.id), ['root', 'a']);
+});
+
+test('reject orphan, non-node parent, cycle, cross-category and malformed parent links', () => {
+  for (const parentId of ['missing', 'p', 'a1', 'a', null, '', 1, [], {}]) {
+    const store = fixture();
+    store.prompts[1].parentId = parentId;
+    assert.throws(() => validateStore(store));
+  }
+  const store = fixture();
+  store.prompts[1].parentId = 'other';
+  assert.throws(() => validateStore(store), /同一个分类/);
+});
+
+test('search reveals matching descendants with ancestors without changing collapse state', () => {
+  const store = fixture(), collapsed = new Set(['root', 'a']);
+  store.prompts[2].content = '唯一路径关键字';
+  assert.deepEqual(ids(nodeRows(store.prompts, { collapsed }).rows), ['root', 'other']);
+  const search = nodeRows(store.prompts, { search: '唯一路径', collapsed });
+  assert.deepEqual(ids(search.rows), ['root', 'a', 'a1']);
+  assert.deepEqual([...search.matches], ['a1']);
+  assert.deepEqual([...collapsed], ['root', 'a']);
+  assert.deepEqual(ids(nodeRows(store.prompts, { search: '找不到' }).rows), []);
+});
+
+test('move a subtree across parents and categories, sort siblings and promote to root', () => {
+  const store = fixture();
+  assert.equal(moveNode(store, 'a', { parentId: 'other' }), true);
+  assert.equal(store.prompts.find((entry) => entry.id === 'a').parentId, 'other');
+  assert.deepEqual(store.prompts.filter((entry) => ['a', 'a1'].includes(entry.id)).map((entry) => entry.category), ['内容', '内容']);
+  assert.equal(store.prompts.find((entry) => entry.id === 'a1').parentId, 'a');
+  validateStore(store);
+  moveNode(store, 'a', { parentId: 'root', beforeId: 'b' });
+  assert.deepEqual(ids(nodeRows(store.prompts).rows), ['root', 'a', 'a1', 'b', 'other']);
+  moveNode(store, 'b', { parentId: 'root', beforeId: 'a' });
+  assert.deepEqual(ids(nodeRows(store.prompts).rows), ['root', 'b', 'a', 'a1', 'other']);
+  moveNode(store, 'a', { category: '', beforeId: undefined });
+  assert.equal('parentId' in store.prompts.find((entry) => entry.id === 'a'), false);
+  assert.equal('category' in store.prompts.find((entry) => entry.id === 'a1'), false);
+  validateStore(store);
+});
+
+test('invalid destinations leave all data untouched', () => {
+  for (const destination of [{ parentId: 'a' }, { parentId: 'a1' }, { parentId: 'missing' }, { parentId: 'root', beforeId: 'a1' }, { parentId: 'root', beforeId: 'other' }]) {
+    const store = fixture(), before = structuredClone(store);
+    assert.throws(() => moveNode(store, 'a', destination));
+    assert.deepEqual(store, before);
+  }
+});
+
+test('delete a subtree, rename and delete its category without orphaned descendants', () => {
+  const store = fixture();
+  renameCategory(store, '开发', '工程');
+  validateStore(store);
+  removeCategory(store, '工程');
+  validateStore(store);
+  assert.deepEqual([...removeNode(store, 'a')].sort(), ['a', 'a1']);
+  assert.deepEqual(store.prompts.map((entry) => entry.id), ['root', 'b', 'other']);
+  validateStore(store);
+  assert.deepEqual([...subtreeIds(store.prompts, 'root')].sort(), ['b', 'root']);
+});
+
+test('import remaps all parent links and prompt identities, keeping original data intact', () => {
+  const original = fixture(), snapshot = structuredClone(original);
+  Object.assign(original.prompts[2], { content: '{{主题}}', variableValues: { 主题: '内容' }, variableHeights: { 主题: 220 } });
+  const expected = structuredClone(original);
+  original.prompts.reverse();
+  let counter = 0;
+  const copied = copyImportedNodes(original.prompts, () => `new-${counter++}`);
+  const store = { ...snapshot, prompts: [...original.prompts, ...copied] };
+  validateStore(store);
+  const copiedChild = copied.find((entry) => entry.name === 'a1');
+  assert.equal(copied.find((entry) => entry.id === copiedChild.parentId).name, 'a');
+  assert.deepEqual(copiedChild.variableValues, { 主题: '内容' });
+  assert.deepEqual(copiedChild.variableHeights, { 主题: 220 });
+  assert.deepEqual([...original.prompts].reverse(), expected.prompts);
+});
+
+test('the 10000-node capacity supports deep trees without recursive stack overflow', () => {
+  const nodes = Array.from({ length: 10000 }, (_, i) => node(`n${i}`, i ? `n${i - 1}` : undefined));
+  validateStore({ version: 3, prompts: nodes });
+  assert.equal(nodeRows(nodes).rows.length, 10000);
+  assert.equal(nodeAncestors(nodes, 'n9999').length, 9999);
+  assert.equal(subtreeIds(nodes, 'n0').size, 10000);
+});

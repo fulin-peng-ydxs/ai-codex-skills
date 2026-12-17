@@ -1,8 +1,22 @@
 // Load before the stylesheet: saved intent resolves before the first page paint.
 // Like stocks, keep the three-way preference separate from the effective palette.
 (() => {
-  const storageKey = 'prompt-flow-theme';
-  const paletteKey = 'prompt-flow-palette';
+  // 首次加载时迁移当前来源的偏好，已有新值优先，保留旧值供回退。
+  for (const suffix of [
+    'theme', 'palette', 'collapsed', 'collapsed-nodes', 'prompt-view',
+    'last-common-selection', 'sidebar-width', 'editor-ratio',
+  ]) {
+    try {
+      const key = `prompt-category-${suffix}`;
+      if (window.localStorage.getItem(key) !== null) continue;
+      const saved = window.localStorage.getItem(`prompt-flow-${suffix}`);
+      if (saved !== null) window.localStorage.setItem(key, saved);
+    } catch {
+      // 浏览器可能禁用存储或空间不足，继续使用可读取的偏好。
+    }
+  }
+  const storageKey = 'prompt-category-theme';
+  const paletteKey = 'prompt-category-palette';
   const normalizePalette = (value) => value === 'purple' ? 'purple' : 'mist';
   let palette = 'mist';
   const normalize = (value) => ['light', 'dark', 'system'].includes(value) ? value : 'system';

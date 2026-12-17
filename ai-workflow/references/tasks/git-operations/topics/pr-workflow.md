@@ -1,6 +1,6 @@
 # PR 推送闭环
 
-按[PR 模式与授权](../rules.md#pr-模式与授权)确定动作、确认方式和停止位置。仅创建时交付可审阅的 PR，不进入合并等待或清理。平台写入仍须在授权范围内。
+按[PR 模式与授权](../rules.md#pr-模式与授权)确定动作、确认方式和停止位置。
 
 ## 只读预检
 
@@ -22,17 +22,9 @@ python3 scripts/github_pr.py preflight OWNER/REPO --base TARGET
 
 用户明确要求不合并时，这一要求优先于此前的完整推送授权。收到要求后先处理已有请求，不等 CI 结束或推送新提交。新建 PR 不启用自动合并，创建后核实状态。
 
-1. 确认对象和当前状态。
+1. 只读核对 PR 链接、状态、源与目标仓库及分支、远端源 SHA 和自动合并请求。推送前以现有远端提交为准，推送后核对已确认的新提交。
 
-   核对 PR 链接、源与目标仓库及分支、当前远端源 SHA。推送前用远端现有提交核对，推送后用已确认的新提交。可用连接器或以下只读查询。
-
-   ```bash
-   gh pr view PR_URL --json url,state,headRepository,headRepositoryOwner,headRefName,headRefOid,baseRefName,autoMergeRequest,mergedAt,mergeCommit
-   ```
-
-2. 只取消指定 PR 上已启用的请求。
-
-   对已核实的开放 PR，`autoMergeRequest` 为 `null` 时无需取消自动合并。确认已启用且用户要求阻止合并或取消自动合并时，使用平台的取消操作，例如单独执行 `gh pr merge PR_URL --disable-auto`。
+2. 用户明确要求阻止合并或取消自动合并时，只取消指定开放 PR 上已启用的自动合并请求。`autoMergeRequest` 为 `null` 时无需取消。
 
    仅查询、仅等待或仅创建均不授权取消。复用时如已有自动合并可能使本次提交未经授权合入，先说明风险，暂停受影响的推送。
 
@@ -66,7 +58,7 @@ python3 scripts/github_pr.py preflight OWNER/REPO --base TARGET
 
 ### 分支记录
 
-- 记录放在 `git rev-parse --path-format=absolute --git-common-dir` 所指目录内的 `codex/pr-push/`。PR 编号未知时可用目标仓库标识与工作分支标识组成稳定文件名，已有 `<仓库>-<PR编号>.json` 继续沿用。
+- 记录放在仓库 Git 公共目录下的 `codex/pr-push/`，各工作树共用。PR 编号未知时可用目标仓库标识与工作分支标识组成稳定文件名，已有 `<仓库>-<PR编号>.json` 继续沿用。
 - 准备阶段使用 `version=1, phase=preparing`，`context` 先保存返回分支、upstream、保护 SHA、工作分支、目标远端引用和允许提交清单 `allowed_commits`。
 - **首次推送成功并核实远端源 SHA 后，同步更新 `context` 中的 `source_sha` 和 `allowed_commits`。** 保留原清单，逐条补入本次已审阅并推送的提交 SHA。创建或复用 PR 后补 `pr_url`。开始等待前确认 `source_sha` 与远端源 SHA 一致且已在清单中。
 - 不得写入凭据或业务数据。返回身份及保护 SHA 始终不变；收尾字段示例见下方。
@@ -91,13 +83,7 @@ python3 scripts/github_pr.py preflight OWNER/REPO --base TARGET
 | 完整推送 | 默认涵盖将本次自建草稿转为就绪。满足就绪条件后标记为可审阅，回查仍为同一源提交且已退出草稿，再继续合并。 |
 | 要求保持草稿、禁止转换或已有草稿归属及授权不清 | 保留原状，说明对合并的影响，继续可独立完成的检查。 |
 
-仅获准合并时使用普通 merge，不擅自改用 squash/rebase、管理员绕过、强推、自动审批或修改仓库规则。先核实源提交、目标、平台条件和权限。普通合并只在条件满足时执行，绑定已核实的源 SHA。
-
-以下命令只用于明确获准启用自动合并的情况，**可能立即合并**。
-
-```bash
-gh pr merge PR_URL --auto --merge --match-head-commit VERIFIED_SOURCE_SHA
-```
+合并须获授权，核实目标、平台条件和权限，使用普通 merge 并绑定已核实的源 SHA。手动合并须满足合并条件。启用自动合并**可能立即合并**，须有明确授权。不得擅自改用 squash/rebase、管理员绕过、强推、自动审批或修改仓库规则。
 
 核实实际状态、源 SHA、合并时间和提交。普通 merge 不可用或权限不足时保留 PR 并报告。自动合并不可用时不改变仓库开关。只有授权也覆盖普通合并且允许等待时，才可在同一预算内等到条件满足后执行普通合并。
 
@@ -213,7 +199,7 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 
 监控结束后保留预算与结果；`context` 在收尾期间保持不变，允许提交列表包括首次提交和本轮已审阅的修复提交。原分支不是 PR 目标时，`return_upstream` 仍填写原分支自己的远端引用。
 
-进度保存与恢复由[收尾脚本](../../../../scripts/finish_pr.py)负责，同一记录串行执行。中断后先重新查询同一 PR、刷新远端引用，再用同一记录重跑，由脚本核验并复用已完成步骤。不得通过手工推进阶段、清除尝试标记或重建记录绕过保护。
+进度由[收尾脚本](../../../../scripts/finish_pr.py)保存，同一记录串行执行。中断后按[收尾结果](#收尾结果)恢复，不手工推进阶段、清除尝试标记或重建记录绕过保护。
 
 删除结果不明（含旧格式无法确认）或同名分支在删除后重建时，无论 SHA 是否相同均保留现场；须取得用户明确授权并重新核实分支归属后才另行处理。
 
@@ -222,7 +208,7 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 - **工作区**　工作区、暂存区及未跟踪文件须干净，当前分支只能是本次返回分支或工作分支。相关分支被其他 worktree 占用、源 SHA 变化或返回分支偏离已保存进度时停止
 - **分支同步**　切换或移动返回分支前核对最新 upstream，恢复时同样先核对。相等不动，落后仅快进。历史分叉或有未审阅的领先提交时停止，不 reset、rebase 或制造额外 merge commit
 - **安全领先**　**原分支不是 PR 目标时，允许安全领先自身 upstream。** upstream 必须是原分支祖先，全部本地领先提交须在 `allowed_commits` 中，并已进入核实的 PR 合并提交。不把目标 main 强行合入原分支
-- **分支删除**　删除依据是本轮源提交已进入 PR 目标，不要求它是当前返回分支的祖先。使用收尾脚本及[删除保护钩子](../../../../scripts/guard_branch_delete.py)，保留 Git 原生 worktree 占用检查、事务内源 SHA 与占用复核及仓库已有引用事务 Hook 的拒绝结果，不使用 `-D` 或底层引用强删，不改变持久 upstream
+- **分支删除**　删除工作分支须确认本轮源提交已进入 PR 目标分支，不要求该提交是返回分支的祖先。使用收尾脚本及[删除保护钩子](../../../../scripts/guard_branch_delete.py)，保留 Git 占用检查、事务内源 SHA 与占用复核和仓库 Hook 的拒绝结果。禁止强删、绕过引用保护或更改持久 upstream。
 - **验证工作树**　收尾脚本在已核实的合并提交上创建专用 detached 验证 worktree，仅用于安全删除。**用户明确禁止创建 worktree 时不调用完整收尾脚本**。正常完成后用 Git 原生方式移除，遇改动、非预期 HEAD、锁定或身份不符时保留并报告。记录和删除凭证保留为恢复依据，不批量清理其他分支、worktree 或远端引用
 
 ### 执行收尾脚本
@@ -245,7 +231,7 @@ python3 <本技能目录>/scripts/finish_pr.py --repo <仓库目录> --state <Gi
 | --- | --- |
 | `0` 及 `status=complete` | 核对精简结果；`sync_mode=ahead` 是允许的安全领先结果。 |
 | `2` | 本地收尾未完成，保留记录和分支并解释原因。 |
-| `130` | 中断，恢复时先查询 PR、刷新远端引用，再使用同一记录重跑。 |
+| `130` | 中断。恢复时先重新核实同一 PR、刷新远端引用，再用同一记录重跑，复用已完成步骤。 |
 
 已完成的记录保留为重复执行依据，后续可按用户授权清理，但不能在失败恢复前删除。
 

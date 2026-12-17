@@ -102,7 +102,7 @@ def healthy(state):
             result = json.load(response)
         if state.get("legacy"):
             return result.get("data", {}).get("version") == 1
-        return result.get("service") == "prompt-flow" and result.get("pid") == state["pid"] and result.get("ready") is True
+        return result.get("service") == "prompt-category" and result.get("pid") == state["pid"] and result.get("ready") is True
     except (URLError, TimeoutError, ValueError, OSError):
         return False
 
@@ -116,7 +116,7 @@ def stop(state, force=False):
     if not state:
         STATE.unlink(missing_ok=True)
         PID_FILE.unlink(missing_ok=True)
-        print("● Prompt Flow：未运行")
+        print("● Prompt Studio：未运行")
         return
     if not same_process(state):
         raise RuntimeError("进程身份已变化，未发送停止信号")
@@ -139,7 +139,7 @@ def stop(state, force=False):
             raise RuntimeError("强制停止后进程仍在，保留运行档案")
     STATE.unlink(missing_ok=True)
     PID_FILE.unlink(missing_ok=True)
-    print(f"已停止 Prompt Flow (PID {state['pid']})")
+    print(f"已停止 Prompt Studio (PID {state['pid']})")
 
 
 def start(port, existing):
@@ -212,11 +212,11 @@ def main():
         state = discover(port)
         if action == "status":
             if not state:
-                print("● Prompt Flow：未运行")
+                print("● Prompt Studio：未运行")
             elif healthy(state):
-                print(f"● Prompt Flow：运行中 (PID {state['pid']}) — http://127.0.0.1:{state['port']}")
+                print(f"● Prompt Studio：运行中 (PID {state['pid']}) — http://127.0.0.1:{state['port']}")
             else:
-                raise RuntimeError(f"Prompt Flow：异常（进程存活但服务未就绪，PID {state['pid']}）")
+                raise RuntimeError(f"Prompt Studio：异常（进程存活但服务未就绪，PID {state['pid']}）")
         elif action == "stop":
             stop(state, extra == ["--force"])
         elif action == "restart":

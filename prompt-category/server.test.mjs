@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './server.mjs';
@@ -8,10 +8,10 @@ import { validateStore } from './schema.mjs';
 
 test('workspace guide persists separately, detects editor and window conflicts, and protects rejected writes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'prompt-guide-test-'));
-  const dataFile = join(directory, 'workflows.json');
+  const dataFile = join(directory, 'categories.json');
   const guideFile = join(directory, 'guide.json');
   const readGuideContent = async () => JSON.parse(await readFile(guideFile, 'utf8')).content;
-  const data = { version: 2, nodes: [] };
+  const data = { version: 3, prompts: [] };
   const original = '# 使用指南\n\n保留现有说明。\n';
   await writeFile(dataFile, JSON.stringify(data));
   await writeFile(guideFile, JSON.stringify({ version: 1, content: original }), { mode: 0o600 });
@@ -72,10 +72,11 @@ test('workspace guide persists separately, detects editor and window conflicts, 
 });
 
 test('JSON API persists hierarchy, serializes competing saves and protects rejected writes', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'prompt-flow-test-'));
-  const dataFile = join(directory, 'workflows.json');
-  const initial = { version: 2, nodes: [] };
-  await writeFile(dataFile, JSON.stringify(initial));
+  const directory = await mkdtemp(join(tmpdir(), 'prompt-category-test-'));
+  const dataFile = join(directory, 'categories.json');
+  const initial = { version: 3, prompts: [] };
+  const legacy = JSON.stringify({ version: 2, nodes: [] });
+  await writeFile(dataFile, legacy);
   const server = createApp({ dataFile });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
@@ -84,12 +85,15 @@ test('JSON API persists hierarchy, serializes competing saves and protects rejec
   });
   try {
     const first = await (await fetch(`${url}/api/store`)).json();
-    const data = { version: 2, categories: ['内容创作', '空分类'], categoryOrder: ['空分类', '', '内容创作'], nodes: [
-      { id: 'n2', name: '第二步先执行', description: '', color: 'blue', category: '内容创作', prompts: [{ id: 'p', name: '提示词', content: '中文跨字节保存：{{主题}} 🌱', variableValues: { 主题: '独立值一', 空值: '' }, previewVariableValues: { 主题: '预览值', 空值: '' }, variableHeights: { 主题: 240, 空值: 120 } }] },
-      { id: 'n1', name: '第一步后执行', description: '', color: 'blue', prompts: [{ id: 'p2', name: '另一提示词', content: '{{主题}}', variableValues: { 主题: '独立值二' }, variableHeights: { 主题: 320 } }] },
-      { id: 'child-a', parentId: 'n2', name: '子节点一', description: '', color: 'blue', category: '内容创作', prompts: [] },
-      { id: 'child-b', parentId: 'n2', name: '子节点二', description: '', color: 'blue', category: '内容创作', prompts: [] },
-      { id: 'grandchild', parentId: 'child-a', name: '孙节点', description: '', color: 'blue', category: '内容创作', prompts: [] },
+    assert.deepEqual(first.data, initial);
+    assert.equal(await readFile(dataFile, 'utf8'), legacy);
+    assert.deepEqual(await readdir(directory), ['categories.json']);
+    const data = { version: 3, categories: ['内容创作', '空分类'], categoryOrder: ['空分类', '', '内容创作'], prompts: [
+      { id: 'n2', name: '第二步先执行', description: '', color: 'blue', category: '内容创作', content: '中文跨字节保存：{{主题}} 🌱', variableValues: { 主题: '独立值一', 空值: '' }, previewVariableValues: { 主题: '预览值', 空值: '' }, variableHeights: { 主题: 240, 空值: 120 } },
+      { id: 'n1', name: '第一步后执行', description: '', color: 'blue', content: '{{主题}}', variableValues: { 主题: '独立值二' }, variableHeights: { 主题: 320 } },
+      { id: 'child-a', parentId: 'n2', name: '子提示词一', description: '', color: 'blue', category: '内容创作', content: '' },
+      { id: 'child-b', parentId: 'n2', name: '子提示词二', description: '', color: 'blue', category: '内容创作', content: '' },
+      { id: 'grandchild', parentId: 'child-a', name: '孙提示词', description: '', color: 'blue', category: '内容创作', content: '' },
     ] };
     const saved = await put(data, first.revision);
     assert.equal(saved.status, 200);
@@ -98,20 +102,23 @@ test('JSON API persists hierarchy, serializes competing saves and protects rejec
     assert.deepEqual((await (await fetch(`${url}/api/store`)).json()).data, data);
     for (const parentId of ['missing', 'child-a', 'grandchild', 'n1']) {
       const invalid = structuredClone(data);
-      invalid.nodes[2].parentId = parentId;
+      invalid.prompts[2].parentId = parentId;
       assert.equal((await put(invalid, next.revision)).status, 400);
       assert.deepEqual(JSON.parse(await readFile(dataFile, 'utf8')), data);
     }
     assert.equal((await fetch(`${url}/node-store.mjs`)).status, 200);
+    const backups = (await readdir(directory)).filter(file => file.endsWith('.bak'));
+    assert.equal(backups.length, 1);
+    assert.equal(await readFile(join(directory, backups[0]), 'utf8'), legacy);
     const writes = await Promise.all([put(initial, next.revision), put(initial, next.revision)]);
     assert.deepEqual(writes.map((response) => response.status).sort(), [200, 409]);
     assert.equal((await put(data, first.revision)).status, 409);
     const current = await (await fetch(`${url}/api/store`)).json();
     const malformed = structuredClone(data);
-    malformed.nodes[0].prompts[0].id = 'n1';
+    malformed.prompts[0].id = 'n1';
     assert.equal((await put(malformed, current.revision)).status, 400);
     assert.equal((await put(data, current.revision, { Origin: 'https://untrusted.example' })).status, 403);
-    assert.equal((await fetch(`${url}/data/workflows.json`)).status, 404);
+    assert.equal((await fetch(`${url}/data/categories.json`)).status, 404);
     assert.equal((await fetch(`${url}/`)).status, 200);
     const theme = await fetch(`${url}/theme.js`);
     assert.equal(theme.status, 200);
@@ -129,15 +136,15 @@ test('JSON API persists hierarchy, serializes competing saves and protects rejec
 });
 
 test('import schema rejects incompatible, ambiguous and incomplete data', () => {
-  for (const data of [null, {}, { version: 2, flows: [] }, { version: 1, flows: [null] }, { version: 1, flows: [{ id: 'x', name: ' ', description: '', color: 'blue', nodes: [] }] }]) {
+  for (const data of [null, {}, { version: 2, flows: [] }, { version: 1, flows: [null] }, { version: 1, flows: [{ id: 'x', name: ' ', description: '', color: 'blue', prompts: [] }] }]) {
     assert.throws(() => validateStore(data));
   }
-  assert.deepEqual(validateStore({ version: 2, nodes: [] }), { version: 2, nodes: [] });
+  assert.deepEqual(validateStore({ version: 3, prompts: [] }), { version: 3, prompts: [] });
 });
 
 
 test('category order accepts uncategorized and rejects duplicate or invalid entries', () => {
-  const data = { version: 2, nodes: [], categoryOrder: ['产品', '', '开发'] };
+  const data = { version: 3, prompts: [], categoryOrder: ['产品', '', '开发'] };
   assert.deepEqual(validateStore(data).categoryOrder, ['产品', '', '开发']);
   for (const categoryOrder of [['重复', '重复'], [null], [3], ['字'.repeat(121)], '分类']) {
     assert.throws(() => validateStore({ ...data, categoryOrder }));
@@ -146,12 +153,12 @@ test('category order accepts uncategorized and rejects duplicate or invalid entr
 
 
 test('variable values support old files and reject malformed imported values', () => {
-  const data = { version: 2, nodes: [{ id: 'n', name: '节点', description: '', color: 'blue', prompts: [{ id: 'p', name: '提示词', content: '{{主题}}' }] }] };
+  const data = { version: 3, prompts: [{ id: 'n', name: '提示词', description: '', color: 'blue', content: '{{主题}}' }] };
   assert.equal(validateStore(data), data);
   for (const invalid of [null, [], 'text', { key: 1 }, { key: {} }, { key: 'x'.repeat(100001) }]) {
     for (const key of ['variableValues', 'previewVariableValues']) {
       const copy = structuredClone(data);
-      copy.nodes[0].prompts[0][key] = invalid;
+      copy.prompts[0][key] = invalid;
       assert.throws(() => validateStore(copy), /变量/);
     }
   }
@@ -160,14 +167,14 @@ test('variable values support old files and reject malformed imported values', (
 
 test('variable heights reject invalid imported dimensions', () => {
   for (const height of [null, [], '240', { name: 0 }, { name: 10001 }, { name: 120.5 }]) {
-    assert.throws(() => validateStore({ version: 2, nodes: [{ id: 'n', name: 'n', description: '', color: 'blue', prompts: [{ id: 'p', name: 'p', content: '', variableHeights: height }] }] }), /变量高度/);
+    assert.throws(() => validateStore({ version: 3, prompts: [{ id: 'n', name: 'n', description: '', color: 'blue', content: '', variableHeights: height }] }), /变量高度/);
   }
 });
 
 test('workspace library persists without variable references and editing or deleting it preserves filled text', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'prompt-library-test-'));
-  const dataFile = join(directory, 'workflows.json');
-  await writeFile(dataFile, JSON.stringify({ version: 2, nodes: [] }));
+  const dataFile = join(directory, 'categories.json');
+  await writeFile(dataFile, JSON.stringify({ version: 3, prompts: [] }));
   const server = createApp({ dataFile });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
@@ -176,18 +183,16 @@ test('workspace library persists without variable references and editing or dele
   try {
     const first = await get();
     const entry = { id: 'file', name: '规则文件', content: 'AGENTS.md\n多行正文 🌱' };
-    const libraryOnly = { version: 2, nodes: [], commonContents: [entry] };
+    const libraryOnly = { version: 3, prompts: [], commonContents: [entry] };
     assert.equal((await put(libraryOnly, first.revision)).status, 200);
     const saved = await get();
     assert.deepEqual(saved.data, libraryOnly);
     assert.equal((await fetch(`${url}/common-content-store.mjs`)).status, 200);
-    const filled = { ...saved.data, nodes: [{ id: 'n', name: '节点', description: '', color: 'blue', prompts: [
-      { id: 'p', name: '提示词', content: '{{任意变量名}}', variableValues: { 任意变量名: entry.content } },
-    ] }] };
+    const filled = { ...saved.data, prompts: [{ id: 'n', name: '提示词', description: '', color: 'blue', content: '{{任意变量名}}', variableValues: { 任意变量名: entry.content } }] };
     filled.commonContents[0].content = ['修改后的库正文', '另一项\n第二行'];
     assert.equal((await put(filled, saved.revision)).status, 200);
     const edited = await get();
-    assert.equal(edited.data.nodes[0].prompts[0].variableValues.任意变量名, entry.content);
+    assert.equal(edited.data.prompts[0].variableValues.任意变量名, entry.content);
     assert.deepEqual(edited.data.commonContents[0].content, filled.commonContents[0].content);
     const invalid = structuredClone(edited.data);
     invalid.commonContents[0].content = null;
@@ -197,9 +202,9 @@ test('workspace library persists without variable references and editing or dele
     edited.data.commonContents = [];
     assert.equal((await put(edited.data, edited.revision)).status, 200);
     const deleted = await get();
-    assert.equal(deleted.data.nodes[0].prompts[0].variableValues.任意变量名, entry.content);
+    assert.equal(deleted.data.prompts[0].variableValues.任意变量名, entry.content);
     // Removing/renaming all prompt variables has no ownership over library text.
-    deleted.data.nodes = [];
+    deleted.data.prompts = [];
     deleted.data.commonContents = [entry];
     assert.equal((await put(deleted.data, deleted.revision)).status, 200);
     assert.deepEqual(JSON.parse(await readFile(dataFile, 'utf8')), libraryOnly);
