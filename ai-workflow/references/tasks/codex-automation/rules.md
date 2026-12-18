@@ -18,6 +18,6 @@
 
 ## 后台诊断
 
-按任务 ID、名称、路径或错误定位后台运行证据。可用来源包括任务配置、已有的 `memory.md`、Codex 根目录下已有的 `logs_2.sqlite` 和 `log/codex-tui.log`。
+按任务 ID、名称、路径或错误定位后台运行证据。可用来源包括任务配置、已有的 `memory.md`、Codex 根目录下已有的 `logs_2.sqlite` 和 `log/codex-tui.log`
 
 配置回读、前台试跑不能证明后台执行成功。没有日志不能判定未执行，DNS 错误也不能单独证明是沙箱限制

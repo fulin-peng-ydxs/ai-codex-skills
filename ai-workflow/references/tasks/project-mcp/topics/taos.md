@@ -22,7 +22,7 @@
 | `GUAVA_JAR` | `com.google.guava:guava` |
 | `JAVA_WEBSOCKET_JAR` | `org.java-websocket:Java-WebSocket` |
 
-单独编译只需将已核实的 `TAOS_JDBC_JAR` 加入类路径，运行时仍需表中全部依赖。
+单独编译只需将已核实的 `TAOS_JDBC_JAR` 加入类路径，运行时仍需表中全部依赖
 
 ## 连接参数
 
@@ -39,8 +39,8 @@
 
 ## 工具与限制
 
-提供 `health_check`、`list_tables`（含子表）、`describe_table`（含 TAG 标识）、`query_sql`（SELECT/WITH，追加 LIMIT）及 `execute_sql`。写入只允许 INSERT，`dry_run` 默认 `true`；不支持 UPDATE/DELETE，不因接入放宽追加写入限制。
+提供 `health_check`、`list_tables`（含子表）、`describe_table`（含 TAG 标识）、`query_sql`（SELECT/WITH，追加 LIMIT）及 `execute_sql`。写入只允许 INSERT，`dry_run` 默认 `true`；不支持 UPDATE/DELETE，不因接入放宽追加写入限制
 
 ## 故障定位
 
-`NoClassDefFoundError` 或缺少 JAR 时逐项检查依赖表和有效类路径；本地完全缺失时检查项目 `pom.xml` 是否引入 `com.taosdata.jdbc:taos-jdbcdriver`，在依赖获取授权内执行 `mvn dependency:resolve`。连接超时核对实际 RESTful 地址、映射端口和服务状态，不将 JDBC 服务端口当作 RESTful 端口。
+`NoClassDefFoundError` 或缺少 JAR 时逐项检查依赖表和有效类路径；本地完全缺失时检查项目 `pom.xml` 是否引入 `com.taosdata.jdbc:taos-jdbcdriver`，在依赖获取授权内执行 `mvn dependency:resolve`。连接超时核对实际 RESTful 地址、映射端口和服务状态，不将 JDBC 服务端口当作 RESTful 端口

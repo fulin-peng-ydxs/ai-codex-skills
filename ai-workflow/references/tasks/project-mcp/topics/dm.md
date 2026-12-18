@@ -9,9 +9,9 @@
 | [DmDbMcpServer.java](../templates/dm/DmDbMcpServer.java) | `src/main/java/com/gzzn/mcp/dmdb/DmDbMcpServer.java` |
 | [run.sh](../templates/dm/run.sh) | `run.sh` |
 
-依赖达梦 JDBC 驱动。`DM_JDBC_JAR` 显式值优先；否则启动脚本从本地 Maven 仓库查找 `dm8-jdbc-*.jar` 或 `DmJdbcDriver*.jar`，排除 sources/javadoc 后按版本排序取最高版本。核实选中版本与项目兼容，固定版本时把绝对路径写入服务 `env.DM_JDBC_JAR`。
+依赖达梦 JDBC 驱动。`DM_JDBC_JAR` 显式值优先；否则启动脚本从本地 Maven 仓库查找 `dm8-jdbc-*.jar` 或 `DmJdbcDriver*.jar`，排除 sources/javadoc 后按版本排序取最高版本。核实选中版本与项目兼容，固定版本时把绝对路径写入服务 `env.DM_JDBC_JAR`
 
-单独编译时，将 `DM_JDBC_JAR` 设为已核实的驱动路径。
+单独编译时，将 `DM_JDBC_JAR` 设为已核实的驱动路径
 
 ## 连接参数
 
@@ -29,10 +29,10 @@
 
 ## 工具与限制
 
-提供 `health_check`、`list_tables`（表/视图）、`describe_table`（字段、类型、可空、备注）、`query_sql` 和 `execute_sql`。
+提供 `health_check`、`list_tables`（表/视图）、`describe_table`（字段、类型、可空、备注）、`query_sql` 和 `execute_sql`
 
-查询支持 SELECT/WITH，结果受行数限制；写入能力限于 INSERT/UPDATE/DELETE，实际允许类型按有效配置核对。`dry_run` 默认 `true`；UPDATE/DELETE 默认要求 WHERE，超过受影响行数上限时回滚。安全配置项、默认限额、禁止关键字及校验细则见[模板实现](../templates/dm/DmDbMcpServer.java)中的 `Config.fromEnv`、`callTool`、`querySql` 和 `executeSql`；接入时保留已有有效配置，不放宽策略。
+查询支持 SELECT/WITH，结果受行数限制；写入能力限于 INSERT/UPDATE/DELETE，实际允许类型按有效配置核对。`dry_run` 默认 `true`；UPDATE/DELETE 默认要求 WHERE，超过受影响行数上限时回滚。安全配置项、默认限额、禁止关键字及校验细则见[模板实现](../templates/dm/DmDbMcpServer.java)中的 `Config.fromEnv`、`callTool`、`querySql` 和 `executeSql`；接入时保留已有有效配置，不放宽策略
 
 ## 故障定位
 
-找不到驱动时检查项目 `pom.xml` 中的 `com.dm:dm8-jdbc` 或 `com.dameng:Dm8JdbcDriver`，在依赖获取授权内执行 `mvn dependency:resolve`，或使用已有驱动绝对路径。模式访问失败须核对同一数据源的模式权限。`health_check` 返回已连接但 `SET SCHEMA` 失败时，不算目标模式健康通过。
+找不到驱动时检查项目 `pom.xml` 中的 `com.dm:dm8-jdbc` 或 `com.dameng:Dm8JdbcDriver`，在依赖获取授权内执行 `mvn dependency:resolve`，或使用已有驱动绝对路径。模式访问失败须核对同一数据源的模式权限。`health_check` 返回已连接但 `SET SCHEMA` 失败时，不算目标模式健康通过
