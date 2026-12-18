@@ -9,7 +9,7 @@ description: 适用条件：所有任务。默认由一个 Agent 执行，用户
 
 ## 选择适用的专项
 
-遵守[任务执行要求](references/tasks/task-execution/rules.md)，结合用户要求、项目约定和实际操作，从[专项目录](references/tasks/)选读相应的 `rules.md` 和附属文档。涉及多个主题时组合使用，工作内容变化时补充相应专项
+所有任务遵守[任务执行要求](references/tasks/task-execution/rules.md)，结合用户要求、项目约定和实际操作，从[专项目录](references/tasks/)选读相应的 `rules.md` 和附属文档。涉及多个主题时组合使用，工作内容变化时补充相应专项
 
 结合任务目标和实际情况独立判断，主动识别并处理专项未覆盖的问题和风险。
 
