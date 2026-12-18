@@ -9,4 +9,4 @@
 | 编排一致性 | 参考同类文档的结构、表达方式和术语，结合实际需要调整，不机械套用 |
 | 技能信息 | 标识保持 `ai-workflow`，中文名称与 UI 一致。描述使用“适用条件：…；不适用条件：…；允许自动调用：true/false”，保留调用策略及有效元数据 |
 | 工作入口 | 本包根 [AGENTS.md](../../../AGENTS.md) 仅维护读取 `SKILL.md` 的导航及必要的目录排除约定。同步时遵守[工作流与入口同步要求](topics/workflow-sync.md) |
-| 目录与引用 | 专项正文放在 `references/tasks/<专项>/rules.md`。附属文档、脚本、测试和模板按需放在所属专项的 `topics/`、`scripts/`、`tests/` 和 `templates/` 下。正文按用途链接附属文档<br>`<本技能目录>` 指本技能根目录，`<skills-root>` 指其父目录 |
+| 目录与引用 | 专项正文放在 `references/tasks/<专项>/rules.md`。附属文档、脚本、测试和模板按需放在所属专项的 `topics/`、`scripts/`、`tests/` 和 `templates/` 下。正文按用途链接附属文档<br>`<本技能目录>` 指本技能根目录 |

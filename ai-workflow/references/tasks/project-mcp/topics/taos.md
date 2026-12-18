@@ -22,11 +22,7 @@
 | `GUAVA_JAR` | `com.google.guava:guava` |
 | `JAVA_WEBSOCKET_JAR` | `org.java-websocket:Java-WebSocket` |
 
-试编译在启动目录执行，`TAOS_JDBC_JAR` 须为已核实路径；运行时仍需表中完整依赖：
-
-```bash
-javac -encoding UTF-8 -cp "$TAOS_JDBC_JAR" -d build/classes src/main/java/com/gzzn/mcp/taosdb/TaosDbMcpServer.java
-```
+单独编译只需将已核实的 `TAOS_JDBC_JAR` 加入类路径，运行时仍需表中全部依赖。
 
 ## 连接参数
 

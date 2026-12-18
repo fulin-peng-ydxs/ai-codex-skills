@@ -9,11 +9,7 @@
 | [RedisMcpServer.java](../templates/redis/RedisMcpServer.java) | `src/main/java/com/gzzn/mcp/redis/RedisMcpServer.java` |
 | [run.sh](../templates/redis/run.sh) | `run.sh` |
 
-纯 Java、内置 RESP 协议，无第三方 JAR。试编译在启动目录执行：
-
-```bash
-javac -encoding UTF-8 -d build/classes src/main/java/com/gzzn/mcp/redis/RedisMcpServer.java
-```
+纯 Java，内置 RESP 协议，无第三方 JAR。
 
 ## 连接参数
 

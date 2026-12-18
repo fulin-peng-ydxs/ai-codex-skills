@@ -11,11 +11,7 @@
 
 依赖达梦 JDBC 驱动。`DM_JDBC_JAR` 显式值优先；否则启动脚本从本地 Maven 仓库查找 `dm8-jdbc-*.jar` 或 `DmJdbcDriver*.jar`，排除 sources/javadoc 后按版本排序取最高版本。核实选中版本与项目兼容，固定版本时把绝对路径写入服务 `env.DM_JDBC_JAR`。
 
-试编译在启动目录执行，`DM_JDBC_JAR` 须为已核实路径：
-
-```bash
-javac -encoding UTF-8 -cp "$DM_JDBC_JAR" -d build/classes src/main/java/com/gzzn/mcp/dmdb/DmDbMcpServer.java
-```
+单独编译时，将 `DM_JDBC_JAR` 设为已核实的驱动路径。
 
 ## 连接参数
 

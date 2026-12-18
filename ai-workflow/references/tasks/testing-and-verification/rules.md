@@ -2,9 +2,7 @@
 
 用于制定验证方案、执行测试和核实实际结果。仅制定方案时，说明验证对象、方法和预期结果，不把计划中的检查记为已通过
 
-## 验证方案
-
-根据实际改动类型和项目要求选择验证方式，按需结合[前端验证](topics/frontend-verification.md)及相应的语言专项验证，如 [Java 验证](topics/java-verification.md)
+根据改动类型和项目要求选择验证方式，按需结合[前端验证](topics/frontend-verification.md)、[Java 验证](topics/java-verification.md)等专项要求
 
 ## 验证要求
 
