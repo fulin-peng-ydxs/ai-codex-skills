@@ -14,7 +14,7 @@
 
 实现与项目声明分别位于项目 `.codex-mcp/` 和 `.mcp.json`。Codex 注册到 `${CODEX_HOME:-$HOME/.codex}/config.toml`（可用 `--config` 指定）
 
-Codex 使用[注册脚本](../../../scripts/sync_project_mcp.py)发现候选、注册及完成 stdio 握手。仅按请求处理项目实现、配置及连接检查
+Codex 使用[注册脚本](scripts/sync_project_mcp.py)发现候选、注册及完成 stdio 握手。仅按请求处理项目实现、配置及连接检查
 
 | 请求 | 注册脚本参数 | 实现与配置 | 检查及交付范围 |
 | --- | --- | --- | --- |
@@ -52,7 +52,7 @@ Codex 使用[注册脚本](../../../scripts/sync_project_mcp.py)发现候选、�
 Codex 从实际技能安装位置调用，`--project` 使用已核实的项目目录，`MCP_SERVER_NAME` 为本次项目声明中的实际候选名，按模式表追加参数：
 
 ```bash
-python3 "<本技能目录>/scripts/sync_project_mcp.py" --project "$PWD" --server "$MCP_SERVER_NAME"
+python3 "<本技能目录>/references/tasks/project-mcp/scripts/sync_project_mcp.py" --project "$PWD" --server "$MCP_SERVER_NAME"
 ```
 
 - **候选范围**　候选来自 `.mcp.json` 的 `mcpServers` 和 `.codex-mcp/*/run.sh`。`--server` 可重复指定，**仅当请求包含当前项目全部服务时才省略**。未找到指定候选时不回退到全量注册
@@ -85,5 +85,3 @@ Claude 直接使用项目声明。
 ## 接入交付与维护验证
 
 交付服务名、启动脚本与必要驱动路径，区分预览与实际写入，说明已有、新增、更新、失败或跳过项。分别说明构建、握手、目标连接、宿主加载及模板维护结果，跳过的检查注明未验证。需要重新加载时说明对应宿主的重连步骤
-
-模板维护使用隔离环境，修改注册脚本时在技能根目录运行 `python3 -B -m unittest discover -s tests -p 'test_*.py'`

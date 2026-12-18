@@ -4,7 +4,7 @@
 
 ## 适配与命令确认
 
-[Hook 适配器](../../../../scripts/hook_command.py)在 PreToolUse 时调用共用判定器，只处理事件，不执行命令。先按[判定结果与下一动作](command-policy.md#判定结果与下一动作)区分普通 `ask` 和停止分支。停止分支不能通过人工答复放行
+[Hook 适配器](../scripts/hook_command.py)在 PreToolUse 时调用共用判定器，只处理事件，不执行命令。先按[判定结果与下一动作](command-policy.md#判定结果与下一动作)区分普通 `ask` 和停止分支。停止分支不能通过人工答复放行
 
 | 宿主 | allow | 普通ask | deny/异常 |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@ Codex 的问询只处理项目命令策略要求的人工决定。平台权限�
 
 ### 答复核验与核销
 
-仅使用宿主 `thread/read` 与 `thread/items/list` 读取答复，不启动或恢复模型任务，不将核销回执同步到文档。答复 ID 仅用于防止重复使用，[核销记录](../../../../scripts/hook_command.py)保存在项目 `.local/operation-hook-used/`
+仅使用宿主 `thread/read` 与 `thread/items/list` 读取答复，不启动或恢复模型任务，不将核销回执同步到文档。答复 ID 仅用于防止重复使用，[核销记录](../scripts/hook_command.py)保存在项目 `.local/operation-hook-used/`
 
 答复查询失败、存储不可用或容量不足时保持暂停。不覆盖、截断、轮转、删除或重建已有核销记录。执行结果未知不自动重试，重新执行须重新确认
 
@@ -33,7 +33,7 @@ Codex 的问询只处理项目命令策略要求的人工决定。平台权限�
 **首次启用前按实际宿主预览配置。** 下例用于 Codex。Claude Code 使用 `--host claude`。自定义运维根时加 `--operations-root <项目相对路径>`。生成器仅输出到标准输出，不覆盖设置、改变沙箱或自行信任 Hook。
 
 ```bash
-<已核验Python绝对路径> <本技能目录>/scripts/hook_command.py \
+<已核验Python绝对路径> <本技能目录>/references/tasks/server-operations/scripts/hook_command.py \
   --host codex \
   --project-root <项目绝对路径> \
   --print-config
@@ -44,7 +44,7 @@ Codex 的问询只处理项目命令策略要求的人工决定。平台权限�
 - `codex`：项目`.codex/hooks.json`。
 - `claude`：项目`.claude/settings.json`。
 
-**启用后按[受控本地校验入口](#受控本地校验入口)维护。** 当前仅支持 `--host codex` 的受控预览。Claude 已启用时，通过宿主文件工具核对既有注册与[生成器的注册参数](../../../../scripts/hook_command.py)，仅在现有证据足以核实改动时局部合并。确需重新生成且没有受支持入口时，暂停该项并报告缺口，不关闭 Hook 或改用其他宿主的配置。
+**启用后按[受控本地校验入口](#受控本地校验入口)维护。** 当前仅支持 `--host codex` 的受控预览。Claude 已启用时，通过宿主文件工具核对既有注册与[生成器的注册参数](../scripts/hook_command.py)，仅在现有证据足以核实改动时局部合并。确需重新生成且没有受支持入口时，暂停该项并报告缺口，不关闭 Hook 或改用其他宿主的配置。
 
 Codex 问询依赖已安装的 CLI 和可读的原生会话历史。缺少有效 `session_id`、`turn_id` 或必要历史时暂停并报告，不能扩大批准范围。启用及取证按[初始化接入步骤](#初始化接入步骤)执行。
 
@@ -53,7 +53,7 @@ Codex 问询依赖已安装的 CLI 和可读的原生会话历史。缺少有效
 新项目初始化必须在首次服务器操作前完成下列接入；首次换宿主、注册入口或执行通道变化时只复核受影响部分，不能把CLI的验证结果直接沿用到桌面或其他通道。
 
 1. **确定宿主和绑定。** 核对当前执行通道、项目绝对路径、实际 `OPS_ROOT`、Python 3.11+、PyYAML 及宿主确认能力。Codex 还需本机 CLI 和可读的原生会话历史
-2. **启用前隔离自检。** 使用[隔离测试](../../../../tests/operations/)检查配置绑定、命令分类、答复核验与核销、异常响应和[本地校验入口](#受控本地校验入口)。命令只作文本输入，子进程只用本地假 SSH，探针只写本地标记，不联网或执行传入命令。自检失败不启用，不临时停用已有保护
+2. **启用前隔离自检。** 使用[隔离测试](../tests/)检查配置绑定、命令分类、答复核验与核销、异常响应和[本地校验入口](#受控本地校验入口)。命令只作文本输入，子进程只用本地假 SSH，探针只写本地标记，不联网或执行传入命令。自检失败不启用，不临时停用已有保护
 3. **合并并保存配置。** 按[配置预览与注册](#配置预览与注册)生成并落地配置，目标文件缺失时创建。按适配器入口、宿主及 `project-root` 识别已有注册，相同内容不重复追加，变化时仅更新对应条目，保留其他 Hook、事件、权限和设置。JSON 损坏或归属冲突先停止修改并核实，不为让验证通过而删除或放宽其他规则。配置引用共享适配器和项目策略，不复制权限表。将本地探针及核销标记所在的 `.local/` 纳入 Git 忽略，保留原规则
 4. **完成宿主启用。** 核对加载位置和启用状态。需要人工审阅或信任时，展示配置差异，请用户通过宿主原生入口完成。有效且未变化的信任直接复用，不自写信任状态。仅准备本地骨架时保持待验证
 5. **验证当前通道**
@@ -80,11 +80,11 @@ Codex 问询依赖已安装的 CLI 和可读的原生会话历史。缺少有效
 
 | 工具 | 允许的用途与范围 |
 | --- | --- |
-| ai-workflow/scripts/check_archive.py | 仅index子命令，--repo精确绑定当前项目、--operations-root绑定注册运维根；只检查真实Git索引，不暂存、不提交 |
-| ai-workflow/scripts/check_command.py | 只分类当前运维根command-policy.json中的候选命令文本，不执行候选命令 |
-| ai-workflow/scripts/hook_command.py | 仅当前Codex项目的--print-config预览，不运行候选命令或更改注册 |
+| ai-workflow/references/tasks/server-operations/scripts/check_archive.py | 仅index子命令，--repo精确绑定当前项目、--operations-root绑定注册运维根；只检查真实Git索引，不暂存、不提交 |
+| ai-workflow/references/tasks/server-operations/scripts/check_command.py | 只分类当前运维根command-policy.json中的候选命令文本，不执行候选命令 |
+| ai-workflow/references/tasks/server-operations/scripts/hook_command.py | 仅当前Codex项目的--print-config预览，不运行候选命令或更改注册 |
 | .system/skill-creator/scripts/quick_validate.py | 只检查已安装技能目录 |
-| Python -m unittest discover | 仅当前ai-workflow/tests/operations/内的隔离回归，测试模式限test*.py，无真实服务器连接 |
+| Python -m unittest discover | 仅当前ai-workflow/references/tasks/server-operations/tests/内的隔离回归，测试模式限test*.py，无真实服务器连接 |
 
 这些本地检查不借用服务器白名单或远端allow；没有服务器登记也可做本地准备，未知脚本仍停止。准备阶段核对实际需要的索引检查、命令分类和配置预览入口；未执行的检查如实保留未验证状态。
 

@@ -103,7 +103,7 @@
 仅暂存获批文件。对最终索引执行以下检查。
 
 ```bash
-<已核验Python绝对路径> <本技能目录>/scripts/check_archive.py index --repo <仓库根> --operations-root <仓库相对运维目录>
+<已核验Python绝对路径> <本技能目录>/references/tasks/server-operations/scripts/check_archive.py index --repo <仓库根> --operations-root <仓库相对运维目录>
 ```
 
 脚本检查运维目录整个索引快照的路径、对象类型和大小。另行人工核对脱敏、原始大小和审批真实性。超限历史文件先取得处置授权，不擅自删远端或重写历史。过大记录转受控外部归档，不截断原文。

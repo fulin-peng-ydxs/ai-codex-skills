@@ -91,7 +91,8 @@ def _trusted_local_helper(argv, project_root, operations_root):
     interpreter = Path(argv[0])
     if not interpreter.is_absolute() or interpreter.resolve() != Path(sys.executable).resolve():
         return False
-    skills = Path(__file__).resolve().parents[2]
+    task = Path(__file__).resolve().parents[1]
+    skills = task.parents[3]
     project = Path(project_root).resolve(strict=True)
 
     arguments = argv[1:]
@@ -101,13 +102,13 @@ def _trusted_local_helper(argv, project_root, operations_root):
             return False
         tests = _local_path(options['-s'], (skills,), directory=True)
         pattern = options.get('-p', 'test*.py')
-        return (tests == skills/'ai-workflow/tests/operations'
+        return (tests == task/'tests'
                 and bool(re.fullmatch(r'test[A-Za-z0-9_*]*\.py', pattern)))
     if not arguments:
         return False
     script = _local_path(arguments[0], (skills,))
     tail = arguments[1:]
-    if script == skills/'ai-workflow/scripts/check_archive.py':
+    if script == task/'scripts/check_archive.py':
         positional, options = _local_options(tail, ('--repo', '--operations-root'))
         return (positional == ['index'] and set(options) == {'--repo', '--operations-root'}
                 and _local_path(options['--repo'], (project,), directory=True) == project
@@ -117,11 +118,11 @@ def _trusted_local_helper(argv, project_root, operations_root):
             return False
         target = _local_path(tail[0], (skills,), directory=True)
         return (target/'SKILL.md').is_file()
-    if script == skills/'ai-workflow/scripts/check_command.py':
+    if script == task/'scripts/check_command.py':
         positional, options = _local_options(tail, ('--policy', '--server-id', '--user', '--command'))
         return (not positional and set(options) == {'--policy', '--server-id', '--user', '--command'}
                 and _local_path(options['--policy'], (project,)) == project/operations_root/'command-policy.json')
-    if script == skills/'ai-workflow/scripts/hook_command.py':
+    if script == task/'scripts/hook_command.py':
         positional, options = _local_options(tail, ('--host', '--project-root', '--operations-root'), ('--print-config',))
         return (not positional and options.get('--print-config') is True
                 and options.get('--host') == 'codex' and '--project-root' in options

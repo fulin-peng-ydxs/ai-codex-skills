@@ -51,13 +51,13 @@ allow只决定动作是否免额外询问，不代表任意目标、秘密输出
 
 ### Docker参数规范化
 
-- 全局参数及共同 `deny` 的匹配由[判定器](../../../../scripts/check_command.py)处理。短选项、长选项及等号形式同判，布尔值区分真假。显示参数不能缩小禁止范围，host、context、TLS 等会改变目标或安全边界的参数须保留
+- 全局参数及共同 `deny` 的匹配由[判定器](../scripts/check_command.py)处理。短选项、长选项及等号形式同判，布尔值区分真假。显示参数不能缩小禁止范围，host、context、TLS 等会改变目标或安全边界的参数须保留
 - 操作数、inspect 对象名和 exec 负载保持原样。同一变更入口的官方别名必须同判，如 `rm/remove`、`stack deploy/up`、`stack rm/down`。并入原风险动词组，避免把同名查询对象当成变更
 - 共同 `deny` 须有明确的程序名和命令前缀，支持 `docker **`。前缀歧义、全局语法不支持或备选展开超过 256 个变体时策略无效，不忽略该项继续放行
 
 ## 判定顺序与执行边界
 
-[判定器](../../../../scripts/check_command.py)只分类命令文本，不连接或执行，不核验批准真伪或秘密。策略须覆盖精确目标与账号，共同 `deny` 优先，停止分支不得由场景或例外放行
+[判定器](../scripts/check_command.py)只分类命令文本，不连接或执行，不核验批准真伪或秘密。策略须覆盖精确目标与账号，共同 `deny` 优先，停止分支不得由场景或例外放行
 
 ### 判定结果与下一动作
 
@@ -109,10 +109,10 @@ sudo、脚本、解释器、`builtin`以及Docker根入口/`container`入口的`
 
 旧版顶层`default/allow/ask/deny`格式继续按原默认询问语义兼容，旧模式中的花括号不新增备选含义；新配置不再使用旧格式。已有项目不自动迁移，用户要求时才展示差异、取得覆盖相应放宽的批准、递增版本并整体切换，保留真实来源与有效限制。
 
-复用[命令策略测试](../../../../tests/operations/test_check_command.py)检查默认行为、反向例外、共同禁止项及旧格式兼容性。用下列命令核对项目策略的实际判定
+复用[命令策略测试](../tests/test_check_command.py)检查默认行为、反向例外、共同禁止项及旧格式兼容性。用下列命令核对项目策略的实际判定
 
 ```bash
-<已核验Python绝对路径> <本技能目录>/scripts/check_command.py \
+<已核验Python绝对路径> <本技能目录>/references/tasks/server-operations/scripts/check_command.py \
   --policy <项目策略.json> \
   --server-id <服务器ID> \
   --user <账号> \

@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('command_gate', ROOT / 'scripts/check_command.py')
 GATE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GATE)
@@ -19,7 +19,7 @@ DOCKER = 'docker --host unix:///var/run/docker.sock '
 
 class CommandTests(unittest.TestCase):
     def setUp(self):
-        self.policy = json.loads((ROOT / 'references/tasks/server-operations/command-policy.json').read_text())
+        self.policy = json.loads((ROOT / 'command-policy.json').read_text())
         self.policy['targets'] = [{'server_id': 'test-01', 'user': 'ops'}]
         self.policy['approval_ref'] = 'fixture:adopted'
 

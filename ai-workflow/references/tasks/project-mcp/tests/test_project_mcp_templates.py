@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 
-TEMPLATES = Path(__file__).parents[1] / "references/tasks/project-mcp/templates"
+TEMPLATES = Path(__file__).parents[1] / "templates"
 SERVERS = {
     "dm": ("com.gzzn.mcp.dmdb.DmDbMcpServer", {"health_check", "list_tables", "describe_table", "query_sql", "execute_sql"}),
     "redis": ("com.gzzn.mcp.redis.RedisMcpServer", {"health_check", "keys", "get", "set", "del", "ttl", "execute_command"}),

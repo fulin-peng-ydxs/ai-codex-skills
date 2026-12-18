@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts/check_archive.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/check_archive.py"
 SPEC = importlib.util.spec_from_file_location("archive_gate", SCRIPT)
 GATE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GATE)

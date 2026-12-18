@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT.parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import hook_command as hook
 
@@ -30,7 +31,7 @@ def temporary_project(repository):
 
 class TemporaryProjectTests(unittest.TestCase):
     def test_location_and_cleanup_on_failure_preserve_unrelated_files(self):
-        with temporary_project(ROOT.parent) as workspace:
+        with temporary_project(WORKFLOW.parent) as workspace:
             root = Path(workspace)
             for has_local in (False, True):
                 with self.subTest(has_local=has_local):
@@ -58,14 +59,14 @@ class TemporaryProjectTests(unittest.TestCase):
 
 class HookTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = temporary_project(ROOT.parent)
+        self.tmp = temporary_project(WORKFLOW.parent)
         self.addCleanup(self.tmp.cleanup)
         # macOS exposes system temp through /var, while helper commands require
         # canonical paths and deliberately reject symlink aliases.
         self.project = Path(self.tmp.name).resolve()
         self.ops = self.project / "agent-works/operations"
         self.ops.mkdir(parents=True)
-        self.policy = json.loads((ROOT/"references/tasks/server-operations/command-policy.json").read_text())
+        self.policy = json.loads((ROOT/"command-policy.json").read_text())
         self.policy["targets"] = [{"server_id": "fixture", "user": "operator"}]
         self.policy["approval_ref"] = "fixture:adopted"
         self.servers = {"servers": [{"server_id": "fixture", "address": "192.0.2.10",
@@ -97,7 +98,7 @@ class HookTests(unittest.TestCase):
                 self.assertEqual(decision, hook.evaluate(self.event(remote), self.project)["decision"])
 
     def test_workspace_inventory_example_is_directly_consumable(self):
-        workspace = (ROOT/'references/tasks/server-operations/topics/workspace.md').read_text()
+        workspace = (ROOT/'topics/workspace.md').read_text()
         example = re.search(r'```yaml\n(.*?)\n```', workspace, re.DOTALL)
         self.assertIsNotNone(example, 'workspace must supply its inventory example')
         self.servers = yaml.safe_load(example.group(1))
@@ -221,12 +222,12 @@ class HookTests(unittest.TestCase):
 
     def test_trusted_local_checks_work_without_server_registration(self):
         # Local checks must not require SSH or borrow remote permissions.
-        skills = ROOT.parent
+        skills = WORKFLOW.parent
         commands = [
             [sys.executable, str(ROOT/'scripts/check_archive.py'), 'index', '--repo', str(self.project),
              '--operations-root', 'agent-works/operations'],
-            [sys.executable, str(skills/'.system/skill-creator/scripts/quick_validate.py'), str(ROOT)],
-            [sys.executable, '-m', 'unittest', 'discover', '-s', str(ROOT/'tests/operations'), '-p', 'test_*.py'],
+            [sys.executable, str(skills/'.system/skill-creator/scripts/quick_validate.py'), str(WORKFLOW)],
+            [sys.executable, '-m', 'unittest', 'discover', '-s', str(ROOT/'tests'), '-p', 'test_*.py'],
             [sys.executable, str(ROOT/'scripts/check_command.py'), '--policy', str(self.ops/'command-policy.json'),
              '--server-id', 'fixture', '--user', 'operator', '--command', 'id'],
         ]
@@ -250,8 +251,8 @@ class HookTests(unittest.TestCase):
             [sys.executable, '-c', 'print("not allowed")'],
             [sys.executable, str(fake)],
             [sys.executable, '-m', 'unittest', 'discover', '-s', str(self.project)],
-            [sys.executable, '-m', 'unittest', 'discover', '-s', str(ROOT/'tests')],
-            [sys.executable, '-m', 'unittest', 'discover', '-s', str(ROOT/'tests/operations'), '-p', '../*.py'],
+            [sys.executable, '-m', 'unittest', 'discover', '-s', str(ROOT.parent/'git-operations/tests')],
+            [sys.executable, '-m', 'unittest', 'discover', '-s', str(ROOT/'tests'), '-p', '../*.py'],
             base+['--unknown', 'anything'], base+['--repo', str(self.project)],
             base+['--operations-root', 'agent-works/operations'],
             base[:4]+[str(link)]+base[5:],
