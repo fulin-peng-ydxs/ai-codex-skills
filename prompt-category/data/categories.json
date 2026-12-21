@@ -70,7 +70,7 @@
       "description": "",
       "color": "blue",
       "category": "文档审查",
-      "content": "对 {{target}} 进行文档的各维度深度审查：\n\n-文档内容是否为最新事实\n-是否符合对应的专项规范要求\n-是否符合项目自身的规范要求",
+      "content": "对 {{target}} 进行文档的各维度深度审查：\n\n-内容是否为最新事实\n-内容是否合理、是否符合对应的专项规范要求\n-是否符合项目自身的规范要求",
       "previewVariableValues": {
         "target": "股票分析"
       }
