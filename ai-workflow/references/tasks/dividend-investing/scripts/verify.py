@@ -1,16 +1,23 @@
 """复算长期收息分析。金额均为同币种每股数，利率填百分数，5 表示 5%。"""
 
 import argparse
+import importlib.util
 import re
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from functools import partial
+from pathlib import Path
+
+_spec = importlib.util.spec_from_file_location("dividend_evidence", Path(__file__).with_name("evidence.py"))
+evidence = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(evidence)
 
 NUMBER_FORMAT = re.compile(
     r"[+-]?(?:[0-9]+/(?P<denominator>[0-9]+)"
     r"|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE](?P<exponent>[+-]?[0-9]+))?)"
 )
 WEIGHTS = ((10, 10, 10), (10, 10, 5), (8, 6, 6), (10, 8, 7))
+GOVERNANCE = evidence.GOVERNANCE
 RATINGS = ((90, "S"), (80, "A"), (70, "B"), (60, "C"), (0, "D"))
 BANDS = (
     (140, "重点加仓候选"),
@@ -22,13 +29,18 @@ BANDS = (
 )
 
 
-def score(grades):
+def validate_grades(grades):
     if len(grades) != len(WEIGHTS):
         raise ValueError("需四组完整评分")
-    parts = []
     for group, weights in zip(grades, WEIGHTS):
         if len(group) != len(weights) or not set(group) <= set("012"):
             raise ValueError("每组按表格顺序填三个数字，仅接受 2、1、0")
+
+
+def score(grades):
+    validate_grades(grades)
+    parts = []
+    for group, weights in zip(grades, WEIGHTS):
         parts.append(sum(int(g) * w for g, w in zip(group, weights)) / 2)
     total = sum(parts)
     return parts, total, next(label for line, label in RATINGS if total >= line)
@@ -218,6 +230,10 @@ def recurring_report(args, blocked, *, validate_only=False):
 
 
 def report(args):
+    supplied = getattr(args, "governance", None)
+    status = "待核实" if supplied is None else supplied
+    if status not in GOVERNANCE:
+        raise ValueError("无效的治理审查状态")
     recurring = any((args.caps, args.stress, args.target, args.deduction is not None,
                      args.stress_reason is not None))
     finite = any((args.flows, args.terminal is not None, args.discount is not None))
@@ -227,9 +243,36 @@ def report(args):
         raise ValueError("持续收息需要 --caps 和 --target")
     if finite and not args.flows:
         raise ValueError("有限期限需要 --flows 逐年股息")
-    if not recurring and not finite and (not args.grades or args.price is not None):
+    if not recurring and not finite and (args.price is not None or not (args.grades or supplied)):
         raise ValueError("请单独提供 --grades 或提供完整情景参数")
-    lines = ["仅复算数学关系，未检查原始证据、行业适用性和否决项"]
+    status, gaps, context = evidence.check(args, number)
+    if GOVERNANCE[status] == "继续" and any(key not in evidence.BASE + evidence.EXTRA for key in gaps):
+        status = "待核实"
+    action = GOVERNANCE[status]
+    label = "业务资料待核实" if gaps and action == "继续" else action
+    lines = [f"治理审查 {status}｜{label}（独立、不计分）",
+             "脚本校验检索记录和数学关系，不证明已访问原文或事实无误"]
+    if context:
+        lines.append(context)
+    if gaps:
+        lines.append("核查未通过，本次复算暂停：" + "、".join(gaps))
+    if supplied is None:
+        lines.append("未提供 --governance，请先按 topics/governance.md 核查")
+    if action != "继续" or gaps:
+        # 前置审查未通过仍校验输入，不形成评分或任何模型的定价结果。
+        if args.grades:
+            validate_grades(args.grades)
+        if finite:
+            finite_report(args, validate_only=True)
+        elif recurring:
+            recurring_report(args, False, validate_only=True)
+        if action == "排除":
+            lines.append("排除出长期收息候选，已有持仓优先评估退出")
+        else:
+            lines.append("暂停新增，列明核实要求与复查条件")
+        return lines
+    if status == "关注":
+        lines.append("列明剩余风险、恶化信号及复查日")
     blocked = False
     rating = None
     if args.grades:
@@ -252,6 +295,10 @@ def report(args):
 
 CLI_GUIDE = """输入约定
   在本专项目录运行。每个选项只写一次，多个目标同列在 --target 后
+  先按 topics/governance.md 核查，--governance 只传审查结论，不能用示例代替核查
+  未传按待核实处理。否决、高风险或待核实均停止评分和定价，仍校验传入参数
+  每次先按 topics/evidence.md 联网，填写本轮记录。缺项时只复算证据齐全的独立项目
+  --security 须与记录的市场、代码、股类一致，--evidence - 从标准输入读取 JSON
   支持十进制数、科学计数法和整数分数（如 60/7、-7/25）
   数字最多 100 个字符，指数绝对值不超过 100，不含下划线或百分号
   非法输入、重复选项或无效压力情景以退出码 2 结束，不输出部分结果
@@ -264,19 +311,19 @@ CLI_GUIDE = """输入约定
   抵消因素需另附证据。税后目标用 --deduction 输入统一扣减比例，不能预先扣税
   --flows 与持续收息参数不能混用。有限期限的税费逐笔预先处理，折现率保持同口径
 
-算例（税费比例仅是假设）
+算例（使用虚拟参数。以下命令需另传 --security 市场:代码:股类 --evidence 本轮记录.json）
   # 独立评分
-  python3 -B scripts/verify.py --grades 221 222 221 212
+  python3 -B scripts/verify.py --governance 正常 --grades 221 222 221 212
   # 无行情边界
-  python3 -B scripts/verify.py --caps 0.60 0.60 0.80 --target 5
+  python3 -B scripts/verify.py --governance 正常 --caps 0.60 0.60 0.80 --target 5
   # 基准与压力
-  python3 -B scripts/verify.py --grades 221 222 221 212 --caps 0.60 0.60 0.80 --stress 0.60 0.42 0.44 --price 9.8 --target 5 6
+  python3 -B scripts/verify.py --governance 正常 --grades 221 222 221 212 --caps 0.60 0.60 0.80 --stress 0.60 0.42 0.44 --price 9.8 --target 5 6
   # 提高现金缓冲
-  python3 -B scripts/verify.py --caps 0.60 0.60 0.70 --stress 0.60 0.42 0.385 --price 9.8 --target 5
+  python3 -B scripts/verify.py --governance 正常 --caps 0.60 0.60 0.70 --stress 0.60 0.42 0.385 --price 9.8 --target 5
   # 有限期限
-  python3 -B scripts/verify.py --flows 0.8 0.8 0.8 0.8 0.8 0.8 0.8 0.8 --terminal 0 --discount 5 --price 10
+  python3 -B scripts/verify.py --governance 正常 --flows 0.8 0.8 0.8 0.8 0.8 0.8 0.8 0.8 --terminal 0 --discount 5 --price 10
   # 税后收入
-  python3 -B scripts/verify.py --caps 0.60 0.60 0.80 --price 9.8 --target 5 --deduction 20
+  python3 -B scripts/verify.py --governance 正常 --caps 0.60 0.60 0.80 --price 9.8 --target 5 --deduction 20
 """
 
 
@@ -286,6 +333,9 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     add = partial(parser.add_argument, action=StoreOnce)
+    add("--security", help="市场:代码:股类")
+    add("--evidence", help="本轮联网核查记录的 JSON 文件路径")
+    add("--governance", choices=tuple(GOVERNANCE), help="已核查的治理状态，未提供按待核实处理")
     add("--grades", nargs=4, help="四组子项，2 满分、1 半分、0 零分")
     add("--price", help="现价，缺少时省略")
     add("--caps", nargs="+", help="持续收息税前 H E C [L]")
