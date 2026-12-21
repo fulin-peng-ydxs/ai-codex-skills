@@ -10,3 +10,16 @@
 | 技能信息 | 标识保持 `ai-workflow`，中文名称与 UI 一致。描述使用“适用条件：…；不适用条件：…；允许自动调用：true/false”，保留调用策略及有效元数据 |
 | 工作入口 | 本包根 [AGENTS.md](../../../AGENTS.md) 仅维护读取 `SKILL.md` 的导航及必要的目录排除约定。同步时遵守[工作流与入口同步要求](topics/workflow-sync.md) |
 | 目录与引用 | 专项正文放在 `references/tasks/<专项>/rules.md`。附属文档、脚本、测试和模板按需放在所属专项的 `topics/`、`scripts/`、`tests/` 和 `templates/` 下。正文按用途链接附属文档<br>`<本技能目录>` 指本技能根目录 |
+
+## 引用检查
+
+新增、修改、移动或删除工作流文档及其引用资源后，在获准的技能维护环境中，从待检查的 `ai-workflow` 根目录运行[引用测试](tests/test_document_links.py)。日常使用技能或只维护运维项目资料时无需运行
+
+```bash
+python3 -B -m unittest discover -s references/tasks/workflow-maintenance/tests
+```
+
+- [检查器](scripts/check_document_links.py)离线核对包内文件、目录、路径大小写和 Markdown 章节。覆盖常用行内链接、图片、跨行目标、引用定义、井号及下划线标题。按本包约定解析，不保证覆盖所有 Markdown 扩展语法
+- 忽略网络链接及代码、注释中的示例。包外本地路径仅允许根 `AGENTS.md` 中约定的提示词工作台入口，兼容两端路径，不扫描该目录
+- 核实疑似缺少定义的引用提示。检查报错时修复并复验。未运行、未发现测试或检查中断均不得判为通过
+- 受控运维项目遵守[本地校验入口限制](../server-operations/topics/host-integration.md#受控本地校验入口)。当前入口不支持此测试，不关闭 Hook、不放宽权限、不切换目录或通道规避检查。无法合法执行时说明未验证范围、原因及恢复条件
