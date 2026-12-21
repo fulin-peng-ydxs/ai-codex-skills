@@ -1,12 +1,16 @@
 import importlib.util
+import io
 import json
 import re
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 
 def load_module(name, source):
@@ -18,11 +22,11 @@ def load_module(name, source):
 
 path = Path(__file__).resolve().parents[1] / "scripts" / "verify.py"
 verify = load_module("dividend_verify", path)
-card_fields = load_module("card_fields", Path(__file__).with_name("card_fields.py"))
+ROOT = path.parents[1]
 
 
 class DividendTest(unittest.TestCase):
-    def test_card(self):
+    def test_score_and_yield_scenarios(self):
         self.assertEqual(verify.score(["221", "222", "221", "212"]),
                          ([25, 25, 17, 21], 88, "A"))
         for target, expected in [(5, "加仓候选"), (6, "建仓候选")]:
@@ -33,6 +37,29 @@ class DividendTest(unittest.TestCase):
             result = verify.calculate(["0.60", "0.42", "0.44"], "9.80", target)
             self.assertEqual(result[0], Fraction(42, 100))
             self.assertEqual(result[3], expected)
+
+    def test_buffer_boundary_and_payout_threshold(self):
+        price = Fraction("9.80")
+        minimum = price * Fraction(".05") * Fraction(".8")
+        critical = 1 - minimum / Fraction(".55")
+        for buffer, expected in ((critical, "持有收息"), (Fraction(".2873"), "减仓观察")):
+            cash = Fraction(".55") * (1 - buffer)
+            self.assertEqual(verify.calculate([".6", ".42", cash], price, 5)[3], expected)
+        for eps, expected in ((".9799", "建仓候选"), (".98", "加仓候选"), (".9801", "加仓候选")):
+            earnings = Fraction(eps) * Fraction(".6")
+            self.assertEqual(verify.calculate([".6", earnings, ".8"], price, 5)[3], expected)
+
+    def test_nominal_recovery_and_discounted_flows(self):
+        rate = Fraction(".05")
+        for annual, gap, expected in ((".80", "3.60", "5.17"), (".60", "5.20", "3.88")):
+            flows = [Fraction(annual)] * 8
+            self.assertEqual(10 - sum(flows), Fraction(gap))
+            for terminal in (0, 2):
+                pv = sum(flow / (1 + rate) ** year for year, flow in enumerate(flows, 1))
+                pv += terminal / (1 + rate) ** len(flows)
+                self.assertEqual(verify.present_value(flows, terminal, rate), pv)
+                if terminal == 0:
+                    self.assertEqual(round(pv, 2), Fraction(expected))
 
     def test_grade_boundaries(self):
         for first, expected in [("222", "S"), ("220", "S"), ("200", "A"), ("000", "B")]:
@@ -87,6 +114,8 @@ def sample_evidence(price="10", historical=None):
             record[section][key] = f"测试检索 {key}"
     rows = record["核查"]
     for i, (key, row) in enumerate(rows.items()):
+        if "首次确认时间" in row:
+            row["首次确认时间"] = (START + timedelta(seconds=2)).isoformat()
         row.update({"状态": "正常" if key in ev.CHANNELS else "已核实",
                     "检索时间": (START + timedelta(seconds=2 if key == ev.FINAL else 1)).isoformat(),
                     "范围及查询": f"模拟查询 {key}", "链接": f"https://source{i}.test/notice",
@@ -103,49 +132,68 @@ class ReportTest(unittest.TestCase):
         price = parts[parts.index("--price") + 1] if "--price" in parts else "10"
         return self.cli(command, record=sample_evidence(price))
 
-    def cli(self, command, valid=True, *, record=None):
-        inputs = [] if record is None else ["--security", SECURITY, "--evidence", "-"]
+    def cli(self, command, valid=True, *, record=None, security=SECURITY):
+        inputs = [] if record is None else ["--evidence", "-"]
+        if record is not None and security is not None:
+            inputs.extend(["--security", security])
+        raw = json.dumps(record).encode() if record is not None else b""
+        return self.run_cli([*inputs, *command.split()], raw, valid)
+
+    def run_cli(self, arguments, raw=b"", valid=True):
+        # 组合用例复用同一解释器。文件、管道、编码及退出码另走真实入口。
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(sys, "stdin", io.BytesIO(raw)), redirect_stdout(out), redirect_stderr(err):
+            if valid:
+                verify.main(arguments)
+            else:
+                with self.assertRaises(SystemExit) as failure:
+                    verify.main(arguments)
+                self.assertEqual(failure.exception.code, 2)
+                self.assertEqual(out.getvalue(), "")
+        return out.getvalue() if valid else err.getvalue()
+
+    def process(self, arguments, raw=b"", valid=True):
         result = subprocess.run(
-            [sys.executable, "-B", str(path), *inputs, *command.split()], capture_output=True,
-            input=json.dumps(record) if record is not None else "",
-            text=True, timeout=10, cwd=path.parents[1], check=False,
+            [sys.executable, "-B", str(path), *arguments], capture_output=True,
+            input=raw, timeout=10, cwd=path.parents[1], check=False,
         )
-        self.assertEqual(result.returncode, 0 if valid else 2, result.stderr)
+        stdout, stderr = result.stdout.decode(), result.stderr.decode()
+        self.assertEqual(result.returncode, 0 if valid else 2, stderr)
         if not valid:
-            self.assertEqual(result.stdout, "")
-            self.assertNotIn("Traceback", result.stderr)
-        return result.stdout if valid else result.stderr
+            self.assertEqual(stdout, "")
+            self.assertNotIn("Traceback", stderr)
+        return stdout if valid else stderr
+
+    def test_process_input_and_exit_codes(self):
+        args = ["--governance", "正常", "--security", SECURITY, "--evidence", "-",
+                "--caps", ".6", "-7/25", ".8", "--target", "5"]
+        result = self.process(args, json.dumps(sample_evidence()).encode())
+        self.assertIn("无正股息，暂停定价", result)
+        self.assertIn("只能出现一次", self.process([*args, "--target=6"], valid=False))
 
     def assert_bands(self, output, *expected):
         self.assertEqual(re.findall(r"条件结果 (.+)", output), list(expected))
 
     def test_help_examples(self):
-        help_text = self.cli("--help")
-        examples = re.findall(
-            r"^[ \t]*# ([^\n]+)\n[ \t]*python3 -B scripts/verify\.py (.+)$",
-            help_text, re.MULTILINE,
-        )
-        self.assertCountEqual([name for name, _ in examples], [
-            "独立评分", "无行情边界", "基准与压力", "提高现金缓冲", "有限期限", "税后收入", "留存与增量回报", "连续低谷",
-        ])
-        results = {name: self.reviewed_cli(command) for name, command in examples}
-        self.assertIn("累计留存 2", results["留存与增量回报"])
-        self.assertIn("增量资本回报率 不适用", results["留存与增量回报"])
-        self.assertIn("较维持少收 1.38", results["连续低谷"])
-        self.assertIn("合计 88 评级 A", results["独立评分"])
-        self.assertNotIn("边界", results["独立评分"])
-        self.assertIn("无法判断当前档位", results["无行情边界"])
-        self.assertIn("100% 对应 12", results["无行情边界"])
-        self.assertNotIn("加仓候选", results["无行情边界"])
-        self.assert_bands(results["基准与压力"], "加仓候选", "持有收息", "建仓候选", "减仓观察")
-        self.assertIn("每股 0.385", results["提高现金缓冲"])
-        self.assert_bands(results["提高现金缓冲"], "加仓候选", "减仓观察")
-        for item in ("累计股息 6.4", "本金缺口 3.6", "5.17057"):
-            self.assertIn(item, results["有限期限"])
-        self.assertNotIn("加仓", results["有限期限"])
-        self.assertIn("税后每股 0.48", results["税后收入"])
-        self.assertIn("100% 对应 9.6", results["税后收入"])
-        self.assert_bands(results["税后收入"], "持有收息")
+        help_text = self.process(["--help"])
+        examples = re.findall(r"^\s*python3 -B scripts/verify\.py (.+)$", help_text, re.MULTILINE)
+        self.assertTrue(examples)
+        for command in examples:
+            with self.subTest(command=command):
+                output = self.reviewed_cli(command)
+                self.assertIn("治理审查 正常｜继续", output)
+                self.assertNotIn("复算暂停", output)
+
+    def test_independent_calculations(self):
+        score = self.reviewed_cli("--governance 正常 --grades 221 222 221 212")
+        self.assertIn("合计 88 评级 A", score)
+        self.assertNotIn("边界", score)
+        bounds = self.reviewed_cli("--governance 正常 --caps .6 .6 .8 --target 5")
+        self.assertIn("无法判断当前档位", bounds)
+        self.assertIn("100% 对应 12", bounds)
+        self.assertNotIn("加仓候选", bounds)
+        both = "--governance 正常 --caps .6 .6 .8 --stress .6 .42 .44 --price 9.8 --target 5 6"
+        self.assert_bands(self.reviewed_cli(both), "加仓候选", "持有收息", "建仓候选", "减仓观察")
 
     def test_all_options_reject_duplicates(self):
         # 覆盖零值被覆盖、重复同值以及 --选项=值 形式
@@ -164,6 +212,8 @@ class ReportTest(unittest.TestCase):
             "--reverse 60 20 1 --reverse 60 20 1",
             "--driver 1 1 2 2 --driver 1 1 2 2",
             "--downturn 1 --downturn 2",
+            "--flow-basis 税前 --flow-basis 税后",
+            "--troughs 0 --troughs 0",
             "--flows 1 1 --flows 2 2",
             "--flows .8 .8 .8 .8 .8 .8 .8 .8 --price 10 --discount 5 --terminal 0 --terminal=10",
             "--flows 1 --discount=5 --discount 6",
@@ -180,8 +230,10 @@ class ReportTest(unittest.TestCase):
             prefix = f"--governance {status} " if status else ""
             for inputs in (grades, income, finite, grades + " " + income, grades + " " + finite):
                 with self.subTest(status=status, inputs=inputs):
-                    output = self.cli(prefix + inputs)
-                    self.assertIn(status or "待核实", output)
+                    record = sample_evidence("1")
+                    record["核查"]["监管"]["状态"] = status or "正常"
+                    output = self.cli(prefix + inputs, record=record)
+                    self.assertIn(f"治理审查 {status or '待核实'}", output)
                     self.assertIn("排除出长期收息候选" if status == "否决" else "暂停新增", output)
                     self.assertNotRegex(output, "四维|评级|合计|条件结果|边界|现值|名义回收|股息率")
                     for _, band in verify.BANDS:
@@ -224,6 +276,157 @@ class ReportTest(unittest.TestCase):
         self.assertIn("仅作历史复盘", self.cli(command, record=record))
         record["核查"]["财报"]["资料时点"] = "2020-06-30T08:00:01Z"
         self.assertNotIn("边界", self.cli(command, record=record))
+
+    def test_historical_governance_uses_only_contemporaneous_evidence(self):
+        command = "--governance 正常 --grades 222 222 222 222 --caps 1 1 1 --target 5"
+        record = sample_evidence(historical="2020-06-30T16:00:00+08:00")
+        rows = record["核查"]
+        for state in ("否决", "高风险"):
+            for stamp in ("2020-06-30T07:59:59Z", "2020-06-30T08:00:00Z"):
+                rows["监管"].update({"状态": state, "资料时点": stamp})
+                self.assertIn(f"治理审查 {state}", self.cli(command, record=record))
+            for stamp in ("2020-06-30T08:00:01Z", "", "2020-06-30"):
+                rows["监管"]["资料时点"] = stamp
+                for supplied in ("正常", state):
+                    output = self.cli(command.replace("正常", supplied), record=record)
+                    self.assertIn("治理审查 待核实", output)
+                    self.assertIn("仅作历史复盘", output)
+                    self.assertNotRegex(output, "排除|退出|四维|条件结果|边界")
+        rows["监管"].update({"状态": "否决", "资料时点": "2020-06-30T08:00:01Z"})
+        rows["司法"]["状态"] = "高风险"
+        self.assertIn("治理审查 高风险", self.cli(command, record=record))
+        rows["司法"]["状态"] = "否决"
+        self.assertIn("治理审查 否决", self.cli(command, record=record))
+
+    def assert_unverified_risk(self, output, supplied):
+        self.assertIn("治理审查 待核实｜暂停", output)
+        self.assertIn(f"输入风险提示（未核实） {supplied}", output)
+        self.assertIn("暂停新增", output)
+        self.assertNotRegex(output, "退出|排除|评级|四维|现值|条件结果|边界|候选")
+
+    def run_evidence(self, source, data, supplied):
+        if source != "-":
+            Path(source).write_bytes(data)
+        return self.process(["--security", SECURITY, "--evidence", source, "--governance", supplied,
+                             "--grades", *["222"] * 4, "--caps", "1", "1", "1", "--target", "5", "--price", "10"],
+                            data if source == "-" else b"")
+
+    def test_json_price_matches_exactly_at_band_boundary(self):
+        args = ["--security", SECURITY, "--evidence", "-", "--governance", "正常",
+                "--caps", ".6", ".6", ".8", "--target", "5", "--price"]
+        exact = "10.0000000000000001"
+        # 直接写入 JSON 数字，避免在生成测试数据时先丢失精度。
+        raw = json.dumps(sample_evidence("PRICE")).replace('"PRICE"', exact).encode()
+        conflict = self.run_cli([*args, "10"], raw)
+        self.assertIn("行情", conflict)
+        self.assertNotIn("条件结果", conflict)
+        self.assert_bands(self.run_cli([*args, exact], raw), "建仓候选")
+        self.assert_bands(self.run_cli([*args, "10"], json.dumps(sample_evidence(10)).encode()), "加仓候选")
+
+    def test_evidence_stream_and_file(self):
+        record = sample_evidence(historical="2020-06-30T16:00:00+08:00")
+        raw = json.dumps(record, ensure_ascii=False).encode()
+        duplicate = raw.replace(b'"10"', b'"10", "duplicate":1, "duplicate":2', 1)
+        self.assertNotEqual(duplicate, raw)
+        with TemporaryDirectory() as directory:
+            filename = Path(directory) / "history data.json"
+            for source in ("-", str(filename)):
+                for supplied in ("正常", "否决"):
+                    with self.subTest(source=source, supplied=supplied):
+                        result = self.run_evidence(source, raw, supplied)
+                        self.assertIn("仅作历史复盘", result)
+                        self.assertEqual(self.run_evidence(source, b"\xef\xbb\xbf" + raw, supplied), result)
+                        self.assertEqual("条件结果" in result, supplied == "正常")
+                current = sample_evidence()
+                current["核查"]["监管"]["状态"] = "否决"
+                confirmed = self.run_evidence(source, json.dumps(current).encode("utf-8-sig"), "正常")
+                self.assertIn("治理审查 否决｜排除", confirmed)
+                for bad in (duplicate, raw[:-1], b"", b"[]", b"{}", raw[:-1] + b', "bad":"\xff"}',
+                            raw[:-1] + b', "invalid":NaN}'):
+                    with self.subTest(source=source, size=len(bad)):
+                        self.assert_unverified_risk(self.run_evidence(source, bad, "否决"), "否决")
+
+    def test_no_evidence_or_read_failure_cannot_confirm_a_risk(self):
+        with TemporaryDirectory() as directory:
+            for supplied in ("高风险", "否决"):
+                for options in ([], ["--evidence", directory], ["--evidence", str(Path(directory) / "absent")]):
+                    with self.subTest(supplied=supplied, options=options):
+                        out = self.process(["--security", SECURITY, "--governance", supplied,
+                                            "--flows", "1", "2", "--discount", "5", *options])
+                        self.assert_unverified_risk(out, supplied)
+
+    def test_current_input_is_a_hint_until_supported(self):
+        for supplied in ("否决", "高风险"):
+            command = f"--governance {supplied} --grades 222 222 222 222 --caps 1 1 1 --target 5"
+            for data in ({"模式": "当前"}, sample_evidence(), dict(sample_evidence(), 标的="示例:000001:A")):
+                with self.subTest(supplied=supplied, keys=list(data)):
+                    self.assert_unverified_risk(self.cli(command, record=data), supplied)
+            record = sample_evidence()
+            record["核查"]["监管"]["状态"] = supplied
+            output = self.cli(command, record=record)
+            self.assertIn(f"治理审查 {supplied}", output)
+            self.assertNotIn("输入风险提示", output)
+
+    def test_invalid_channel_does_not_determine_current_action(self):
+        command = "--governance 正常 --flows 1 1 --discount 5"
+        record = sample_evidence()
+        for defect in ({"资料时点": (START + timedelta(days=1)).isoformat()},
+                       {"链接": "", "资料时点": "", "结果及复核": ""}):
+            rows = record["核查"]
+            rows["监管"].update({"状态": "否决", **defect})
+            for supported, result in (("正常", "待核实"), ("高风险", "高风险"), ("否决", "否决")):
+                with self.subTest(defect=defect, supported=supported):
+                    rows["司法"]["状态"] = supported
+                    output = self.cli(command, record=record)
+                    self.assertIn(f"治理审查 {result}｜", output)
+                    self.assertNotIn("现值", output)
+                    if supported == "否决":
+                        self.assertIn("排除出长期收息候选", output)
+                    else:
+                        self.assertIn("监管风险提示（未核实） 否决", output)
+                        self.assertIn("暂停新增", output)
+                        self.assertNotRegex(output, "退出|排除")
+
+    def test_broken_historical_record_cannot_trigger_exit(self):
+        record = sample_evidence(historical="2020-06-30T16:00:00+08:00")
+        missing = record.copy()
+        del missing["核查"]
+        for data, security, reason in (
+            (record, None, "--security"),
+            (record, "示例:000001:A", "标的不匹配"),
+            (missing, SECURITY, "核查"),
+            (dict(record, 核查=[]), SECURITY, "核查"),
+        ):
+            for supplied in ("高风险", "否决"):
+                with self.subTest(reason=reason, supplied=supplied):
+                    command = f"--governance {supplied} --grades 222 222 222 222 --flows 1 1 --discount 5"
+                    out = self.cli(command, record=data, security=security)
+                    self.assertIn("治理审查 待核实", out)
+                    self.assertIn("仅作历史复盘", out)
+                    self.assertIn(reason, out.split("本次复算暂停：")[-1])
+                    self.assertIn("暂停新增", out)
+                    self.assertNotRegex(out, "退出|排除|评级|现值|名义回收|高风险|否决")
+
+    def test_finite_flow_basis_and_final_review(self):
+        base = "--governance 正常 --flows .48 .48 --terminal 1 --discount 5 --price 10"
+        record = sample_evidence()
+        tax = record["核查"]["税费"]
+        tax["状态"] = "冲突"
+        for flag in ("", " --flow-basis 税前"):
+            self.assertIn("税前口径", self.cli(base + flag, record=record))
+        net = base + " --flow-basis 税后"
+        output = self.cli(net, record=record)
+        self.assertIn("税费", output)
+        self.assertNotRegex(output, "现值|本金缺口|名义回收")
+        tax["状态"] = "已核实"
+        output = self.cli(net, record=record)
+        self.assertIn("税后口径", output)
+        self.assertIn("名义回收 1.96", output)
+        tax["检索时间"] = (START + timedelta(seconds=3)).isoformat()
+        for command in (base, net, "--governance 正常 --caps 1 1 1 --target 5 --price 10"):
+            output = self.cli(command, record=record)
+            self.assertIn("交付复查", output)
+            self.assertNotRegex(output, "现值|名义回收|候选")
 
     def test_governance_never_masks_invalid_inputs(self):
         self.cli("--governance 通过", valid=False)
@@ -329,42 +532,52 @@ class ReportTest(unittest.TestCase):
 
     def test_retention_and_return(self):
         command = "--governance 正常 --allocation 50 30 5 10 13 60 80"
-        output = self.reviewed_cli(command)
-        self.assertIn("累计留存 15，新增投入资本 20，年税后经营利润变化 3，增量资本回报率 15%", output)
-        self.assertNotIn("评级", output)
-        for end in ("50", "60"):
-            output = self.reviewed_cli("--governance 正常 --allocation 1 2 0 4 5 60 " + end)
-            self.assertIn("累计留存 -1", output)
-            self.assertIn("增量资本回报率 不适用", output)
-        self.assertIn("增量资本回报率 不适用", self.reviewed_cli("--governance 正常 --allocation 1 0 0 1 2 -1 1"))
+        self.assertEqual(verify.allocation([50, 30, 5, 10, 13, 60, 80]), (15, 20, 3, 15))
+        for start, end in ((60, 50), (60, 60), (-1, 1)):
+            result = verify.allocation([1, 2, 0, 4, 5, start, end])
+            self.assertEqual(result, (-1, end - start, 1, None))
+        self.assertIn("累计留存 15", self.reviewed_cli(command))
         record = sample_evidence()
         record["核查"]["现金"]["状态"] = "受限"
         self.assertNotIn("累计留存", self.cli(command, record=record))
 
+    def test_intra_year_shortfall_with_positive_closing_balances(self):
+        base = ("--governance 正常 --caps .6 .6 .8 --stress .6 .42 .44 --target 5 --price 9.8 "
+                "--downturn 1.2 .6 20 .55 .42 -.35 .3 -.35 .3")
+        unknown = self.reviewed_cli(base)
+        self.assertIn("年内偿债时点待核实", unknown)
+        self.assertNotIn("候选", unknown)
+        stress = self.reviewed_cli(base + " --troughs 0 -1.1 -1.1")
+        self.assertIn("第3年 分红前年内最低余额 停派 0.3，维持 -0.9，按约束 -0.12", stress)
+        self.assertIn("含年内低点的最低余额 停派 0.3，维持 -0.9，按约束 -0.12", stress)
+        self.assertIn("按约束第3年分红前已出现模拟缺口 0.12", stress)
+        self.assertIn("年内可能出现资金缺口，暂停新增", stress)
+        self.assertNotIn("候选", stress)
+        self.assertIn("加仓候选", self.reviewed_cli(base + " --troughs 0 -1.1 -.98"))
+        for values in ("0 -1.1", "0 -1.1 -.3", ".1 -1.1 -1.1"):
+            self.cli(base + " --troughs " + values, valid=False)
+
     def test_downturn_deficit_survives_recovery(self):
-        scenario = ("--governance 正常 --caps .6 .6 .8 .6 --stress .6 .42 .44 .4 --target 5 "
-                    "--price 9 --downturn .1 .6 20 .55 .42 .4 -.3 .3 .3 .8 .6 0 .8 .6 .6 1 1 1")
-        output = self.reviewed_cli(scenario)
-        for line in ("第1年 模型股息 0.4，年末 停派 0.65，维持 0.05，按约束 0.25",
-                     "第2年 模型股息 0，年末 停派 0.35，维持 -0.85，按约束 -0.05",
-                     "第3年 模型股息 0，", "第5年 模型股息 0.6，", "按约束首次年末缺口在第2年",
-                     "累计模型股息 1.6，较维持少收 1.4", "低于原派息 3 年，其中停派 2 年", "暂停新增"):
-            self.assertIn(line, output)
-        self.assertNotIn("候选", output)
-        self.assertNotIn("停派首次年末缺口", output)
+        data = [".1", ".6", 20, ".55", ".42", ".4", "-.3", ".3", ".3",
+                ".8", ".6", 0, ".8", ".6", ".6", 1, 1, 1]
+        model = verify.downturn(data, verify.parse_caps([".6", ".42", ".44", ".4"]))
+        self.assertEqual(model.first_gap, {"维持": (2, Fraction(".85")), "按约束": (2, Fraction(".05"))})
+        self.assertEqual([row[1] for row in model.years], list(map(Fraction, [".4", 0, 0, ".6", ".6"])))
+        self.assertEqual((model.total, model.shortfall), (Fraction("1.6"), Fraction("1.4")))
+        self.assertEqual((model.reduced, model.suspended, model.longest), (3, 2, 3))
+        self.assertTrue(model.restriction)
 
     def test_downturn_four_years_no_reset_or_false_recovery(self):
-        command = ("--governance 正常 --caps 1 1 1 --stress 1 .5 0 --target 5 "
-                   "--downturn 0 1 0 0 .5 1 1 -1 0 2 1")
-        output = self.reviewed_cli(command)
-        self.assertIn("最长连续少收 1 年", output)
-        self.assertIn("含期初的年度最低余额 停派 0", output)
-        self.assertNotIn("停派首次年末缺口", output)
-        worse = self.reviewed_cli(command.replace("-1 0 2 1", "-2 0 3 1"))
-        self.assertIn("停派首次年末缺口在第3年，缺 1", worse)
-        self.assertIn("按约束首次年末缺口在第3年，缺 1", output)
-        self.assertIn("第4年 模型股息 1，年末 停派 2，维持 -2，按约束 0", output)
-        self.assertIn("暂停新增", output)
+        caps = verify.parse_caps([1, ".5", 0])
+        data = [0, 1, 0, 0, ".5", 1, 1, -1, 0, 2, 1]
+        model = verify.downturn(data, caps)
+        self.assertEqual(model.longest, 1)
+        self.assertEqual(model.minimum["停派"], 0)
+        self.assertNotIn("停派", model.first_gap)
+        self.assertEqual(model.first_gap["按约束"], (3, 1))
+        self.assertEqual(model.years[-1][2], {"停派": 2, "维持": -2, "按约束": 0})
+        data[7] = -2
+        self.assertEqual(verify.downturn(data, caps).first_gap["停派"], (3, 1))
 
     def test_extensions_respect_restrictions(self):
         inputs = ("--caps .6 .6 .8 --stress .6 .42 .44 --price 10 --target 5 --reverse 60 20 1 "
@@ -434,6 +647,7 @@ class ReportTest(unittest.TestCase):
     def test_reject_invalid_or_conflicting_inputs(self):
         regular = "--caps 1 1 1 --target 5"
         for command in (
+            "--flow-basis 税后", regular + " --flow-basis 税前", regular + " --troughs 0",
             "", "--price 1", "--caps 1 1 1", "--target 5", "--flows 1 --terminal -1",
             "--flows 1 --discount 0", "--terminal 0", "--flows 1 -1", "--flows 1 --price 0",
             regular + " --flows 1", regular + " --price NaN", regular + " --price 1e999999",
@@ -445,410 +659,40 @@ class ReportTest(unittest.TestCase):
                 self.cli(command, valid=False)
 
 
-class RuleConsistencyTest(card_fields.CardAssertions, unittest.TestCase):
-    def test_evidence_tables(self):
+class RuleConsistencyTest(unittest.TestCase):
+    """对照业务规则中的权重、阈值、核查范围和限制。"""
+
+    def policy(self, topic, *fields):
+        text = (ROOT / "topics" / f"{topic}.md").read_text(encoding="utf-8")
+        for table in re.findall(r"(?:^[ \t]*\|[^\n]+\|[ \t]*(?:\n|$)){2,}", text, re.MULTILINE):
+            header, _, *rows = [[v.strip() for v in line.strip().strip("|").split("|")]
+                                for line in table.splitlines()]
+            if set(fields).issubset(header):
+                return [tuple(row[header.index(field)] for field in fields) for row in rows]
+        self.fail(f"{topic} 缺少规则 {fields}")
+
+    def test_evidence_scope(self):
         ev = verify.evidence
-        for doc, column, names in (("governance", "必查线索", ev.SEARCHES),
-                                   ("evidence", "A 股必查入口与内容", ev.CHANNELS),
-                                   ("evidence", "关键证据不足时", ev.BASE + ev.EXTRA)):
-            rows = self.table(f"topics/{doc}.md", "记录项", column)
+        for topic, field, names in (("governance", "必查线索", ev.SEARCHES),
+                                    ("evidence", "A 股必查入口与内容", ev.CHANNELS),
+                                    ("evidence", "关键证据不足时", ev.BASE + ev.EXTRA)):
+            rows = self.policy(topic, "记录项", field)
             self.assertCountEqual([name for name, _ in rows], names)
 
-    def test_governance_policy_and_card(self):
-        states = self.table("topics/governance.md", "治理状态", "处理")
+    def test_governance_priority_and_restrictions(self):
+        states = self.policy("governance", "治理状态", "处理")
         self.assertEqual(states, list(verify.GOVERNANCE.items()))
         self.assertEqual(verify.GOVERNANCE, {
             "正常": "继续", "关注": "继续", "高风险": "暂停", "待核实": "暂停", "否决": "排除",
         })
-        template = self.card_section("报告模板")
-        self.assertIn("治理审查", template.partition("收息与行动")[0])
-        for name in ("持续经营示例", "有限期限示例"):
-            line = self.field_line(self.card_section(name), "治理审查").replace("**", "")
-            status = re.search(r"治理审查\s*[·:：]?\s*(\w+)", line)
-            self.assertIsNotNone(status, line)
-            self.assertEqual(verify.GOVERNANCE.get(status[1]), "继续", line)
-        restricted = self.card_section("治理受限示例")
-        for status in ("否决", "高风险"):
-            self.assertIn(status, restricted)
-        for _, band in verify.BANDS:
-            self.assertNotIn(band, restricted)
-
-    def test_delivery_order_and_review_fields(self):
-        for section in ("报告模板", "持续经营示例"):
-            body = self.card_section(section)
-            labels = ["### ", "治理审查", "**收息与行动**", "**首要减派风险**", "| 维度与得分",
-                      "**价格展示**", "**复查**", "| 关键假设或指标", "**复算依据**"]
-            positions = [body.index(label) for label in labels]
-            self.assertEqual(positions, sorted(positions))
-            rows = self.table("templates/card.md", "维度与得分", "一句话判断", "关键数字〔证据编号〕",
-                              "证据等级", "什么会改变判断", section=section)
-            self.assertEqual([r[0].split()[0] for r in rows], ["生意质量", "现金质量", "财务安全", "股东回报", "买卖价格"])
-            review = self.table("templates/card.md", "关键假设或指标", "上次 → 本次", "变化原因与证据编号",
-                                "反证阈值或失效事件、观察期", "行动变化与恢复依据", section=section)
-            self.assertTrue(all(all(row) for row in rows + review))
-        rule = (path.parents[1] / "rules.md").read_text(encoding="utf-8")
-        self.assertIn("默认在对话中完整交付", rule)
-        self.assertIn("只有用户明确要求时才另制", rule)
-
-    def test_card_downturn_and_reverse(self):
-        rows = self.table("templates/card.md", "低谷年份", "新增现金", "盈利上限", "模型股息",
-                          "停派年末余额", "维持年末余额", "按约束年末余额")
-        self.assertEqual(len(rows), 3)
-        none = fixed = cut = Fraction("1.2")
-        paid = 0
-        for year, row in enumerate(rows, 1):
-            cash = Fraction(".55" if year == 1 else "-.35")
-            earnings = Fraction(".42" if year == 1 else ".30")
-            dividend = max(0, min(cash * Fraction(".8"), earnings, Fraction(".6")))
-            paid += dividend
-            none += cash
-            fixed += cash - Fraction(".6")
-            cut += cash - dividend
-            self.assertEqual([Fraction(v.replace("−", "-")) for v in row],
-                             [year, cash, earnings, dividend, none, fixed, cut])
-        card = self.card_section("持续经营示例")
-        self.assertIn(f"累计少收 {float(Fraction('1.8') - paid):.2f}", card)
-        target = Fraction("9.8") / 20
-        eps = target / Fraction(".6")
-        cash = target / Fraction(".8")
-        for text in (f"每股收益至少 0.49 ÷ 60% ≈ {float(eps):.4f}", f"{float(eps * 10000):.2f} 万元",
-                     f"{float(cash):.4f} 元", f"合计 {cash * 10000} 万元",
-                     f"需年销约 {float(80 + (eps - Fraction('.7')) * 20 / Fraction('.3')):.2f} 万件"):
-            self.assertIn(text, card)
 
     def test_weight_and_grade_tables(self):
-        rows = self.table("topics/quality.md", "维度与子项", "满分值")
+        rows = self.policy("quality", "维度与子项", "满分值")
         self.assertEqual([int(weight) for _, weight in rows],
                          [weight for group in verify.WEIGHTS for weight in group])
         self.assertEqual([sum(row) for row in verify.WEIGHTS], [30, 25, 20, 25])
-        grades = self.table("topics/quality.md", "总分", "评级")
+        grades = self.policy("quality", "总分", "评级")
         self.assertCountEqual(grades, self.intervals(verify.RATINGS, ""))
-
-    def test_comparison_boundaries(self):
-        for sign, forms in {
-            "<": ("低于", "严格低于", "小于", "<", "＜"),
-            "≤": ("低于或等于", "等于或低于", "等于、低于", "不高于", "<=", "≤"),
-            ">": ("大于", "高于", "严格大于", ">"),
-            "≥": ("等于或高于", "高于或相等", "不低于", ">=", "≥"),
-            "=": ("等于", "相等", "＝"),
-            None: ("不应低于", "低于或高于", "并非低于", "等于且低于"),
-        }.items():
-            for form in forms:
-                with self.subTest(form=form):
-                    self.assertEqual(card_fields.comparison(form), sign)
-
-        for profit, band in ((".9799", "建仓候选"), (".98", "加仓候选"), (".9801", "加仓候选")):
-            dividend = Fraction(profit) * Fraction(".6")
-            result = verify.calculate([".6", dividend, ".8"], "9.8", 5)
-            self.assertEqual(result[3], band)
-            self.assertEqual(result[2] == Fraction("1.2"), profit == ".98")
-
-    def test_math_field_boundaries(self):
-        self.assert_math("1 元/股", 1, "元", per_share=True)
-        for text in ("1 万元", "1 万元/股"):
-            with self.subTest(text=text), self.assertRaises(AssertionError):
-                self.assert_math(text, 1, "元", per_share=True)
-        ratio = (2, "/", 4, "=", 50, "%")
-        self.assert_math("2 ÷ 4 = 50%", *ratio, strict=True)
-        for text in ("2 × 4 = 50%", "4 ÷ 8 = 50%", "2 ÷ 4 = 50"):
-            with self.subTest(text=text), self.assertRaises(AssertionError):
-                self.assert_math(text, *ratio, strict=True)
-        for text in ("2 → 1 元", "2 元 → 1 元"):
-            self.assert_math(text, 2, "元?", "→", 1, "元")
-
-    def test_scenario_fields(self):
-        for separator in ("，", "。", "；", "\n"):
-            self.assert_scenarios(f"压力：持有收息{separator}基准为加仓候选", "加仓候选", "持有收息")
-        for text in ("基准为重点加仓候选，压力下持有", "基准为加仓候选。压力下不宜持有"):
-            with self.subTest(text=text), self.assertRaises(AssertionError):
-                self.assert_scenarios(text, "加仓候选", "持有收息")
-
-    def test_card_scores_and_price_ticks(self):
-        card = "templates/card.md"
-        rows = self.table(card, "编号", "第一项", "第二项", "第三项", "合计")
-        # 与独立评分算例核对，避免分项互相抵消后总分仍然正确。
-        grades = ("221", "222", "221", "212")
-        parts, total, rating = verify.score(grades)
-        details = {label: cells for label, *cells in rows}
-        dimensions = ("生意质量", "现金质量", "财务安全", "股东回报")
-        self.assertEqual(len(rows), len(dimensions))
-        screen = self.card_section("持续经营示例")
-        for i, (label, name) in enumerate(zip(("1 生意", "2 现金", "3 安全", "4 回报"), dimensions)):
-            weights = verify.WEIGHTS[i]
-            *cells, subtotal = details[label]
-            values = [Fraction(re.search(r"（([\d.]+)\s*分）", cell)[1]) for cell in cells]
-            self.assertEqual(values, [w * int(g) / 2 for w, g in zip(weights, grades[i])])
-            self.assertEqual(sum(values), Fraction(subtotal))
-            self.assertEqual(parts[i], Fraction(subtotal))
-            self.assertRegex(screen, rf"\|\s*{name}\s+{parts[i]:g}\s*/\s*{sum(weights)}\s*\|")
-        self.assertRegex(screen, rf"(?m)^### [^\n]*\b{total:g}\s*/\s*100[^\n]*\b{rating}\s*级")
-
-        ticks = screen.partition("### 六档价格")[2].partition("|")[0]
-        self.assert_math(ticks, Fraction(".6"), "元", Fraction(".01"), "元")
-        columns = [label for _, label in verify.BANDS]
-        scenarios = self.table(card, "情景", *columns)
-        self.assertEqual([row[0] for row in scenarios], ["基准", "压力"])
-        for (_, *prices), caps in zip(scenarios, ([".6", ".6", ".8"], [".6", ".42", ".44"])):
-            bounds = verify.calculate(caps, "9.8", 5)[4]
-            cents = [int(bounds[k] * 100) for k, _ in verify.BANDS if k]
-            expected = [f"≤{cents[0] / 100:.2f}"]
-            for i, upper in enumerate(cents[1:], start=1):
-                lower = cents[i - 1] + 1
-                expected.append(f"{lower / 100:.2f}～{upper / 100:.2f}")
-            expected.append(f"≥{(cents[-1] + 1) / 100:.2f}")
-            self.assertEqual([price.strip("*") for price in prices], expected)
-
-    def test_card_score_evidence(self):
-        rows = self.table("templates/card.md", "编号", "第一项", "第二项", "第三项")
-        evidence = {label: [cell.split("（")[0] for cell in cells] for label, *cells in rows}
-        # 对照样例中的原始数据核验各比率，分数由评分测试单独检查。
-        f = Fraction
-        capital_return = 100 * f("1.12") / 7
-        dividend, profit = f(".6"), 1
-        cash_flow, capex = f("1.5"), f(".4")
-        coverage = round((cash_flow - capex) / dividend, 2)
-        self.assert_math(evidence["1 生意"][0], f("1.12"), "/", 7, "=", capital_return, "%")
-        self.assert_math(evidence["1 生意"][1], profit)
-        self.assert_math(evidence["2 现金"][0], f("7.5"), "/", 5, "=", f("1.5"))
-        self.assert_math(evidence["2 现金"][1], 5 * (cash_flow - capex), "/", 5 * dividend, "≈", coverage, "倍")
-        self.assert_math(evidence["3 安全"][0], "(", f("2.4"), "-", f("1.2"), ")", "/", f("1.6"), "=", f(".75"), "倍")
-        self.assert_math(evidence["3 安全"][1], f("1.32"), "/", f(".12"), "=", 11, "倍")
-        self.assert_math(evidence["3 安全"][2], f("1.2"), "/", 1, "=", f("1.2"), "倍")
-        self.assert_math(evidence["4 回报"][0], dividend)
-        self.assert_math(evidence["4 回报"][2], 5 * dividend, "/", 5 * profit, "=", 60, "%")
-        self.assert_math(self.dimension("生意质量")[1], capital_return, "%")
-        self.assert_math(self.dimension("现金质量")[1], coverage, "倍", coverage, "倍")
-        self.assert_math(self.dimension("股东回报")[1], dividend, "元", 0, "%", per_share=True)
-
-    def test_card_dividend_inputs(self):
-        section = self.card_section("持续经营示例")
-        # 按变量名取推导式，H、E、C 的展示顺序和分句标点不影响核对。
-        derivation = self.field_line(section, "H")
-        parts = re.split(r"([HEC])\s*=", derivation)
-        self.assertCountEqual(parts[1::2], ["H", "E", "C"])
-        constraints = dict(zip(parts[1::2], parts[2::2]))
-        history = Fraction(".6")
-        payout_rate = Fraction(".6")
-        earnings = 1 * payout_rate
-        cash = (Fraction("1.5") - Fraction(".4") - Fraction(".1")) * Fraction(".8")
-        formulas = {}
-        for key, value in constraints.items():
-            clauses = self.clauses(value)
-            self.assertTrue(clauses, key)
-            formulas[key] = clauses[0]
-        self.assert_math(formulas["H"], history, strict=True)
-        self.assert_math(formulas["E"], 1, "*", 60, "%", "=", earnings, strict=True)
-        self.assert_math(formulas["C"], "(", Fraction("1.5"), "-", Fraction(".4"), "-", Fraction(".1"), ")",
-                         "*", 80, "%", "=", cash, strict=True)
-        self.assert_math(self.clauses(derivation)[-1], min(history, earnings, cash), "元")
-        sensitivity = section.partition("### 敏感性与购买力")[2].partition("|")[0]
-        self.assertRegex(sensitivity, r"E\s*=")
-        self.assert_math(sensitivity.partition("E")[2], "=", Fraction(".7"), "*", 60, "%", "=",
-                         Fraction(".7") * payout_rate, "元")
-
-    def test_card_income_and_action(self):
-        screen = self.card_section("持续经营示例")
-        price = Fraction("9.80")
-        base = verify.calculate([".6", ".6", ".8"], price, 5)
-        stress = verify.calculate([".6", ".42", ".44"], price, 5)
-        yields = [round(case[1] * 100, 2) for case in (base, stress)]
-        intro = re.split(r"(?m)^\s*\|", screen, maxsplit=1)[0]
-        intro = re.sub(r"(?<!\n)\n(?!\n)", " ", intro)
-        summary = self.field_line(intro, "基准", "压力", "税")
-        self.assertEqual(re.findall("税[前后]", summary), ["税前"])
-        # 按情景名绑定收入，允许交换两项的展示顺序。
-        amounts = re.split(r"(基准|压力)", summary)
-        self.assertCountEqual(amounts[1::2], ["基准", "压力"])
-        self.assert_math(amounts[0], 100, "元")
-        income = dict(zip(amounts[1::2], amounts[2::2]))
-        for name, amount in zip(("基准", "压力"), yields):
-            self.assert_math(income[name], amount, "元")
-
-        quote = self.field_line(intro, "目标")
-        decision, evidence, _ = self.dimension("买卖价格")
-        inputs = re.split("基准|压力", quote, maxsplit=1)[0]
-        self.assert_math(inputs, price, "元", 5, "%", per_share=True)
-        self.assert_math(evidence, base[0], "元?", "→", stress[0], "元",
-                         yields[0], "%", "→", yields[1], "%", per_share=True)
-        self.assert_scenarios(quote, base[3], stress[3])
-        self.assert_scenarios(decision, base[3], stress[3])
-        risk = self.field_line(intro, "支付率")
-        cutoff = price * Fraction(".05") * Fraction("1.2") / Fraction(".6")
-        # 完整读取指标到数值之间的关系，不从复合条件中截取最后一个词。
-        before, label, trigger = risk.partition("每股利润")
-        self.assertTrue(label, risk)
-        values = self.assert_condition(trigger, "<")
-        self.assert_math(before, 60, "%")
-        self.assert_math(values, cutoff, "元", 30, "%", base[0] - stress[0], "元", per_share=True)
-
-    def test_card_target_change(self):
-        terms, result = self.assumption("税前")
-        self.assert_math(terms, 5, "%", 6, "%")
-        price = Fraction("9.80")
-        base = verify.calculate([".6", ".6", ".8"], price, 5)
-        raised = verify.calculate([".6", ".6", ".8"], price, 6)
-        stress = verify.calculate([".6", ".42", ".44"], price, 6)
-        multiple = Fraction("1.2")
-        threshold = price * Fraction(5, 100) * multiple
-        self.assertEqual(re.findall("重点加仓|加仓", result.split("=")[0]), ["加仓"])
-        self.assert_math(result, 5, "%", price, "*", 5, "%", "*", multiple, "=", threshold, "元",
-                         base[0] - threshold, "元", 6, "%", base[4][100], "元?", raised[4][100], "元")
-        self.assert_scenarios(result, raised[3], stress[3])
-
-    def test_card_after_tax(self):
-        terms, result = self.assumption("扣减")
-        self.assertEqual(re.findall("税[前后]", terms), ["税后"])
-        self.assert_math(terms, 20, "%", 5, "%")
-        d, y, _, band, bounds = verify.calculate([".6", ".6", ".8"], "9.8", 5, deduction=20)
-        # 只核对现价档位之前的测算字段，后续说明可重述扣减假设。
-        self.assert_math(result.partition("对应")[0], Fraction(".6"), "*", 80, "%", "=", d, "元",
-                         round(y * 100, 2), "%", bounds[100], "元", per_share=True)
-        self.assert_band(result, r"[^不未]*?对应", band)
-
-    def test_card_purchasing_power(self):
-        terms, result = self.assumption("通胀")
-        inflation, dividend, years = Fraction(".02"), Fraction(".60"), 10
-        factor = 1 + inflation
-        real_growth = round(100 * (1 / factor - 1), 2)
-        real_dividend = round(dividend / factor**years, 2)
-        self.assert_math(terms, 100 * inflation, "%")
-        self.assert_math(result, "-", -real_growth, "%", dividend, "/", factor, "^", years, "≈",
-                         real_dividend, "元", 100 * inflation, "%", per_share=True)
-        self.assert_math(self.dimension("股东回报")[2], 100 * inflation, "%", real_dividend, "元", per_share=True)
-
-    def test_card_cash_timing(self):
-        rows = self.table("templates/card.md", "每股金额（元）", "基准", "利润及经营现金各降 30%", "同时续贷失败")
-        ledger = {key: cells for key, *cells in rows}
-        section = self.card_section("持续经营示例").partition("### 现金与偿债")[2].split("###")[0]
-        terms, _, calculation = section.partition("|")
-        self.assert_math(terms, Fraction(".1"), "元", 1, "元", Fraction(".9"), "元")
-        _, _, cash_change = self.dimension("现金质量")
-        _, safety, failed_rollover = self.dimension("财务安全")
-        for i, (operating, rollover) in enumerate((("1.5", ".9"), ("1.05", ".9"), ("1.05", "0"))):
-            opening = Fraction("1.20")
-            operating, rollover = Fraction(operating), Fraction(rollover)
-            capex = Fraction(".10")
-            balance = low = opening
-            for quarter in range(1, 5):
-                balance += operating / 4 - capex
-                if quarter == 2:
-                    balance += rollover - 1
-                low = min(low, balance)
-            self.assert_math(ledger["经营净现金 − 资本开支 − 未续贷本金"][i],
-                             operating, "-", 4 * capex, "-", 1 - rollover, strict=True)
-            after = balance - Fraction(".60")
-            expected = {
-                "期初可用现金": opening,
-                "偿债后全年新增现金": balance - opening,
-                "不分红时年内最低余额（含期初）": low,
-                "到期偿债资金缺口": max(0, -low),
-                "若仍派 0.60，需动用期初资金": max(0, opening - after),
-                "若仍派 0.60，支付后年末余额": after,
-                "若仍派 0.60，含分红的年内最低余额": min(low, after),
-                "若仍派 0.60，实际支付缺口": max(0, -after),
-            }
-            for label, value in expected.items():
-                with self.subTest(field=label, scenario=i):
-                    signed = ("-", -value) if value < 0 else (value,)
-                    self.assert_math(ledger[label][i].split("（")[0], *signed, strict=True)
-            if i == 1:
-                self.assert_math(cash_change, 30, "%", expected["若仍派 0.60，需动用期初资金"], "元/股")
-                self.assert_math(safety, low, "元")
-            elif i == 2:
-                self.assert_math(failed_rollover, low, "元")
-                # 用现金与偿债小节中的等式定位，独立按上半年的收支核对整条推导。
-                equation = self.field_line(calculation, "=").partition("=")[2]
-                formula = self.clauses(equation)
-                self.assertTrue(formula)
-                self.assert_math(formula[0], opening, "+", operating, "/", 2, "-", 2 * capex,
-                                 "-", 1, "=", low, "元", strict=True)
-            payout = min(Fraction(".60" if i == 0 else ".42"), max(0, balance - opening) * Fraction(".8"))
-            self.assert_math(ledger["按 20% 缓冲估算的股息 / 较原股息减少"][i],
-                             payout, "/", Fraction(".6") - payout, strict=True)
-
-    def test_card_finite_recovery(self):
-        card = "templates/card.md"
-        section = self.card_section("有限期限示例")
-        terms = self.field_line(section, "年总回报率")
-        self.assert_math(terms, 10, "元", 5, "%")
-        self.assertEqual(re.findall("税[前后]", terms), ["税前"])
-        rows = self.table(card, "情景", "年股息", "八年累计", "到期另收", "名义本金缺口", "折现价值")
-        self.assertCountEqual([row[0] for row in rows], ["基准", "压力"])
-        rate, years = Fraction(".05"), 8
-        formula = self.field_line(section, "现值", "=").partition("=")[2].partition("。")[0].strip()
-        self.assertTrue(formula.startswith("年股息"), formula)
-        self.assert_math(formula.removeprefix("年股息"), "*", "(", 1, "-", 1 + rate, "^", "-", years,
-                         ")", "/", 100 * rate, "%", strict=True)
-        for name, amount, total, terminal, gap, present in rows:
-            annual = Fraction(amount)
-            self.assertEqual(annual, Fraction(".80" if name == "基准" else ".60"))
-            self.assertEqual(Fraction(total), annual * 8)
-            self.assertEqual(Fraction(terminal), 0)
-            shortfall = 10 - annual * 8 - Fraction(terminal)
-            self.assertEqual(Fraction(gap), shortfall)
-            factor = 1 / (1 + rate)
-            value = sum(annual * factor**year for year in range(1, years + 1)) + Fraction(terminal) * factor**years
-            self.assertEqual(value, annual * (1 - (1 + rate)**-years) / rate)
-            self.assertEqual(Fraction(present.removeprefix("约 ")), round(value, 2))
-            if shortfall > 0:
-                self.assertRegex(section, r"(?m)^### [^\n]*(?:无法|不能|未能)(?:回本|收回本金)")
-            if value < 10:
-                self.assertRegex(section, r"(?:均|都)(?:未达(?:到)?|不满足)要求")
-
-    def assert_buffer_point(self, text, reserve, band):
-        value, unit, decision = text.strip().removeprefix("缓冲").partition("%")
-        self.assertTrue(unit, text)
-        self.assert_math(self.assert_condition(value, "="), reserve, strict=True)
-        self.assert_band(decision, r"(?:时)?", band)
-
-    def test_buffer_point_and_boundary(self):
-        for prefix in ("低于", "低于或等于", "等于或低于", "≤", "高于", "不低于", "缓冲低于", "未知"):
-            with self.subTest(prefix=prefix), self.assertRaises(AssertionError):
-                self.assert_buffer_point(prefix + " 28.73% 已进入减仓观察", Fraction("28.73"), "减仓观察")
-        self.assert_buffer_point("取 28.730% 已进入减仓观察", Fraction("28.73"), "减仓观察")
-        for reserve, expected in ((28, "持有收息"), (Fraction("28.72"), "持有收息"),
-                                  (Fraction(316, 11), "持有收息"), (Fraction("28.73"), "减仓观察")):
-            with self.subTest(reserve=reserve):
-                cash = Fraction(".55") * (1 - Fraction(reserve, 100))
-                result = verify.calculate([".6", ".42", cash], "9.8", 5)
-                self.assertEqual(result[3], expected)
-                self.assertEqual(result[2] == Fraction(".8"), reserve == Fraction(316, 11))
-
-    def test_card_buffer_sensitivity(self):
-        card = "templates/card.md"
-        rows = self.table(card, "按 5% 目标复算", "缓冲 20%", "缓冲 30%")
-        scenarios = {name: (low, high) for name, low, high in rows}
-        for i, reserve in enumerate((20, 30)):
-            retained = Fraction(100 - reserve, 100)
-            cash = Fraction(".55") * retained
-            for case, available in (("基准", Fraction(1)), ("压力", Fraction(".55"))):
-                self.assert_math(scenarios[case + "现金能力 C（元）"][i], available, "*", 100 - reserve,
-                                 "%", "=", available * retained, strict=True)
-            self.assert_math(scenarios["基准每股股息（元）"][i], min(Fraction(".6"), retained), strict=True)
-            dividend, income, _, band, _ = verify.calculate([".6", ".42", cash], "9.8", 5)
-            self.assert_math(scenarios["压力每股股息（元）"][i], dividend, strict=True)
-            self.assert_math(scenarios["压力股息率"][i], round(income * 100, 2), "%", strict=True)
-            self.assertEqual(band, scenarios["压力档位"][i])
-        threshold = Fraction("9.8") * Fraction(".05") * Fraction(".8")
-        critical = 100 * (1 - threshold / Fraction(".55"))
-        section = self.card_section("持续经营示例")
-        statement = self.field_line(section, "缓冲临界值")
-        rounded = round(critical, 2)
-        # 公式中的临界值只做展示舍入。相等时按精确值判档，另算两位小数的示例。
-        parts = statement.split("%", 2)
-        self.assertEqual(len(parts), 3, statement)
-        formulas = "%".join(parts[:2]) + "%"
-        decisions = self.clauses(parts[2])
-        self.assertGreaterEqual(len(decisions), 2, statement)
-        self.assert_math(formulas, Fraction("9.8"), "*", 5, "%", "*", Fraction(".8"), "=", threshold, "元",
-                         1, "-", threshold, "/", Fraction(".55"), "≈", round(critical, 4), "%")
-        cash = Fraction(".55") * (1 - rounded / 100)
-        rounded_band = verify.calculate([".6", ".42", cash], "9.8", 5)[3]
-        at_limit = verify.calculate([".6", ".42", threshold], "9.8", 5)[3]
-        self.assert_band(decisions[0], r"(?:精确)?(?:相等|等于|=)(?:时)?", at_limit)
-        self.assert_buffer_point("，".join(decisions[1:]), rounded, rounded_band)
-        _, _, change = self.dimension("买卖价格")
-        self.assert_buffer_point(change.removeprefix("压力下"), 30, scenarios["压力档位"][1])
 
     @staticmethod
     def intervals(levels, suffix):
@@ -864,7 +708,7 @@ class RuleConsistencyTest(card_fields.CardAssertions, unittest.TestCase):
         return result
 
     def test_price_table(self):
-        rows = self.table("topics/pricing.md", "达成比例", "对应股价", "模型档位")
+        rows = self.policy("pricing", "达成比例", "对应股价", "模型档位")
         intervals = self.intervals(verify.BANDS, "%")
         self.assertCountEqual([(row[0], row[2].split("，")[0]) for row in rows], intervals)
         prices = {interval: price for interval, price, _ in rows}

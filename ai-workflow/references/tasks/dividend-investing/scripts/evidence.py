@@ -1,14 +1,20 @@
-"""生成和校验本次联网核查记录。只校验记录，不代替查询、查阅原文或判断真伪。"""
+"""生成和校验本次联网核查记录。只校验记录，不代替查询、查阅原文或判断真伪。
+当前高风险或否决在原文渠道记录首次确认时间，刷新交付复查时保留该时间及原依据。
+旧记录更新前，按原始核查记录补齐可证实的确认时间。新闻线索须回到原文渠道定性。
+"""
 
 import argparse
 import json
 import sys
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlsplit
 
 GOVERNANCE = {"否决": "排除", "高风险": "暂停", "待核实": "暂停", "关注": "继续", "正常": "继续"}
-CHANNELS = ("监管", "交易所", "法定披露", "公司官网", "司法", "新闻线索")
+ADVERSE = ("否决", "高风险")
+SOURCES = ("监管", "交易所", "法定披露", "公司官网", "司法")
+CHANNELS = (*SOURCES, "新闻线索")
 SUBJECTS = ("公司及曾用名", "控股股东及实控人", "董监高", "重要子公司及关联方")
 SEARCHES = ("立案调查", "处罚与处分", "审计与内控", "占用与担保", "控制权与履职", "司法与退市")
 BASE = ("经营", "财报", "现金", "偿债", "股本", "分红", "分配限制")
@@ -39,6 +45,8 @@ def template(security, start, historical=None):
     for key in (*CHANNELS, *BASE, *EXTRA, FINAL):
         rows[key] = {"状态": "未查", "检索时间": "", "范围及查询": "", "链接": "",
                      "结果及复核": "", "资料时点": "", "失效时点": ""}
+        if key in SOURCES and historical is None:
+            rows[key]["首次确认时间"] = ""
     rows["财报"].update({"最新已披露期": "", "采用报告期": "", "最新版本": "", "采用版本": ""})
     rows["分红"]["实派核对依据"] = ""
     rows["行情"].update({"价格": "", "最近交易日": "", "交易状态": ""})
@@ -56,128 +64,207 @@ def unique_fields(pairs):
     return obj
 
 
+def reject_constant(value):
+    raise ValueError(f"非法 JSON 常量 {value}")
+
+
 def load(filename):
-    raw = sys.stdin.read() if filename == "-" else Path(filename).read_text(encoding="utf-8")
-    return json.loads(raw, object_pairs_hook=unique_fields)
+    if not filename:
+        return None
+    try:
+        if filename == "-":
+            stream = getattr(sys.stdin, "buffer", sys.stdin)
+            if stream is None:
+                raise OSError("标准输入不可用")
+            raw = stream.read()
+        else:
+            raw = Path(filename).read_bytes()
+        if raw is None:
+            return {}
+        text = raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw.removeprefix("\ufeff")
+        return json.loads(text, object_pairs_hook=unique_fields, parse_constant=reject_constant,
+                          parse_float=Decimal) or {}
+    except (OSError, TypeError, ValueError, InvalidOperation, RecursionError):
+        return {}
 
 
 def filled(value):
-    return isinstance(value, str) and value.strip() not in ("", "-", "未查", "待填", "待核实", "未知")
+    return isinstance(value, str) and value.strip() not in ("", "-", "未查", "待填", "待核实", "未核实", "未复核", "未知")
 
 
-def required(args):
-    keys = list(CHANNELS)
-    if args.grades or args.caps or args.flows or args.allocation:
-        keys.extend(BASE)
-    if args.caps or args.flows:
-        keys.append("利率与假设")
-    if args.flows:
-        keys.append("有限期限")
-    if args.deduction is not None:
-        keys.append("税费")
-    if args.price is not None:
-        keys.append("行情")
-    return keys + [FINAL]
+def search_times(rows, start, cutoff, now):
+    """交付复查覆盖整轮操作。未检索的空行不影响独立计算。"""
+    times = {}
+    complete = True
+    for key, row in rows.items():
+        if not isinstance(row, dict):
+            continue
+        raw = row.get("检索时间")
+        if raw in (None, "") and row.get("状态") == "未查":
+            continue
+        try:
+            checked = timestamp(raw)
+        except (TypeError, ValueError, OverflowError):
+            complete = False
+            continue
+        if start <= checked <= now:
+            times[key] = checked
+        else:
+            complete = False
+    final = times.get(FINAL)
+    latest = max([start, cutoff] + [value for key, value in times.items() if key != FINAL])
+    return times, complete and final is not None and latest < final and now - final <= timedelta(minutes=30)
 
 
-def validate(record, args, now, number):
-    """返回最严治理状态和未满足的项目。资料时点约束事实，检索时间约束本次操作。"""
-    if not isinstance(record, dict) or not isinstance(record.get("核查"), dict):
-        raise TypeError("缺少核查记录")
-    rows = record["核查"]
-    status = getattr(args, "governance", None) or "待核实"
-    if not valid_security(args.security) or record.get("标的") != args.security:
-        return status, ["标的不匹配"]
-    gaps = []
-    # 即使记录存在其他缺口，也保留已登记的不利结论。
-    for name in CHANNELS:
-        row = rows.get(name)
-        if isinstance(row, dict):
-            state = row.get("状态")
-            if state in tuple(GOVERNANCE):
-                status = min((status, state), key=tuple(GOVERNANCE).index)
+def record_window(record, now):
     try:
         start = timestamp(record.get("本次开始"))
         cutoff = timestamp(record.get("分析截止"))
-        mode = record.get("模式")
-        if not now - timedelta(hours=24) <= start <= now:
-            gaps.append("本次开始时间失效")
-        if not ((mode == "当前" and start <= cutoff <= now) or (mode == "复盘" and cutoff < start)):
-            gaps.append("分析截止或模式不符")
-    except (TypeError, ValueError, OverflowError):
-        return status, ["记录时间无效"]
-    subjects = record.get("对象")
-    if not isinstance(subjects, dict) or not all(filled(subjects.get(k)) for k in SUBJECTS):
-        gaps.append("治理对象未覆盖")
-    searches = record.get("治理检索")
-    if not isinstance(searches, dict) or not all(filled(searches.get(k)) for k in SEARCHES):
-        gaps.append("治理检索不完整")
-    latest = max(start, cutoff)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("记录时间无效") from exc
+    if not (start <= cutoff <= now if record["模式"] == "当前" else cutoff < start):
+        raise ValueError("分析截止或模式不符")
+    return start, cutoff
+
+
+def check_row(key, row, checked, cutoff, price_matches):
+    """核对单项记录，返回来源主机及失效时点。有效期取决于分析模式。"""
+    allowed = tuple(GOVERNANCE) if key in CHANNELS else ("已核实",)
+    if not checked or row.get("状态") not in allowed or not all(
+            filled(row.get(k)) for k in ("范围及查询", "结果及复核", "链接")):
+        raise ValueError("记录不完整")
+    url = urlsplit(row["链接"])
+    host = (url.hostname or "").rstrip(".")
+    if (url.scheme not in ("http", "https") or "." not in host or not all(host.split("."))
+            or url.port == 0 or url.username is not None or any(c.isspace() for c in row["链接"])):
+        raise ValueError("缺少来源")
+    if key in BASE + EXTRA or row["状态"] in ADVERSE or row.get("资料时点"):
+        published = timestamp(row.get("资料时点"))
+        if published > min(cutoff, checked):
+            raise ValueError("资料晚于截止或检索时间")
+    if key == "财报":
+        period = date.fromisoformat(row.get("最新已披露期", ""))
+        if period > published.date() or period.isoformat() != row.get("采用报告期"):
+            raise ValueError("报告期与最新披露不符")
+        if not filled(row.get("最新版本")) or row.get("最新版本") != row.get("采用版本"):
+            raise ValueError("未采用最新有效版")
+    if key == "分红" and row.get("实派核对依据") not in ("已实施", "确认未派", "逐笔混合核对"):
+        raise ValueError("分红实派依据不足")
+    if key == "行情" and (row.get("交易状态") != "可交易" or row.get("最近交易日") != published.date().isoformat()
+                      or not price_matches(row.get("价格"))):
+        raise ValueError("行情与输入不一致")
+    expiry = row.get("失效时点", "")
+    return host.removeprefix("www."), timestamp(expiry) if expiry != "" else None
+
+
+def governance(states, supplied, gaps):
+    """只汇总有记录支持的状态。命令行单独提示风险时暂停核实。"""
+    if supplied in ADVERSE:
+        if supplied not in states and "否决" not in states:
+            gaps.append("治理结论缺少同期依据")
+    else:
+        states.append(supplied or "待核实")
+    if any(key not in BASE + EXTRA for key in gaps):
+        states.append("待核实")
+    return min(states, key=tuple(GOVERNANCE).index)
+
+
+def check(record, security, supplied, business, price_matches, now=None):
+    """渠道与复查始终必查，复算入口指定依赖的业务资料。"""
+    now = now or datetime.now(timezone.utc)
+    mode = record.get("模式") if isinstance(record, dict) else None
+    historical = mode == "复盘"
+    history = "仅作历史复盘，不作为当前信号" if historical else ""
+    hints, conflicts = [], []
+    if supplied in ADVERSE:
+        hints.append(("输入", supplied))
+
+    def result(status, gaps):
+        if not gaps:
+            context = f"{security}｜{mode}｜信息截止 {record['分析截止']}"
+            return status, gaps, context + (f"（{history}）" if historical else "")
+        notices = [f"{key}风险提示（未核实） {risk}" for key, risk in hints
+                   if risk != status and not (key == "输入" and status == "否决")]
+        return status, gaps, history or "、".join(conflicts + notices)
+
+    if mode not in ("当前", "复盘"):
+        return result("待核实", ["缺少 --evidence" if record is None else "核查记录不可读或格式有误"])
+    if not security:
+        return result("待核实", ["缺少 --security"])
+    if not valid_security(security) or record.get("标的") != security:
+        return result("待核实", ["标的不匹配"])
+    rows = record.get("核查")
+    if not isinstance(rows, dict):
+        return result("待核实", ["核查字段缺失或格式有误"])
+    try:
+        start, cutoff = record_window(record, now)
+    except ValueError as exc:
+        # 仅同标的的当前风险可作为提示，时间不明时不能确认为正式结论。
+        if not historical:
+            for key in CHANNELS:
+                row = rows.get(key)
+                if isinstance(row, dict) and row.get("状态") in ADVERSE:
+                    hints.append((key, row["状态"]))
+        return result("待核实", [str(exc)])
+
+    gaps = []
+    if not now - timedelta(hours=24) <= start <= now:
+        gaps.append("本次开始时间失效")
+    for field, keys, reason in (("对象", SUBJECTS, "治理对象未覆盖"), ("治理检索", SEARCHES, "治理检索不完整")):
+        values = record.get(field)
+        if not isinstance(values, dict) or not all(filled(values.get(k)) for k in keys):
+            gaps.append(reason)
+
+    times, final_valid = search_times(rows, start, cutoff, now)
+    states = []
+    # 新底稿单项漏填不能触发旧格式推断。
+    legacy = not any(isinstance(row, dict) and "首次确认时间" in row for row in rows.values())
+    legacy_review = None
     official = set()
-    for key in required(args):
+    for key in (FINAL, *CHANNELS, *business):
         row = rows.get(key)
         if not isinstance(row, dict):
             gaps.append(key)
             continue
-        allowed = tuple(GOVERNANCE) if key in CHANNELS else ("已核实",)
-        if row.get("状态") not in allowed or not all(filled(row.get(k)) for k in ("范围及查询", "结果及复核", "链接")):
-            gaps.append(key)
-            continue
+        state = row.get("状态")
+        checked = times.get(key)
         try:
-            url = urlsplit(row["链接"])
-            if (url.scheme not in ("http", "https") or not url.hostname or "." not in url.hostname
-                    or url.username is not None or any(c.isspace() for c in row["链接"])):
-                raise ValueError("缺少来源")
-            checked = timestamp(row.get("检索时间"))
-            if not start <= checked <= now or (key == FINAL and checked <= latest):
-                raise ValueError("不属于本轮或未在最后复查")
-            if key == FINAL and now - checked > timedelta(minutes=30):
-                raise ValueError("请刷新交付复查")
-            latest = max(latest, checked)
-            if key in CHANNELS[:3]:
-                official.add(url.hostname.rstrip(".").removeprefix("www."))
-            if key in BASE + EXTRA or row["状态"] in ("高风险", "否决") or row.get("资料时点"):
-                published = timestamp(row.get("资料时点"))
-                if published > min(cutoff, checked):
-                    raise ValueError("资料晚于截止或检索时间")
-            expiry = row.get("失效时点", "")
-            if expiry != "" and timestamp(expiry) <= (cutoff if mode == "复盘" else now):
+            host, expires = check_row(key, row, checked, cutoff, price_matches)
+            if key == "新闻线索" and state in ADVERSE:
+                raise ValueError("新闻线索不能独立确认风险")
+            if key == FINAL:
+                if legacy and checked > cutoff and (expires is None or checked < expires):
+                    legacy_review = checked
+                if not final_valid:
+                    raise ValueError("交付复查时间无效")
+            expired = expires is not None and expires <= (cutoff if historical else now)
+            if not historical and key in SOURCES and state in ADVERSE:
+                # 重查会更新检索时间，首次确认的下界始终是原件公开时间。
+                value = row.get("首次确认时间", "")
+                first = timestamp(value) if value != "" else None
+                if first and (not timestamp(row["资料时点"]) <= first <= now
+                              or (expires is not None and first >= expires)):
+                    conflicts.append(f"{key}首次确认时间冲突")
+                    raise ValueError("首次确认时间无效")
+                if expired:
+                    if first or (legacy_review and checked < legacy_review < expires):
+                        states.append(state)
+                elif not first:
+                    gaps.append(f"{key}首次确认时间")
+            if expired:
                 raise ValueError("本项依据已失效")
-            if key == "财报":
-                period = date.fromisoformat(row.get("最新已披露期", ""))
-                if period > published.date() or period.isoformat() != row.get("采用报告期"):
-                    raise ValueError("报告期与最新披露不符")
-                if not filled(row.get("最新版本")) or row.get("最新版本") != row.get("采用版本"):
-                    raise ValueError("未采用最新有效版")
-            if key == "分红" and row.get("实派核对依据") not in ("已实施", "确认未派", "逐笔混合核对"):
-                raise ValueError("分红实派依据不足")
-            if key == "行情" and (row.get("交易状态") != "可交易"
-                              or row.get("最近交易日") != published.date().isoformat()
-                              or number(row.get("价格")) != number(args.price)):
-                raise ValueError("行情与输入不一致")
         except (ValueError, OverflowError, TypeError):
             gaps.append(key)
+            if key in CHANNELS and state in ADVERSE:
+                hints.append((key, state))
+            continue
+        if key in CHANNELS:
+            states.append(state)
+            if key in CHANNELS[:3]:
+                official.add(host)
     if len(official) < 2:
         gaps.append("官方来源不足")
-    return status, gaps
-
-
-def check(args, number):
-    filename = getattr(args, "evidence", None)
-    status = getattr(args, "governance", None) or "待核实"
-    if not filename or not getattr(args, "security", None):
-        return status, ["缺少 --security 或 --evidence"], ""
-    try:
-        record = load(filename)
-        status, gaps = validate(record, args, datetime.now(timezone.utc), number)
-        if gaps:
-            return status, gaps, ""
-        context = f"{args.security}｜{record['模式']}｜信息截止 {record['分析截止']}"
-        if record["模式"] == "复盘":
-            context += "（仅作历史复盘，不作为当前信号）"
-        return status, gaps, context
-    except (OSError, TypeError, ValueError, RecursionError):
-        return status, ["核查记录不可读或格式有误"], ""
+    return result(governance(states, supplied, gaps), gaps)
 
 
 if __name__ == "__main__":
