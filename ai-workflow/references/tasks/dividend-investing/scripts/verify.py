@@ -250,8 +250,41 @@ def report(args):
     return lines
 
 
+CLI_GUIDE = """输入约定
+  在本专项目录运行。每个选项只写一次，多个目标同列在 --target 后
+  支持十进制数、科学计数法和整数分数（如 60/7、-7/25）
+  数字最多 100 个字符，指数绝对值不超过 100，不含下划线或百分号
+  非法输入、重复选项或无效压力情景以退出码 2 结束，不输出部分结果
+
+评分与定价
+  --grades 按 topics/quality.md 评分表顺序填四组，缺项时省略整组参数
+  C、D 评级仍校验随附输入，仅输出评分及限制
+  --caps 和 --stress 按税前历史意愿 H、盈利能力 E、现金能力 C、可选上限 L 输入
+  压力情景保持 H 不变，保留已有 L。部分约束改善须给 --stress-reason
+  抵消因素需另附证据。税后目标用 --deduction 输入统一扣减比例，不能预先扣税
+  --flows 与持续收息参数不能混用。有限期限的税费逐笔预先处理，折现率保持同口径
+
+算例（税费比例仅是假设）
+  # 独立评分
+  python3 -B scripts/verify.py --grades 221 222 221 212
+  # 无行情边界
+  python3 -B scripts/verify.py --caps 0.60 0.60 0.80 --target 5
+  # 基准与压力
+  python3 -B scripts/verify.py --grades 221 222 221 212 --caps 0.60 0.60 0.80 --stress 0.60 0.42 0.44 --price 9.8 --target 5 6
+  # 提高现金缓冲
+  python3 -B scripts/verify.py --caps 0.60 0.60 0.70 --stress 0.60 0.42 0.385 --price 9.8 --target 5
+  # 有限期限
+  python3 -B scripts/verify.py --flows 0.8 0.8 0.8 0.8 0.8 0.8 0.8 0.8 --terminal 0 --discount 5 --price 10
+  # 税后收入
+  python3 -B scripts/verify.py --caps 0.60 0.60 0.80 --price 9.8 --target 5 --deduction 20
+"""
+
+
 def main():
-    parser = DividendParser(description=__doc__, allow_abbrev=False)
+    parser = DividendParser(
+        description=__doc__, allow_abbrev=False, epilog=CLI_GUIDE,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     add = partial(parser.add_argument, action=StoreOnce)
     add("--grades", nargs=4, help="四组子项，2 满分、1 半分、0 零分")
     add("--price", help="现价，缺少时省略")
