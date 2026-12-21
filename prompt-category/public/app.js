@@ -1,6 +1,5 @@
 import { validateStore, migrateStore } from '/schema.mjs';
 import { previewRows, selectedPreviewText, templateVariables } from '/preview.mjs';
-import { renderMarkdown } from '/markdown.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
 import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
@@ -8,7 +7,6 @@ import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, 
 const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const paths = {
-  document: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   edit: '<path d="m14 5 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14v6Z"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>',
@@ -24,14 +22,10 @@ const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 const iconButton = (action, label, glyph, disabled = false) => `<button class="icon-button" data-action="${action}" title="${label}" aria-label="${label}" ${disabled ? 'disabled' : ''}>${icon(glyph)}</button>`;
 const id = () => crypto.randomUUID();
 let data = null;
-// Persistence state is shared in shape, while each document keeps its own revision and draft.
-const draft = (endpoint, label) => ({ endpoint, label, revision: '', dirty: false, editVersion: 0, saving: false, conflict: false, failure: '', loaded: false, loading: false });
-const storeDraft = draft('/api/store', '工作空间');
-const guideDraft = { ...draft('/api/guide', '使用指南'), content: '' };
-let workspaceView = 'guide';
+const storeDraft = { revision: '', dirty: false, editVersion: 0, saving: false, conflict: false, failure: '', loaded: false, loading: false };
+let workspaceView = 'prompts';
 let commonSearch = '';
 const commonContents = () => data?.commonContents || [];
-let guideView = 'preview';
 let nodeId;
 const collapsedCategories = new Set();
 try { for (const name of JSON.parse(localStorage.getItem('prompt-category-collapsed') || '[]')) collapsedCategories.add(name); } catch {}
@@ -114,23 +108,18 @@ function notify(message) {
 }
 
 function updateSaveFeedback() {
-  const resources = [storeDraft, guideDraft];
-  const failures = resources.filter((entry) => entry.failure);
-  const saving = resources.some((entry) => entry.saving);
-  const pending = resources.some((entry) => entry.dirty);
-  const loading = resources.some((entry) => entry.loading);
-  $('#save-status').textContent = failures.length ? '部分内容尚未保存或加载' : saving ? '正在保存…' : pending ? '等待保存…' : loading ? '正在加载…' : '所有更改已保存';
-  $('#save-status').className = failures.length ? 'failed' : pending || saving || loading ? '' : 'saved';
-  $('#error-banner').textContent = failures.map((entry) => `${entry.label}：${entry.failure}`).join(' ');
-  $('#error-banner').hidden = !failures.length;
-  const loadFailed = resources.some((entry) => entry.failure && !entry.loaded);
-  $('#retry-save').textContent = loadFailed ? '重试加载' : '重试保存';
-  $('#retry-save').hidden = !loadFailed && !resources.some((entry) => entry.dirty && entry.failure && !entry.conflict);
-  $('#reload-data').hidden = !resources.some((entry) => entry.conflict);
+  const { failure, saving, dirty, loading, loaded, conflict } = storeDraft;
+  $('#save-status').textContent = failure ? (loaded ? '保存失败' : '加载失败') : saving ? '正在保存…' : dirty ? '等待保存…' : loading ? '正在加载…' : '所有更改已保存';
+  $('#save-status').className = failure ? 'failed' : dirty || saving || loading ? '' : 'saved';
+  $('#error-banner').textContent = failure;
+  $('#error-banner').hidden = !failure;
+  $('#retry-save').textContent = loaded ? '重试保存' : '重试加载';
+  $('#retry-save').hidden = !failure || conflict || (loaded && !dirty);
+  $('#reload-data').hidden = !conflict;
 }
 
-async function request(endpoint, options = {}) {
-  const response = await fetch(endpoint, { ...options, signal: AbortSignal.timeout(10000) });
+async function request(options = {}) {
+  const response = await fetch('/api/store', { ...options, signal: AbortSignal.timeout(10000) });
   const result = await response.json();
   if (!response.ok) {
     const failure = new Error(result.error || '请求失败');
@@ -140,70 +129,62 @@ async function request(endpoint, options = {}) {
   return result;
 }
 
-// One in-flight snapshot per resource; edits during a write are saved next.
-async function persist(resource, payload) {
-  if (!resource.dirty || resource.saving || resource.conflict || !resource.loaded) return;
-  resource.saving = true;
-  const snapshotVersion = resource.editVersion;
+// 保存期间的新修改留到下一次写入，避免用旧快照覆盖。
+async function save() {
+  clearTimeout(saveTimer);
+  if (!storeDraft.dirty || storeDraft.saving || storeDraft.conflict || !storeDraft.loaded) return;
+  storeDraft.saving = true;
+  const snapshotVersion = storeDraft.editVersion;
   updateSaveFeedback();
   let succeeded = false;
   try {
-    const result = await request(resource.endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, revision: resource.revision }) });
-    resource.revision = result.revision;
-    resource.dirty = resource.editVersion !== snapshotVersion;
-    resource.failure = '';
+    const result = await request({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, revision: storeDraft.revision }) });
+    storeDraft.revision = result.revision;
+    storeDraft.dirty = storeDraft.editVersion !== snapshotVersion;
+    storeDraft.failure = '';
     succeeded = true;
   } catch (failure) {
-    resource.conflict = failure.status === 409;
-    const backup = resource === guideDraft ? '下载指南' : '导出 JSON';
-    resource.failure = resource.conflict ? failure.message : `${failure.message} 请重试保存，或${backup}保留当前草稿。`;
+    storeDraft.conflict = failure.status === 409;
+    storeDraft.failure = storeDraft.conflict ? failure.message : `${failure.message} 请重试保存，或导出 JSON 保留当前草稿。`;
   } finally {
-    resource.saving = false;
+    storeDraft.saving = false;
     updateSaveFeedback();
-    if (resource.dirty && succeeded) {
+    if (storeDraft.dirty && succeeded) {
       clearTimeout(saveTimer);
       saveTimer = setTimeout(save, 150);
     }
   }
 }
 
-async function save() {
-  clearTimeout(saveTimer);
-  await Promise.all([persist(storeDraft, { data }), persist(guideDraft, { content: guideDraft.content })]);
-}
-
-function changed(renderAll = true, resource = storeDraft) {
-  resource.dirty = true;
-  resource.editVersion++;
+function changed(renderAll = true) {
+  storeDraft.dirty = true;
+  storeDraft.editVersion++;
   updateSaveFeedback();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 600);
   if (renderAll) render();
 }
 
-async function loadResource(resource) {
-  if (resource.loading || resource.saving) return;
-  resource.loading = true;
+async function load() {
+  if (storeDraft.loading || storeDraft.saving) return;
+  storeDraft.loading = true;
   updateSaveFeedback();
   try {
-    const result = await request(resource.endpoint);
-    if (resource === storeDraft) data = validateStore(result.data);
-    else guideDraft.content = result.content;
-    resource.revision = result.revision;
-    resource.dirty = false;
-    resource.conflict = false;
-    resource.failure = '';
-    resource.loaded = true;
+    const result = await request();
+    data = validateStore(result.data);
+    storeDraft.revision = result.revision;
+    storeDraft.dirty = false;
+    storeDraft.conflict = false;
+    storeDraft.failure = '';
+    storeDraft.loaded = true;
   } catch (failure) {
-    resource.failure = failure.message;
+    storeDraft.failure = failure.message;
   } finally {
-    resource.loading = false;
+    storeDraft.loading = false;
     updateSaveFeedback();
     render();
   }
 }
-
-const load = () => loadResource(storeDraft);
 
 function setCategoryClosed(group, closed) {
   const name = group.dataset.category;
@@ -292,7 +273,6 @@ function renderPromptRow({ entry, depth, childCount, matched }, search, hidden) 
 function renderSidebar() {
   cleanupNodeDrag?.();
   cleanupCategoryDrag?.();
-  $('#guide-entry').setAttribute('aria-current', workspaceView === 'guide' ? 'page' : 'false');
   $('#library-entry').setAttribute('aria-current', workspaceView === 'library' ? 'page' : 'false');
   if (!data) { $('#category-list').innerHTML = ''; return; }
   const list = $('#category-list'), scroll = list.scrollTop;
@@ -581,7 +561,6 @@ function render({ keepSidebar = false } = {}) {
   editorResizeObserver?.disconnect();
   variableResizeObserver?.disconnect();
   if (!keepSidebar) renderSidebar();
-  if (workspaceView === 'guide') { renderGuide(); return; }
   if (!data) {
     $('#breadcrumb').textContent = workspaceView === 'library' ? '常用内容库' : '提示词库';
     $('#main-content').innerHTML = storeDraft.loading ? '<div class="empty">正在读取工作空间…</div>' : '<div class="empty"><h2>暂时无法打开工作空间</h2><p>请检查本地服务和数据文件后重试。</p><button class="button" data-action="load">重新加载工作空间</button></div>';
@@ -621,17 +600,13 @@ function restoreEditorPosition(item, mode) {
   };
 }
 
-function editorToolbar(mode, { guide = false } = {}) {
-  const tabs = guide
-    ? [['edit', 'guide-edit', '编辑'], ['preview', 'guide-preview', '预览']]
-    : [['edit', 'view-edit', '编辑'], ['preview', 'preview', '预览'], ['json', 'view-json', 'JSON']];
+function editorToolbar(mode) {
+  const tabs = [['edit', 'view-edit', '编辑'], ['preview', 'preview', '预览'], ['json', 'view-json', 'JSON']];
   const buttons = tabs.map(([key, action, label]) =>
     `<button data-action="${action}" class="${mode === key ? 'active' : ''}">${label}</button>`
   ).join('');
   const copyLabel = { edit: '复制提示词', preview: '复制完整提示词', json: '复制 JSON' };
-  const actions = guide
-    ? `<div class="guide-actions"><button class="button" data-action="download-guide">下载指南</button><button class="button" data-action="copy-guide">${icon('copy')}复制正文</button></div>`
-    : `<button class="button button-compact" data-action="copy">${icon('copy')}${copyLabel[mode]}</button>`;
+  const actions = `<button class="button button-compact" data-action="copy">${icon('copy')}${copyLabel[mode]}</button>`;
   return `<div class="editor-toolbar"><div class="segmented">${buttons}</div>${actions}</div>`;
 }
 
@@ -648,17 +623,6 @@ function renderPromptBody() {
     renderPreview();
   }
   renderVariables();
-}
-
-function renderGuide() {
-  $('#breadcrumb').textContent = '使用指南';
-  if (!guideDraft.loaded) {
-    $('#main-content').innerHTML = guideDraft.loading
-      ? '<div class="empty">正在读取使用指南…</div>'
-      : '<div class="empty"><h2>暂时无法打开使用指南</h2><p>请检查指南数据及本地服务后重试。</p><button class="button" data-action="load-guide">重新加载指南</button></div>';
-    return;
-  }
-  $('#main-content').innerHTML = `<section class="prompt-workspace guide-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('document')}使用指南</strong><span>工作台指南 · 独立文档</span></div>${editorToolbar(guideView, { guide: true })}${guideView === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="guide-content" aria-label="使用指南正文" placeholder="使用 Markdown 维护 AI 场景使用指南。">${escape(guideDraft.content)}</textarea>` : `<article class="markdown-preview" aria-label="使用指南预览">${renderMarkdown(guideDraft.content) || '<p class="field-hint">指南暂无内容，点击“编辑”开始维护。</p>'}</article>`}<div class="editor-bottom"><span><span id="guide-char-count">${guideDraft.content.length}</span> 字符</span><span>自动保存到本地工作台</span></div></section></section>`;
 }
 
 function variableNames() {
@@ -827,7 +791,7 @@ function openModal(html, submit, label = '保存', danger = false) {
 
 function renderLibrary() {
   $('#breadcrumb').textContent = '常用内容库';
-  $('#main-content').innerHTML = `<section class="prompt-workspace library-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('copy')}常用内容库</strong><button class="button primary" data-action="new-common-content">${icon('plus')}新增内容</button></div><div class="library-toolbar"><p class="field-hint">保存文件名或多行文本，在任意提示词的变量中选择填入。</p><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-search" class="search-field library-search" type="search" aria-label="搜索常用内容" placeholder="搜索名称或正文" value="${escape(commonSearch)}"></div><div id="common-list" class="common-list"></div></section></section>`;
+  $('#main-content').innerHTML = `<section class="prompt-workspace library-workspace"><section class="editor-card"><div class="library-heading"><strong>${icon('copy')}常用内容库</strong><button class="button primary" data-action="new-common-content">${icon('plus')}新增内容</button></div><div class="library-toolbar"><p class="field-hint">保存文件名或多行文本，在任意提示词的变量中选择填入。</p><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-search" class="search-field library-search" type="search" aria-label="搜索常用内容" placeholder="搜索名称或正文" value="${escape(commonSearch)}"></div><div id="common-list" class="common-list"></div></section></section>`;
   renderCommonList();
 }
 
@@ -1164,14 +1128,8 @@ async function copy(text) {
 }
 
 const actions = {
-  'open-guide': () => { workspaceView = 'guide'; render(); },
   'open-library': () => { workspaceView = 'library'; render(); },
   'new-common-content': () => editCommonContent(),
-  'load-guide': () => loadResource(guideDraft),
-  'guide-edit': () => { guideView = 'edit'; render(); },
-  'guide-preview': () => { guideView = 'preview'; render(); },
-  'copy-guide': () => copy(guideDraft.content),
-  'download-guide': () => download(guideDraft.content, '使用指南.md', 'text/markdown;charset=utf-8'),
   'restore-variables': () => restoreVariables(),
   'clear-variables': () => {
     const current = prompt();
@@ -1197,12 +1155,9 @@ const actions = {
   preview: () => selectPromptView('preview'),
   export: exportData,
   import: () => $('#import-file').click(),
-  retry: () => Promise.all([save(), ...[storeDraft, guideDraft].filter((entry) => entry.failure && !entry.loaded).map(loadResource)]),
+  retry: () => storeDraft.loaded ? save() : load(),
   load,
-  reload: () => {
-    const conflicted = [storeDraft, guideDraft].filter((entry) => entry.conflict);
-    openModal('<h2>重新加载冲突的内容？</h2><p>冲突内容的未保存修改将被替换。请先导出提示词 JSON 或下载指南，再继续。</p>', () => Promise.all(conflicted.map(loadResource)), '重新加载');
-  },
+  reload: () => openModal('<h2>重新加载工作空间？</h2><p>未保存的修改将被替换。请先导出 JSON 保留草稿。</p>', load, '重新加载'),
 };
 
 document.addEventListener('click', (event) => {
@@ -1221,7 +1176,7 @@ document.addEventListener('click', (event) => {
   }
   if (button.dataset.action) {
     const action = button.dataset.action;
-    if (!data && !['load', 'cancel', 'open-guide', 'open-library', 'load-guide', 'guide-edit', 'guide-preview', 'copy-guide', 'download-guide', 'retry', 'reload'].includes(action)) return notify('工作空间尚未加载，请先重试');
+    if (!data && !['load', 'cancel', 'open-library', 'retry', 'reload'].includes(action)) return notify('工作空间尚未加载，请先重试');
     actions[action]?.();
   }
   if (button.dataset.nodeId && !button.hasAttribute('aria-expanded')) {
@@ -1230,7 +1185,6 @@ document.addEventListener('click', (event) => {
     view = preferredView;
     nodeId = button.dataset.nodeId;
     // 保留首次点击的名称元素，浏览器才能把第二次点击识别为双击。
-    $('#guide-entry').setAttribute('aria-current', 'false');
     $('#library-entry').setAttribute('aria-current', 'false');
     const active = $('.node-item.active');
     active?.classList.remove('active');
@@ -1246,11 +1200,6 @@ document.addEventListener('input', (event) => {
   if (event.target.id === 'search' && data) {
     $('#category-list').scrollTop = 0;
     renderSidebar();
-  }
-  if (event.target.id === 'guide-content') {
-    guideDraft.content = event.target.value;
-    $('#guide-char-count').textContent = guideDraft.content.length;
-    changed(false, guideDraft);
   }
   if (event.target.id === 'prompt-content') {
     const before = variableNames().join('\0');
@@ -1326,35 +1275,34 @@ document.addEventListener('keydown', (event) => {
   }
 });
 window.addEventListener('beforeunload', (event) => {
-  if (($('#dialog').open && hasModalChanges()) || [storeDraft, guideDraft].some((entry) => entry.dirty || entry.saving)) { event.preventDefault(); event.returnValue = ''; }
+  if (($('#dialog').open && hasModalChanges()) || storeDraft.dirty || storeDraft.saving) { event.preventDefault(); event.returnValue = ''; }
 });
 // 仅在自动更新时临时记录当前位置，不保存正文，也不改变手动刷新时的启动页。
 const resume = history.state?.workspaceReload;
 if (resume) {
   history.replaceState(null, '');
-  ({ workspaceView, nodeId, view, guideView, commonSearch } = resume);
+  ({ workspaceView, nodeId, view, commonSearch } = resume);
+  if (workspaceView !== 'library') workspaceView = 'prompts';
   $('#search').value = resume.search;
 }
 
 // 保存失败、弹窗填写或拖拽时暂缓更新。下次版本检查会再次询问。
 window.addEventListener('prompt-studio-reload', event => {
-  const busy = [storeDraft, guideDraft].some(entry => entry.dirty || entry.saving || entry.loading || entry.conflict);
+  const busy = storeDraft.dirty || storeDraft.saving || storeDraft.loading || storeDraft.conflict;
   if (busy || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
     event.preventDefault();
     return;
   }
   history.replaceState({ workspaceReload: {
-    workspaceView, nodeId, view, guideView, commonSearch, search: $('#search').value,
+    workspaceView, nodeId, view, commonSearch, search: $('#search').value,
   } }, '');
 });
 
 initSidebarResize();
 $('[data-action="new-category"]').innerHTML = icon('plus');
 $('#search-icon').innerHTML = icon('search');
-$('#guide-icon').innerHTML = icon('document');
 $('#library-icon').innerHTML = icon('copy');
 load();
-loadResource(guideDraft);
 
 // 鼠标按下时失焦，先保存数据，等点击结束后再更新布局，避免移走点击目标。
 function afterPointerClick(update) {
