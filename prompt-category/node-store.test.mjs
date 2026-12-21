@@ -101,3 +101,46 @@ test('the 10000-node capacity supports deep trees without recursive stack overfl
   assert.equal(nodeAncestors(nodes, 'n9999').length, 9999);
   assert.equal(subtreeIds(nodes, 'n0').size, 10000);
 });
+
+test('仅分组保留正文和变量，搜索不匹配隐藏正文，导入后仍关联下级', () => {
+  const store = fixture();
+  const root = store.prompts[0];
+  Object.assign(root, { isPrompt: false, content: '隐藏正文{{主题}}', variableValues: { 主题: '材料' } });
+  let nextId = 0;
+  const copied = copyImportedNodes(store.prompts, () => String(++nextId));
+  validateStore({ version: 3, prompts: copied });
+  assert.equal(copied[0].isPrompt, false);
+  assert.equal(copied[1].parentId, copied[0].id);
+  assert.equal(copied[0].content, root.content);
+  assert.deepEqual(copied[0].variableValues, root.variableValues);
+  assert.equal(nodeRows(copied, { search: '隐藏正文' }).rows.length, 0);
+  assert.deepEqual(ids(nodeRows(copied, { search: 'a1' }).rows), ['1', '2', '3']);
+});
+
+test('只有非叶子节点允许设为分组，旧数据默认可打开正文', () => {
+  const store = fixture();
+  validateStore(store);
+  store.prompts[0].isPrompt = 'false';
+  assert.throws(() => validateStore(store), /布尔值/);
+  store.prompts[0].isPrompt = true;
+  store.prompts[2].isPrompt = false;
+  assert.throws(() => validateStore(store), /子项/);
+});
+
+test('移动或删除最后一个子项才恢复提示词，移动分组保留类型', () => {
+  const store = fixture();
+  const [root, group] = store.prompts;
+  root.isPrompt = group.isPrompt = false;
+  group.content = '保留的提示词';
+  moveNode(store, 'a', { parentId: 'root' });
+  assert.equal(root.isPrompt, false);
+  moveNode(store, 'a', { parentId: 'other' });
+  assert.equal(root.isPrompt, false);
+  assert.equal(group.isPrompt, false);
+  removeNode(store, 'b');
+  assert.equal(root.isPrompt, undefined);
+  moveNode(store, 'a1', { parentId: 'root' });
+  assert.equal(group.isPrompt, undefined);
+  assert.equal(group.content, '保留的提示词');
+  validateStore(store);
+});

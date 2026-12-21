@@ -64,6 +64,7 @@ test('workspace guide persists separately, detects editor and window conflicts, 
     assert.deepEqual((await get('store')).data, data);
     assert.equal((await fetch(`${url}/data/guide.json`)).status, 404);
     assert.equal((await fetch(`${url}/markdown.mjs`)).status, 200);
+    assert.equal((await fetch(`${url}/preview.mjs`)).status, 200);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -89,7 +90,7 @@ test('JSON API persists hierarchy, serializes competing saves and protects rejec
     assert.equal(await readFile(dataFile, 'utf8'), legacy);
     assert.deepEqual(await readdir(directory), ['categories.json']);
     const data = { version: 3, categories: ['内容创作', '空分类'], categoryOrder: ['空分类', '', '内容创作'], prompts: [
-      { id: 'n2', name: '第二步先执行', description: '', color: 'blue', category: '内容创作', content: '中文跨字节保存：{{主题}} 🌱', variableValues: { 主题: '独立值一', 空值: '' }, previewVariableValues: { 主题: '预览值', 空值: '' }, variableHeights: { 主题: 240, 空值: 120 } },
+      { id: 'n2', isPrompt: false, name: '第二步先执行', description: '', color: 'blue', category: '内容创作', content: '中文跨字节保存：{{主题}} 🌱', variableValues: { 主题: '独立值一', 空值: '' }, previewVariableValues: { 主题: '预览值', 空值: '' }, variableHeights: { 主题: 240, 空值: 120 } },
       { id: 'n1', name: '第一步后执行', description: '', color: 'blue', content: '{{主题}}', variableValues: { 主题: '独立值二' }, variableHeights: { 主题: 320 } },
       { id: 'child-a', parentId: 'n2', name: '子提示词一', description: '', color: 'blue', category: '内容创作', content: '' },
       { id: 'child-b', parentId: 'n2', name: '子提示词二', description: '', color: 'blue', category: '内容创作', content: '' },

@@ -12,8 +12,10 @@ export function indexNodes(nodes) {
 }
 
 export function validateNodeHierarchy(nodes) {
-  const { byId } = indexNodes(nodes);
+  const { byId, children } = indexNodes(nodes);
   for (const node of nodes) {
+    if (node.isPrompt !== undefined && typeof node.isPrompt !== 'boolean') throw new Error('提示词节点标记必须为布尔值');
+    if (node.isPrompt === false && !children.has(node.id)) throw new Error('仅有子项的节点可以设为分组');
     if (node.parentId === undefined) continue;
     const parent = byId.get(node.parentId);
     if (!parent) throw new Error('父提示词不存在');
@@ -59,7 +61,7 @@ export function nodeAncestors(nodes, id, index = indexNodes(nodes)) {
 export function nodeRows(nodes, { search = '', collapsed = new Set() } = {}) {
   const index = indexNodes(nodes), visible = new Set(), matches = new Set();
   for (const node of nodes) {
-    if (!search || [node.name, categoryName(node), node.description, node.content].join(' ').toLocaleLowerCase().includes(search)) matches.add(node.id);
+    if (!search || [node.name, categoryName(node), node.description, node.isPrompt === false ? '' : node.content].join(' ').toLocaleLowerCase().includes(search)) matches.add(node.id);
   }
   for (const id of matches) {
     let current = index.byId.get(id);
@@ -80,6 +82,11 @@ export function nodeRows(nodes, { search = '', collapsed = new Set() } = {}) {
   return { rows, matches };
 }
 
+// 分组失去最后一个子项后，恢复原正文入口。移动和整树删除都走这里。
+function restoreLeaf(parent, index) {
+  if (parent?.isPrompt === false && index.children.get(parent.id)?.length === 1) delete parent.isPrompt;
+}
+
 // Move the whole branch atomically, including its category and sibling order.
 export function moveNode(store, id, { parentId, category, beforeId } = {}) {
   const index = indexNodes(store.prompts), item = index.byId.get(id);
@@ -96,6 +103,7 @@ export function moveNode(store, id, { parentId, category, beforeId } = {}) {
   const moving = original.filter((node) => branch.has(node.id));
   const position = before ? rest.indexOf(before) : rest.length;
   const changed = (item.parentId || null) !== (parentId || null) || categoryName(item) !== category;
+  if (item.parentId !== parentId) restoreLeaf(index.byId.get(item.parentId), index);
   if (parentId) item.parentId = parentId;
   else delete item.parentId;
   for (const node of moving) {
@@ -107,7 +115,9 @@ export function moveNode(store, id, { parentId, category, beforeId } = {}) {
 }
 
 export function removeNode(store, id) {
-  const removed = subtreeIds(store.prompts, id);
+  const index = indexNodes(store.prompts);
+  const removed = subtreeIds(store.prompts, id, index);
+  restoreLeaf(index.byId.get(index.byId.get(id)?.parentId), index);
   store.prompts = store.prompts.filter((node) => !removed.has(node.id));
   return removed;
 }

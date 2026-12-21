@@ -1,4 +1,5 @@
 import { validateStore, migrateStore } from '/schema.mjs';
+import { previewRows, selectedPreviewText, templateVariables } from '/preview.mjs';
 import { renderMarkdown } from '/markdown.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
@@ -8,7 +9,6 @@ const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const paths = {
   document: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>',
-  node: '<rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/><path d="M9 6h6a3 3 0 0 1 3 3v6M6 9v6a3 3 0 0 0 3 3h6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   edit: '<path d="m14 5 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14v6Z"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>',
@@ -92,10 +92,18 @@ let modalSubmit = null;
 const prompt = () => data?.prompts.find((item) => item.id === nodeId);
 
 function ensureSelection() {
-  if (data && !prompt()) {
-    nodeId = data.prompts[0]?.id;
-    view = preferredView;
+  if (!data) return;
+  const current = prompt();
+  if (current && current.isPrompt !== false) return;
+  // 当前节点改为分组、导入或删除后，沿树顺序打开首个可用的下级。
+  let next = current || data.prompts[0];
+  if (next?.isPrompt === false) {
+    const { children } = indexNodes(data.prompts);
+    while (next?.isPrompt === false) next = children.get(next.id)?.[0];
+    if (next && workspaceView === 'prompts') revealNode(next.id);
   }
+  nodeId = next?.id;
+  view = preferredView;
 }
 
 function notify(message) {
@@ -210,6 +218,7 @@ function setBranchClosed(button, row, closed) {
   if (closed) collapsedNodes.add(id);
   else collapsedNodes.delete(id);
   button.setAttribute('aria-expanded', String(!closed));
+  row.querySelector('.node-select[aria-expanded]')?.setAttribute('aria-expanded', String(!closed));
   button.setAttribute('aria-label', `${closed ? '展开' : '收起'}子提示词：${row.querySelector('strong').textContent}`);
 }
 
@@ -258,15 +267,17 @@ function renderPromptRow({ entry, depth, childCount, matched }, search, hidden) 
   const name = escape(entry.name);
   const active = workspaceView === 'prompts' && entry.id === nodeId;
   const expanded = Boolean(search) || !collapsedNodes.has(entry.id);
+  const groupOnly = entry.isPrompt === false;
+  const selection = groupOnly ? `aria-expanded="${expanded}"` : `aria-current="${active ? 'page' : 'false'}"`;
   const toggle = childCount
     ? `<button class="node-toggle" aria-label="${expanded ? '收起' : '展开'}子提示词：${name}" aria-expanded="${expanded}">${icon('right')}</button>`
     : '<span class="node-toggle-spacer" aria-hidden="true"></span>';
-  const count = childCount ? `<small aria-label="${childCount} 条子提示词">${childCount}</small>` : '';
+  const count = childCount ? `<small aria-label="${groupOnly ? '分组，' : ''}${childCount} 条子提示词">${childCount}</small>` : '';
+  const clickHint = groupOnly ? '点击展开或收起' : '点击打开正文';
   return `<div class="node-item node-depth-${Math.min(depth, 4)} ${active ? 'active' : ''} ${search && !matched ? 'search-ancestor' : ''}"
     data-depth="${depth}" ${hidden ? 'hidden' : ''} data-node-id="${key}">
     ${toggle}
-    <button class="node-select" data-node-id="${key}" title="${name}（第 ${depth + 1} 层）· 双击重命名" aria-current="${active ? 'page' : 'false'}">
-      <span class="node-icon ${entry.color}">${icon('node')}</span>
+    <button class="node-select" data-node-id="${key}" title="${name}（第 ${depth + 1} 层）· ${clickHint}，双击重命名" ${selection}>
       <span class="node-copy"><strong>${name}</strong>${count}</span>
     </button>
     ${rowMoreButton(name)}
@@ -361,11 +372,11 @@ function renderSidebar() {
     else if (button.dataset.action === 'sidebar-new-child') createNode(categoryName(item), item);
     else editNode(item);
   }));
-  list.querySelectorAll('.node-toggle').forEach((button) => button.addEventListener('click', () => {
+  list.querySelectorAll('.node-toggle, .node-select[aria-expanded]').forEach(button => button.addEventListener('click', () => {
     if (search) return notify('清空搜索后可折叠提示词');
     const row = button.closest('.node-item');
     const closing = !collapsedNodes.has(row.dataset.nodeId);
-    setBranchClosed(button, row, closing);
+    setBranchClosed(row.querySelector('.node-toggle'), row, closing);
     // 行按深度优先排列。遇到已折叠的下级，保留它自己的折叠状态。
     const depth = Number(row.dataset.depth);
     let hiddenBelow = closing ? depth : Infinity;
@@ -562,9 +573,13 @@ function updateBreadcrumb() {
 function render({ keepSidebar = false } = {}) {
   rememberEditorPosition?.();
   rememberEditorPosition = null;
+  ensureSelection();
+  if (workspaceView !== 'prompts' || view !== 'preview' || previewOwner !== prompt()) {
+    previewGroups = [];
+    previewOwner = null;
+  }
   editorResizeObserver?.disconnect();
   variableResizeObserver?.disconnect();
-  ensureSelection();
   if (!keepSidebar) renderSidebar();
   if (workspaceView === 'guide') { renderGuide(); return; }
   if (!data) {
@@ -606,9 +621,32 @@ function restoreEditorPosition(item, mode) {
   };
 }
 
+function editorToolbar(mode, { guide = false } = {}) {
+  const tabs = guide
+    ? [['edit', 'guide-edit', '编辑'], ['preview', 'guide-preview', '预览']]
+    : [['edit', 'view-edit', '编辑'], ['preview', 'preview', '预览'], ['json', 'view-json', 'JSON']];
+  const buttons = tabs.map(([key, action, label]) =>
+    `<button data-action="${action}" class="${mode === key ? 'active' : ''}">${label}</button>`
+  ).join('');
+  const copyLabel = { edit: '复制提示词', preview: '复制完整提示词', json: '复制 JSON' };
+  const actions = guide
+    ? `<div class="guide-actions"><button class="button" data-action="download-guide">下载指南</button><button class="button" data-action="copy-guide">${icon('copy')}复制正文</button></div>`
+    : `<button class="button button-compact" data-action="copy">${icon('copy')}${copyLabel[mode]}</button>`;
+  return `<div class="editor-toolbar"><div class="segmented">${buttons}</div>${actions}</div>`;
+}
+
 function renderPromptBody() {
   const p = prompt();
-  $('.editor-card').innerHTML = `<div class="editor-toolbar"><div class="segmented"><button data-action="view-edit" class="${view === 'edit' ? 'active' : ''}">编辑</button><button data-action="preview" class="${view === 'preview' ? 'active' : ''}">预览</button><button data-action="view-json" class="${view === 'json' ? 'active' : ''}">JSON</button></div><button class="button" data-action="copy">${icon('copy')}${view === 'json' ? '复制 JSON' : view === 'preview' ? '复制完整提示词' : '复制提示词'}</button></div>${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下提示词正文。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? resolvedPrompt() : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>`;
+  $('.editor-card').innerHTML = `${editorToolbar(view)}${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下提示词正文。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? '' : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>`;
+  if (view === 'preview') {
+    previewOwner = p;
+    $('.editor-bottom').innerHTML = '<span id="line-count" aria-live="polite"></span><button class="quiet quiet-inline" id="restore-lines">全部选中</button>';
+    $('#restore-lines').onclick = () => {
+      previewGroups = [];
+      renderPreview();
+    };
+    renderPreview();
+  }
   renderVariables();
 }
 
@@ -620,11 +658,11 @@ function renderGuide() {
       : '<div class="empty"><h2>暂时无法打开使用指南</h2><p>请检查指南数据及本地服务后重试。</p><button class="button" data-action="load-guide">重新加载指南</button></div>';
     return;
   }
-  $('#main-content').innerHTML = `<section class="prompt-workspace guide-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('document')}使用指南</strong><span>工作台指南 · 独立文档</span></div><div class="editor-toolbar"><div class="segmented"><button data-action="guide-edit" class="${guideView === 'edit' ? 'active' : ''}">编辑</button><button data-action="guide-preview" class="${guideView === 'preview' ? 'active' : ''}">预览</button></div><div class="guide-actions"><button class="button" data-action="download-guide">下载指南</button><button class="button" data-action="copy-guide">${icon('copy')}复制正文</button></div></div>${guideView === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="guide-content" aria-label="使用指南正文" placeholder="使用 Markdown 维护 AI 场景使用指南。">${escape(guideDraft.content)}</textarea>` : `<article class="markdown-preview" aria-label="使用指南预览">${renderMarkdown(guideDraft.content) || '<p class="field-hint">指南暂无内容，点击“编辑”开始维护。</p>'}</article>`}<div class="editor-bottom"><span><span id="guide-char-count">${guideDraft.content.length}</span> 字符</span><span>自动保存到本地工作台</span></div></section></section>`;
+  $('#main-content').innerHTML = `<section class="prompt-workspace guide-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('document')}使用指南</strong><span>工作台指南 · 独立文档</span></div>${editorToolbar(guideView, { guide: true })}${guideView === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="guide-content" aria-label="使用指南正文" placeholder="使用 Markdown 维护 AI 场景使用指南。">${escape(guideDraft.content)}</textarea>` : `<article class="markdown-preview" aria-label="使用指南预览">${renderMarkdown(guideDraft.content) || '<p class="field-hint">指南暂无内容，点击“编辑”开始维护。</p>'}</article>`}<div class="editor-bottom"><span><span id="guide-char-count">${guideDraft.content.length}</span> 字符</span><span>自动保存到本地工作台</span></div></section></section>`;
 }
 
 function variableNames() {
-  return [...new Set([...(prompt()?.content || '').matchAll(/\{\{\s*([^{}\n]+?)\s*\}\}/g)].map((match) => match[1]))];
+  return templateVariables(prompt()?.content || '');
 }
 
 // JSON 视图沿用编辑值。预览只保存改过的变量，显式空串也要覆盖编辑值。
@@ -666,7 +704,8 @@ function variablesChanged(owner, name) {
       if (field.value !== value) field.value = value;
     }
     syncVariableActions(owner, name);
-    if (view !== 'edit' && $('#resolved-preview')) $('#resolved-preview').textContent = view === 'preview' ? resolvedPrompt() : JSON.stringify(owner, null, 2);
+    if (view === 'preview') renderPreview();
+    if (view === 'json') $('#resolved-preview').textContent = JSON.stringify(owner, null, 2);
   }
   changed(false);
 }
@@ -690,7 +729,7 @@ function renderVariables() {
   variableResizeObserver?.disconnect();
   const names = variableNames();
   const showSingleRestore = view === 'preview' && names.length > 1;
-  $('#variables').innerHTML = names.length ? names.map((name, index) => `<div class="variable"><div class="variable-heading"><label for="variable-${index}">{{${escape(name)}}}</label><div class="variable-actions"><button type="button" class="quiet" data-pick-variable="${escape(name)}" aria-label="为变量 ${escape(name)} 选择常用内容">选择常用内容</button>${showSingleRestore ? `<button type="button" class="quiet" data-restore-variable="${escape(name)}" aria-label="恢复变量 ${escape(name)} 的默认值">恢复默认值</button>` : ''}</div></div><textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="variable-${index}" rows="4" maxlength="100000" data-variable="${escape(name)}" aria-label="变量 ${escape(name)}" placeholder="输入${escape(name)}">${escape(variableValue(name))}</textarea></div>`).join('') : '<p>正文中的 <code>{{变量名}}</code> 会自动显示在这里。</p>';
+  $('#variables').innerHTML = names.length ? names.map((name, index) => `<div class="variable"><div class="variable-heading"><label for="variable-${index}">{{${escape(name)}}}</label><div class="variable-actions"><button type="button" class="quiet quiet-field" data-pick-variable="${escape(name)}" aria-label="为变量 ${escape(name)} 选择常用内容">选择常用内容</button>${showSingleRestore ? `<button type="button" class="quiet quiet-field" data-restore-variable="${escape(name)}" aria-label="恢复变量 ${escape(name)} 的默认值">恢复默认值</button>` : ''}</div></div><textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="variable-${index}" rows="4" maxlength="100000" data-variable="${escape(name)}" aria-label="变量 ${escape(name)}" placeholder="输入${escape(name)}">${escape(variableValue(name))}</textarea></div>`).join('') : '<p>正文中的 <code>{{变量名}}</code> 会自动显示在这里。</p>';
   const owner = prompt();
   syncVariableActions(owner);
   const heights = new WeakMap();
@@ -714,13 +753,38 @@ function renderVariables() {
   });
 }
 
-// 预览保留未填标记，复制时只处理模板里的占位符，避免误删变量值中的同形文本。
-function resolvedPrompt({ forCopy = false } = {}) {
-  return (prompt()?.content || '').replace(/\{\{\s*([^{}\n]+?)\s*\}\}/g, (match, name) => {
-    const value = variableValue(name);
-    if (forCopy) return value.trim() ? value : '';
-    return value || match;
-  });
+let previewOwner;
+let previewGroups = [];
+
+function renderPreview() {
+  const preview = $('#resolved-preview');
+  const owner = prompt();
+  previewGroups = previewRows(owner.content, name => variableValue(name, owner), previewGroups);
+  const lines = previewGroups.flat();
+  let total = 0;
+  let excluded = 0;
+  preview.innerHTML = lines.map((line, index) => {
+    if (!line.selectable) return '<span class="preview-gap" aria-hidden="true"></span>';
+    total++;
+    if (line.excluded) excluded++;
+    return `<label class="preview-line"><input type="checkbox" data-line="${index}" aria-label="复制第 ${total} 行" ${line.excluded ? '' : 'checked'}><span>${escape(line.text)}</span></label>`;
+  }).join('');
+
+  const updateSelection = () => {
+    const count = total - excluded;
+    $('#line-count').textContent = `已选 ${count} / ${total} 行`;
+    $('#restore-lines').disabled = !excluded;
+    const button = $('[data-action="copy"]');
+    button.disabled = !count;
+    button.innerHTML = icon('copy') + (excluded ? '复制选中行' : '复制完整提示词');
+  };
+  preview.onchange = ({ target }) => {
+    const line = lines[target.dataset.line];
+    line.excluded = !target.checked;
+    excluded += line.excluded ? 1 : -1;
+    updateSelection();
+  };
+  updateSelection();
 }
 
 let originalForm;
@@ -763,7 +827,7 @@ function openModal(html, submit, label = '保存', danger = false) {
 
 function renderLibrary() {
   $('#breadcrumb').textContent = '常用内容库';
-  $('#main-content').innerHTML = `<section class="prompt-workspace library-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('copy')}常用内容库</strong><button class="button primary" data-action="new-common-content">${icon('plus')}新增内容</button></div><div class="library-toolbar"><p class="field-hint">保存文件名或多行文本，在任意提示词的变量中选择填入。</p><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-search" class="library-search" type="search" aria-label="搜索常用内容" placeholder="搜索名称或正文" value="${escape(commonSearch)}"></div><div id="common-list" class="common-list"></div></section></section>`;
+  $('#main-content').innerHTML = `<section class="prompt-workspace library-workspace"><section class="editor-card"><div class="guide-heading"><strong>${icon('copy')}常用内容库</strong><button class="button primary" data-action="new-common-content">${icon('plus')}新增内容</button></div><div class="library-toolbar"><p class="field-hint">保存文件名或多行文本，在任意提示词的变量中选择填入。</p><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-search" class="search-field library-search" type="search" aria-label="搜索常用内容" placeholder="搜索名称或正文" value="${escape(commonSearch)}"></div><div id="common-list" class="common-list"></div></section></section>`;
   renderCommonList();
 }
 
@@ -1015,8 +1079,14 @@ function createNode(category = workspaceView === 'prompts' ? prompt()?.category 
 function editNode(source) {
   const excluded = subtreeIds(data.prompts, source.id);
   const parentOptions = nodeRows(data.prompts).rows.filter(({ entry }) => !excluded.has(entry.id));
+  const typeField = excluded.size > 1 ? `
+    <label>节点类型<select name="nodeType">
+      <option value="prompt">提示词（点击打开正文）</option>
+      <option value="group" ${source.isPrompt === false ? 'selected' : ''}>仅分组（点击展开或收起）</option>
+    </select></label>
+    <p class="field-hint">仅分组时保留正文和变量。没有子项后自动恢复为提示词。</p>` : '';
   const locationFields = `<label>描述<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="description" maxlength="2000">${escape(source.description || '')}</textarea></label><label>上级提示词<select name="parentId"><option value="">无（分类下的顶层提示词）</option>${parentOptions.map(({ entry, depth }) => `<option value="${escape(entry.id)}" ${source.parentId === entry.id ? 'selected' : ''}>${escape(categoryName(entry) || '未分类')} / ${'　'.repeat(Math.min(depth, 8))}${escape(entry.name)}</option>`).join('')}</select></label><label>分类<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="category" list="category-options" maxlength="120" value="${escape(categoryName(source))}" placeholder="选择已有分类或输入新分类"></label><datalist id="category-options">${categories().map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist><p class="field-hint">子提示词沿用上级提示词所在的分类；顶层提示词可填写新分类或留空。</p><label>位置<select name="beforeId"></select></label>`;
-  openModal(`<h2>编辑提示词</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${locationFields}`, (form) => {
+  openModal(`<h2>编辑提示词</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${typeField}${locationFields}`, (form) => {
     const name = form.get('name').trim();
     if (!name) throw new Error('请输入名称');
     const parentId = form.get('parentId') || undefined;
@@ -1025,6 +1095,8 @@ function editNode(source) {
     const nextCategories = [...new Set([...categories(), ...(category ? [category] : [])])];
     if (nextCategories.length > 1000) throw new Error('分类数量超过上限');
     moveNode(data, source.id, { parentId, category, beforeId: form.get('beforeId') || undefined });
+    if (form.get('nodeType') === 'group') source.isPrompt = false;
+    else delete source.isPrompt;
     source.name = name;
     source.description = form.get('description').trim();
     data.categories = nextCategories;
@@ -1121,7 +1193,7 @@ const actions = {
   'view-edit': () => selectPromptView('edit'),
   'view-json': () => { view = 'json'; render({ keepSidebar: true }); },
   cancel: cancelModal,
-  copy: () => copy(view === 'json' ? JSON.stringify(prompt(), null, 2) : view === 'preview' ? resolvedPrompt({ forCopy: true }) : prompt().content),
+  copy: () => copy(view === 'json' ? JSON.stringify(prompt(), null, 2) : view === 'preview' ? selectedPreviewText(previewGroups) : prompt().content),
   preview: () => selectPromptView('preview'),
   export: exportData,
   import: () => $('#import-file').click(),
@@ -1152,7 +1224,7 @@ document.addEventListener('click', (event) => {
     if (!data && !['load', 'cancel', 'open-guide', 'open-library', 'load-guide', 'guide-edit', 'guide-preview', 'copy-guide', 'download-guide', 'retry', 'reload'].includes(action)) return notify('工作空间尚未加载，请先重试');
     actions[action]?.();
   }
-  if (button.dataset.nodeId) {
+  if (button.dataset.nodeId && !button.hasAttribute('aria-expanded')) {
     if (workspaceView === 'prompts' && nodeId === button.dataset.nodeId && !$('#search').value.trim()) return;
     workspaceView = 'prompts';
     view = preferredView;
@@ -1416,105 +1488,101 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore 
 }
 
 
-function initSidebarResize() {
-  const workspace = document.querySelector('.workspace');
-  const divider = $('#sidebar-divider');
-  let preferred = 240;
-  try { const saved = Number(localStorage.getItem('prompt-category-sidebar-width')); if (saved >= 180 && saved <= 480) preferred = saved; } catch {}
-  const maximum = () => Math.max(180, Math.min(480, window.innerWidth - 360));
-  const apply = () => {
-    const width = Math.min(preferred, maximum());
-    workspace.style.setProperty('--sidebar-width', `${width}px`);
-    divider.setAttribute('aria-valuemin', '180');
-    divider.setAttribute('aria-valuemax', String(maximum()));
-    divider.setAttribute('aria-valuenow', String(Math.round(width)));
-  };
-  const persist = () => { try { localStorage.setItem('prompt-category-sidebar-width', String(preferred)); } catch {} };
-  let drag;
-  divider.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+// 两个分隔条共享输入与存储逻辑。只在用户操作时修改偏好，窗口缩小时仅限制显示值。
+function bindDivider(divider, { key, initial, min, max, step, measure, paint }) {
+  let preferred = initial;
+  try {
+    const saved = Number(localStorage.getItem(key));
+    if (saved >= min && saved <= max) preferred = saved;
+  } catch { /* 禁用本地存储时使用默认尺寸。 */ }
+
+  let range, current, drag;
+  const clamp = value => Math.max(range.lower, Math.min(range.upper, value));
+  function apply() {
+    range = measure();
+    if (!range) return;
+    current = clamp(preferred);
+    paint(current);
+    divider.setAttribute('aria-valuemin', Math.round(range.lower));
+    divider.setAttribute('aria-valuemax', Math.round(range.upper));
+    divider.setAttribute('aria-valuenow', Math.round(current));
+  }
+  function persist() {
+    try { localStorage.setItem(key, String(preferred)); }
+    catch { /* 当前窗口仍可调整尺寸。 */ }
+  }
+  divider.addEventListener('pointerdown', event => {
+    if (!range || drag || event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
-    drag = { x: event.clientX, width: document.querySelector('.sidebar').getBoundingClientRect().width };
+    drag = { id: event.pointerId, x: event.clientX, value: current };
     divider.setPointerCapture(event.pointerId);
     divider.classList.add('dragging');
   });
-  divider.addEventListener('pointermove', (event) => {
-    if (!drag || !divider.hasPointerCapture(event.pointerId)) return;
-    preferred = Math.max(180, Math.min(maximum(), drag.width + event.clientX - drag.x));
+  divider.addEventListener('pointermove', event => {
+    if (!range || drag?.id !== event.pointerId || !divider.hasPointerCapture(event.pointerId)) return;
+    preferred = clamp(drag.value + (event.clientX - drag.x) * range.unitsPerPixel);
     apply();
   });
-  const end = () => { drag = null; divider.classList.remove('dragging'); persist(); };
-  divider.addEventListener('pointerup', end);
-  divider.addEventListener('pointercancel', end);
-  divider.addEventListener('lostpointercapture', end);
-  divider.addEventListener('dblclick', () => { preferred = 240; apply(); persist(); });
-  divider.addEventListener('keydown', (event) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const width = Number(divider.getAttribute('aria-valuenow'));
-    preferred = event.key === 'Home' ? 180 : event.key === 'End' ? maximum() : Math.max(180, Math.min(maximum(), width + (event.key === 'ArrowLeft' ? -10 : 10)));
-    apply(); persist();
-  });
-  window.addEventListener('resize', apply);
-  apply();
-}
-
-
-// Resize only the columns, keeping the active editor and its selection intact.
-function initEditorResize() {
-  const layout = $('.editor-layout'), divider = $('#editor-divider');
-  let ratio = 72;
-  try { const saved = Number(localStorage.getItem('prompt-category-editor-ratio')); if (saved >= 35 && saved <= 85) ratio = saved; } catch {}
-  // 保留用户偏好，窗口变窄时只约束本次显示比例。
-  const editorMin = 300, variablesMin = 240, dividerWidth = 12;
-  let lower, upper, current;
-  const clamp = value => Math.max(lower, Math.min(upper, value));
-  const apply = () => {
-    const stacked = layout.clientWidth < editorMin + variablesMin + dividerWidth;
-    layout.classList.toggle('stacked', stacked);
-    if (stacked) {
-      layout.style.removeProperty('grid-template-columns');
-      return;
-    }
-    const width = layout.clientWidth - dividerWidth;
-    lower = Math.max(35, editorMin / width * 100);
-    upper = Math.min(85, 100 - variablesMin / width * 100);
-    current = clamp(ratio);
-    layout.style.gridTemplateColumns = `minmax(0, ${current}fr) ${dividerWidth}px minmax(0, ${100 - current}fr)`;
-    divider.setAttribute('aria-valuemin', String(Math.round(lower)));
-    divider.setAttribute('aria-valuemax', String(Math.round(upper)));
-    divider.setAttribute('aria-valuenow', String(Math.round(current)));
-  };
-  const persist = () => { try { localStorage.setItem('prompt-category-editor-ratio', String(ratio)); } catch {} };
-  apply();
-  editorResizeObserver = new ResizeObserver(apply);
-  editorResizeObserver.observe(layout);
-  divider.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    divider.setPointerCapture(event.pointerId);
-    divider.classList.add('dragging');
-  });
-  divider.addEventListener('pointermove', (event) => {
-    if (!divider.hasPointerCapture(event.pointerId)) return;
-    const bounds = layout.getBoundingClientRect();
-    if (!divider.offsetWidth) return;
-    ratio = clamp((event.clientX - bounds.left - dividerWidth / 2) / (bounds.width - dividerWidth) * 100);
-    apply();
-  });
-  const finish = (event) => {
-    if (divider.hasPointerCapture(event.pointerId)) divider.releasePointerCapture(event.pointerId);
+  function finish(event) {
+    if (drag?.id !== event.pointerId) return;
+    drag = null;
     divider.classList.remove('dragging');
     persist();
-  };
-  divider.addEventListener('pointerup', finish);
-  divider.addEventListener('pointercancel', finish);
-  divider.addEventListener('lostpointercapture', () => { divider.classList.remove('dragging'); persist(); });
-  divider.addEventListener('dblclick', () => { ratio = 72; apply(); persist(); });
-  divider.addEventListener('keydown', (event) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    ratio = event.key === 'Home' ? lower : event.key === 'End' ? upper : clamp(current + (event.key === 'ArrowRight' ? 2 : -2));
-    apply(); persist();
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    divider.addEventListener(type, finish);
+  }
+  divider.addEventListener('dblclick', () => {
+    preferred = initial;
+    apply();
+    persist();
   });
+  divider.addEventListener('keydown', event => {
+    if (!range || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === 'Home') preferred = range.lower;
+    else if (event.key === 'End') preferred = range.upper;
+    else preferred = clamp(current + (event.key === 'ArrowRight' ? step : -step));
+    apply();
+    persist();
+  });
+  apply();
+  return apply;
+}
+
+function initSidebarResize() {
+  const workspace = $('.workspace');
+  const apply = bindDivider($('#sidebar-divider'), {
+    key: 'prompt-category-sidebar-width', initial: 240, min: 180, max: 480, step: 10,
+    measure: () => ({ lower: 180, upper: Math.max(180, Math.min(480, window.innerWidth - 360)), unitsPerPixel: 1 }),
+    paint: width => workspace.style.setProperty('--sidebar-width', `${width}px`),
+  });
+  window.addEventListener('resize', apply);
+}
+
+function initEditorResize() {
+  const layout = $('.editor-layout');
+  const editorMin = 300, variablesMin = 240, dividerWidth = 12;
+  const apply = bindDivider($('#editor-divider'), {
+    key: 'prompt-category-editor-ratio', initial: 72, min: 35, max: 85, step: 2,
+    measure() {
+      const width = layout.clientWidth - dividerWidth;
+      const stacked = width < editorMin + variablesMin;
+      layout.classList.toggle('stacked', stacked);
+      if (stacked) {
+        layout.style.removeProperty('grid-template-columns');
+        return null;
+      }
+      return {
+        lower: Math.max(35, editorMin / width * 100),
+        upper: Math.min(85, 100 - variablesMin / width * 100),
+        unitsPerPixel: 100 / width,
+      };
+    },
+    paint(ratio) {
+      layout.style.gridTemplateColumns = `minmax(0, ${ratio}fr) ${dividerWidth}px minmax(0, ${100 - ratio}fr)`;
+    },
+  });
+  editorResizeObserver = new ResizeObserver(apply);
+  editorResizeObserver.observe(layout);
 }

@@ -18,6 +18,7 @@ const assets = new Map([
   ['/node-store.mjs', ['node-store.mjs', 'text/javascript']],
   ['/common-content-store.mjs', ['common-content-store.mjs', 'text/javascript']],
   ['/schema.mjs', ['schema.mjs', 'text/javascript']],
+  ['/preview.mjs', ['public/preview.mjs', 'text/javascript']],
   ['/markdown.mjs', ['public/markdown.mjs', 'text/javascript']],
 ]);
 
@@ -106,11 +107,11 @@ export function createApp({ dataFile = join(root, 'data/categories.json'), guide
             ...(payload.data.categoryOrder !== undefined ? { categoryOrder: payload.data.categoryOrder } : {}),
             ...(payload.data.categories !== undefined ? { categories: payload.data.categories } : {}),
             ...(payload.data.commonContents !== undefined ? { commonContents: payload.data.commonContents.map(({ id, name, content }) => ({ id, name, content })) } : {}),
-            prompts: payload.data.prompts.map(({ id, name, description, color, category, parentId, content, variableValues, previewVariableValues, variableHeights }) => ({
+            prompts: payload.data.prompts.map(({ id, name, description, color, category, parentId, isPrompt, content, variableValues, previewVariableValues, variableHeights }) => ({
               id, name, description, color,
               ...(category !== undefined ? { category } : {}),
               ...(parentId !== undefined ? { parentId } : {}),
-              content, variableHeights, variableValues, previewVariableValues,
+              isPrompt, content, variableHeights, variableValues, previewVariableValues,
             })),
           };
           const text = JSON.stringify(clean, null, 2) + '\n';
