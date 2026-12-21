@@ -80,7 +80,7 @@ function validateRecords(data, legacy) {
     identity(node); text(node.description, 2000, '提示词描述');
     if (node.parentId !== undefined) text(node.parentId, 100, '父提示词标识', true);
     if (node.category !== undefined) text(node.category, 120, '分类');
-    if (!['blue', 'purple', 'green', 'orange'].includes(node.color)) throw new Error('提示词颜色不正确');
+    if ((legacy || node.color !== undefined) && !['blue', 'purple', 'green', 'orange'].includes(node.color)) throw new Error('提示词颜色不正确');
     if (!legacy && 'prompts' in node) throw new Error('每条提示词只能有一份正文');
     if (legacy && (!Array.isArray(node.prompts) || node.prompts.length > 100)) throw new Error(`提示词必须是数组且不超过 100 项`);
     for (const prompt of legacy ? node.prompts : [node]) {
@@ -120,7 +120,7 @@ function flattenStore(data) {
   const { nodes, categories, categoryOrder, commonContents } = data;
   const prompts = [];
   for (const group of nodes) {
-    const { description, color, category, parentId } = group;
+    const { description, category, parentId } = group;
     const entries = group.prompts.length ? group.prompts : [{ content: '' }];
     for (const [index, entry] of entries.entries()) {
       const { content, variableValues, previewVariableValues, variableHeights } = entry;
@@ -128,7 +128,7 @@ function flattenStore(data) {
         ? `${group.name} · ${entry.name}` : group.name;
       prompts.push({
         id: index ? entry.id : group.id, name: title.length <= 120 ? title : entry.name,
-        description, color, category, parentId, content, variableValues, previewVariableValues, variableHeights,
+        description, category, parentId, content, variableValues, previewVariableValues, variableHeights,
       });
     }
   }
@@ -136,7 +136,11 @@ function flattenStore(data) {
 }
 
 export function migrateStore(input) {
-  if (input?.version === 3) return validateStore(input);
+  if (input?.version === 3) {
+    validateStore(input);
+    if (!input.prompts.some(prompt => Object.hasOwn(prompt, 'color'))) return input;
+    return { ...input, prompts: input.prompts.map(({ color, ...prompt }) => prompt) };
+  }
   if (input?.version === 2) return flattenStore(input);
   validateLegacyStore(input);
   const categories = [], nodes = [];
@@ -147,4 +151,32 @@ export function migrateStore(input) {
     for (const node of legacyCategory.nodes) nodes.push({ ...node, category: name, color: legacyCategory.color, prompts: node.prompts.map((prompt) => ({ ...prompt })) });
   }
   return flattenStore({ version: 2, categories, categoryOrder: [...categories, ''], nodes });
+}
+
+// 读取时保留旧偏好供浏览器接收，保存和导出时只写工作空间字段。
+export function projectData({ categoryOrder, categories, commonContents, prompts }) {
+  return {
+    version: 3, categoryOrder, categories,
+    commonContents: commonContents?.map(({ id, name, content }) => ({ id, name, content })),
+    prompts: prompts.map(({ id, name, description, category, parentId, isPrompt, content, variableValues }) => ({
+      id, name, description, category, parentId, isPrompt, content, variableValues,
+    })),
+  };
+}
+
+// 仅处理旧版提示词自身的偏好字段，保留同名变量、旧版结构和恢复所需的颜色。
+export function legacyBackup(text) {
+  const source = JSON.parse(text);
+  const nodes = source.version === 1 ? source.flows.flatMap(flow => flow.nodes) : source.nodes;
+  let changed = false;
+  for (const node of nodes) {
+    for (const prompt of node.prompts) {
+      if ('previewVariableValues' in prompt || 'variableHeights' in prompt) {
+        delete prompt.previewVariableValues;
+        delete prompt.variableHeights;
+        changed = true;
+      }
+    }
+  }
+  return changed ? JSON.stringify(source, null, 2) + '\n' : text;
 }

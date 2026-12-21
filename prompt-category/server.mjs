@@ -3,7 +3,7 @@ import { readFile, writeFile, rename, mkdir, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { migrateStore, validateStore } from './schema.mjs';
+import { migrateStore, validateStore, projectData, legacyBackup } from './schema.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const maxBytes = 5 * 1024 * 1024;
@@ -45,7 +45,7 @@ export function createApp({ dataFile = join(root, 'data/categories.json') } = {}
     const result = { data: migrateStore(source), revision: revision(text) };
     // 只在首次覆盖旧格式时备份，读取和健康检查均不改动磁盘。
     if (beforeWrite && source.version !== 3) {
-      result.backup = { path: `${dataFile}.v${source.version}-${Date.now()}.bak`, text };
+      result.backup = { path: `${dataFile}.v${source.version}-${Date.now()}.bak`, text: legacyBackup(text) };
     }
     return result;
   };
@@ -89,20 +89,7 @@ export function createApp({ dataFile = join(root, 'data/categories.json') } = {}
             send(res, 409, { error: '文件已被其他窗口修改。请先导出当前草稿，再重新加载。' });
             return;
           }
-          // Normalize storage to the documented hierarchy; unknown import fields are ignored.
-          const clean = {
-            version: 3,
-            ...(payload.data.categoryOrder !== undefined ? { categoryOrder: payload.data.categoryOrder } : {}),
-            ...(payload.data.categories !== undefined ? { categories: payload.data.categories } : {}),
-            ...(payload.data.commonContents !== undefined ? { commonContents: payload.data.commonContents.map(({ id, name, content }) => ({ id, name, content })) } : {}),
-            prompts: payload.data.prompts.map(({ id, name, description, color, category, parentId, isPrompt, content, variableValues }) => ({
-              id, name, description, color,
-              ...(category !== undefined ? { category } : {}),
-              ...(parentId !== undefined ? { parentId } : {}),
-              isPrompt, content, variableValues,
-            })),
-          };
-          const text = JSON.stringify(clean, null, 2) + '\n';
+          const text = JSON.stringify(projectData(payload.data), null, 2) + '\n';
           await mkdir(dirname(dataFile), { recursive: true });
           if (current.backup) {
             await writeFile(current.backup.path, current.backup.text, { flag: 'wx', mode: 0o600 });

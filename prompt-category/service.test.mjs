@@ -99,7 +99,7 @@ test('service script lifecycle, PID protection, conflicts and graceful save', { 
     verifyLaunchd((await state()).pid);
 
     const current = await (await fetch(`http://127.0.0.1:${port}/api/store`)).json();
-    const saved = { version: 3, prompts: [{ id: 'saved', name: '停服期间完成保存', description: '', color: 'blue', content: '' }] };
+    const saved = { version: 3, prompts: [{ id: 'saved', name: '停服期间完成保存', description: '', content: '' }] };
     const body = JSON.stringify({ revision: current.revision, data: saved });
     const previousStops = (await readFile(join(directory, 'logs/server.log'), 'utf8')).split('正在停止').length;
     let request;

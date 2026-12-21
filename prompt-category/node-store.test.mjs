@@ -4,7 +4,7 @@ import { validateStore, migrateStore } from './schema.mjs';
 import { nodeRows, nodeAncestors, subtreeIds, moveNode, removeNode, copyImportedNodes } from './node-store.mjs';
 import { renameCategory, removeCategory } from './category-store.mjs';
 
-const node = (id, parentId, category = '开发') => ({ id, name: id, description: '', color: 'blue', category, ...(parentId ? { parentId } : {}), content: '' });
+const node = (id, parentId, category = '开发') => ({ id, name: id, description: '', category, ...(parentId ? { parentId } : {}), content: '' });
 const fixture = () => ({ version: 3, categories: ['开发', '内容'], prompts: [node('root'), node('a', 'root'), node('a1', 'a'), node('b', 'root'), node('other', undefined, '内容')] });
 const ids = (rows) => rows.map(({ entry }) => entry.id);
 

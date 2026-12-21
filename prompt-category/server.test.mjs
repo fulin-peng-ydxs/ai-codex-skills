@@ -56,6 +56,7 @@ test('JSON API persists hierarchy, serializes competing saves and protects rejec
     // 旧客户端仍可提交历史字段，但新文件和后续读取仅保留编辑值。
     const saved = await put(data, first.revision);
     for (const prompt of data.prompts) {
+      delete prompt.color;
       delete prompt.variableHeights;
       delete prompt.previewVariableValues;
     }

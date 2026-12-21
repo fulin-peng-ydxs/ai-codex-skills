@@ -1,4 +1,4 @@
-import { validateStore, migrateStore } from '/schema.mjs';
+import { validateStore, migrateStore, projectData } from '/schema.mjs';
 import { previewMemory, variablePreferences, previewRows, selectedPreviewText, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
@@ -1051,7 +1051,7 @@ function createNode(category = workspaceView === 'prompts' ? prompt()?.category 
     : group?.querySelector('.category-header');
   createSidebarEntry(parent ? '子提示词名称' : '提示词名称', anchor, name => {
     if (data.prompts.length >= 10000) throw new Error('最多支持 10000 条提示词');
-    const item = { id: id(), name, description: '', color: parent?.color || 'blue', content: '' };
+    const item = { id: id(), name, description: '', content: '' };
     if (category) item.category = category;
     if (parent) item.parentId = parent.id;
     data.prompts.push(item);
@@ -1137,7 +1137,7 @@ function deletePrompt(item) {
 
 function exportData() {
   if (!data) return notify('请先加载工作空间');
-  download(JSON.stringify(data, null, 2), `prompt-categories-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+  download(JSON.stringify(projectData(data), null, 2), `prompt-categories-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
   notify(storeDraft.dirty ? '已导出当前草稿' : '已导出全部分类、提示词与常用内容');
 }
 

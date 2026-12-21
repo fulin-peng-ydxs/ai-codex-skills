@@ -37,7 +37,6 @@
       "id": "678b1d29-ffb9-413c-b63f-0f425ba9023f",
       "name": "通用约束文件",
       "description": "按指定范围生成 AGENTS.md、README.md 等项目文档",
-      "color": "blue",
       "category": "配置环境",
       "content": "按照专项要求，生成这个项目的{{name}}文件",
       "variableValues": {
@@ -49,7 +48,6 @@
       "id": "cdc5cb82-89a9-4930-8f6d-ee8e08cf7f89",
       "name": "需求闭环与审查",
       "description": "",
-      "color": "green",
       "category": "开发任务",
       "content": ""
     },
@@ -57,7 +55,6 @@
       "id": "eb6b7b22-a2f1-4afe-bb0f-2006bc4c2812",
       "name": "开发方案与审查",
       "description": "",
-      "color": "green",
       "category": "开发任务",
       "content": ""
     },
@@ -65,7 +62,6 @@
       "id": "9014c855-c9ea-4317-8934-bca896e276e5",
       "name": "合规审查",
       "description": "",
-      "color": "blue",
       "category": "文档审查",
       "content": "对 {{target}} 进行文档的各维度深度审查：\n\n-内容是否为最新事实\n-内容是否合理、符合对应的专项规范要求\n-是否符合项目自身的规范要求"
     },
@@ -73,7 +69,6 @@
       "id": "9ec3cd3b-ff0e-4d63-8522-ce3232013f4a",
       "name": "编排审查",
       "description": "",
-      "color": "blue",
       "category": "文档审查",
       "content": "对 {{target}} 进行文档深度审查：\n\n-重点关注：文档内容职责错乱、规则重复冗余、表达啰嗦与流水作以及编排不合理等问题",
       "variableValues": {
@@ -86,7 +81,6 @@
       "id": "aa459018-a7f0-44f0-9ab8-f04a44fee34e",
       "name": "交叉审查",
       "description": "",
-      "color": "blue",
       "category": "通用审查",
       "content": "对{{target}} 进行各维度深度审查：\n\n-对应的改动是否合理，是否存在错改与漏改的地方\n-对应内容是否合理，是否存在错误与缺失的地方",
       "variableValues": {
@@ -97,7 +91,6 @@
       "id": "6661538b-9796-441e-a66f-ba44e5d76cde",
       "name": "审查修复",
       "description": "",
-      "color": "blue",
       "category": "通用审查",
       "content": "以下是另一AI提出的问题，你要进行各维度深度判断（后续反馈依旧重新按照此要求处理，不在重复同样的提示词）：\n\n-问题是否均真的存在、是否存在其他问题，只是它没有审查出来的【如存在，则按照最佳的修复方案修复（不能又引出新的额外问题）】\n-问题是否存在误判情况【如有，则最后给出对应的依据】\n\n问题如下：\n{{error}} ",
       "variableValues": {
@@ -108,7 +101,6 @@
       "id": "86bd3114-edab-42bf-a51d-d934daccd41b",
       "name": "修复审查",
       "description": "",
-      "color": "blue",
       "category": "通用审查",
       "content": "以下是另一AI对你审查出的问题的结果反馈，你要进行各维度深度判断（后续反馈依旧重新按照此要求处理，不在重复同样的提示词）：\n\n-认可的问题是否已经真的已经修复（已修复的问题集中简化输出，不再单个的详细输出）且没有引发新的问题\n-不认可的建议你是否采纳，不采纳则给出依据（如有）\n\n结果如下：\n{{result}} "
     },
@@ -116,7 +108,6 @@
       "id": "4fae3065-3159-4f6b-acba-abad9d7beea5",
       "name": "规范遵守审查",
       "description": "",
-      "color": "green",
       "category": "前端处理",
       "content": "对 {{range}}  的前端代码进行各维度深度审查：\n\n-重点关注：DESIGN.md 等前端规范是否正确、没有遵守前端的规范",
       "variableValues": {
@@ -127,7 +118,6 @@
       "id": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
       "name": "结果验收与报告",
       "description": "",
-      "color": "green",
       "category": "开发任务",
       "isPrompt": false,
       "content": ""
@@ -136,7 +126,6 @@
       "id": "1ee9fbe2-eed8-4050-aa6e-7e9b61aa03af",
       "name": "代码交叉验证",
       "description": "",
-      "color": "green",
       "category": "开发任务",
       "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
       "content": ""
@@ -145,7 +134,6 @@
       "id": "3e750cbd-6c86-4c91-99e6-36857ad05fb1",
       "name": "业务交叉审查",
       "description": "",
-      "color": "green",
       "category": "开发任务",
       "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
       "content": ""
@@ -154,7 +142,6 @@
       "id": "da33b71e-3b17-410e-b567-2d9c3d6e8d03",
       "name": "功能开发报告",
       "description": "",
-      "color": "green",
       "category": "开发任务",
       "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
       "content": ""
@@ -163,7 +150,6 @@
       "id": "0e432043-3d2c-4af2-a8db-97e07feabb37",
       "name": "Agent优化完善",
       "description": "",
-      "color": "blue",
       "category": "开发任务",
       "content": ""
     },
@@ -171,7 +157,6 @@
       "id": "88a4fbbc-bc7a-4d5e-9e03-3918019a0c3d",
       "name": "统一复用审查",
       "description": "",
-      "color": "blue",
       "category": "前端处理",
       "content": "对 {{range}}  的前端代码进行各维度深度审查：\n\n-重点关注：存在没有统一规范，使用私有规范的、有统一规范，但私有实现的\n\n",
       "variableValues": {
