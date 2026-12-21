@@ -53,7 +53,12 @@ test('JSON API persists hierarchy, serializes competing saves and protects rejec
       { id: 'child-b', parentId: 'n2', name: '子提示词二', description: '', color: 'blue', category: '内容创作', content: '' },
       { id: 'grandchild', parentId: 'child-a', name: '孙提示词', description: '', color: 'blue', category: '内容创作', content: '' },
     ] };
+    // 旧客户端仍可提交历史字段，但新文件和后续读取仅保留编辑值。
     const saved = await put(data, first.revision);
+    for (const prompt of data.prompts) {
+      delete prompt.variableHeights;
+      delete prompt.previewVariableValues;
+    }
     assert.equal(saved.status, 200);
     const next = await saved.json();
     assert.deepEqual(JSON.parse(await readFile(dataFile, 'utf8')), data);

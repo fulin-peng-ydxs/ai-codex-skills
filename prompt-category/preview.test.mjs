@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewMemory, previewRows, selectedPreviewText, templateVariables } from './public/preview.mjs';
+import { variablePreferences, previewMemory, previewRows, selectedPreviewText, templateVariables } from './public/preview.mjs';
 
 test('变量识别与替换支持跨行留白，变量值不再展开', () => {
   const content = '前{{\r\n 材料 \n}}后\n{{材料}}：{{空}}';
@@ -94,4 +94,35 @@ test('缓存损坏时默认全选，存储不可用时仍可在本页记忆和�
   assert.deepEqual(cache.read('p'), keys);
   cache.write('p', new Set());
   assert.equal(cache.read('p').size, 0);
+});
+
+test('旧预览值和输入框高度迁入浏览器，编辑值仍可独立导出', () => {
+  const store = new Map();
+  const storage = () => ({
+    getItem: key => store.get(key),
+    setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key),
+  });
+  const cache = variablePreferences(storage);
+  const prompts = [{ id: 'a', variableValues: { x: '默认' }, previewVariableValues: { x: '', y: '预览' }, variableHeights: { x: 220 } }];
+  assert.deepEqual(cache.migrate(prompts), { found: true, saved: true });
+  assert.deepEqual(prompts, [{ id: 'a', variableValues: { x: '默认' } }]);
+  assert.equal(cache.migrate(prompts).found, false);
+  const next = variablePreferences(storage);
+  assert.deepEqual(next.read('a', 'previewVariableValues'), { x: '', y: '预览' });
+  assert.deepEqual(next.read('a', 'variableHeights'), { x: 220 });
+  assert.deepEqual(next.read('b', 'variableHeights'), {});
+  next.write('a', 'previewVariableValues', {});
+  assert.equal(store.size, 1);
+  next.clear('a');
+  assert.equal(store.size, 0);
+});
+
+test('浏览器存储受限时不自动覆盖旧项目，允许在本页使用变量偏好', () => {
+  const prefs = variablePreferences(() => { throw new Error('不可用'); });
+  const prompts = [{ id: 'a', previewVariableValues: { x: '原值' } }];
+  assert.deepEqual(prefs.migrate(prompts), { found: true, saved: false });
+  assert.deepEqual(prefs.read('a', 'previewVariableValues'), { x: '原值' });
+  assert.equal(prefs.write('a', 'variableHeights', { x: 200 }), false);
+  assert.deepEqual(prefs.read('a', 'variableHeights'), { x: 200 });
 });

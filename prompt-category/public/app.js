@@ -1,5 +1,5 @@
 import { validateStore, migrateStore } from '/schema.mjs';
-import { previewMemory, previewRows, selectedPreviewText, templateVariables } from '/preview.mjs';
+import { previewMemory, variablePreferences, previewRows, selectedPreviewText, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
 import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
@@ -22,6 +22,7 @@ const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 const iconButton = (action, label, glyph, disabled = false) => `<button class="icon-button" data-action="${action}" title="${label}" aria-label="${label}" ${disabled ? 'disabled' : ''}>${icon(glyph)}</button>`;
 const id = () => crypto.randomUUID();
 let data = null;
+const preferences = variablePreferences();
 const storeDraft = { revision: '', dirty: false, editVersion: 0, saving: false, conflict: false, failure: '', loaded: false, loading: false };
 let workspaceView = 'prompts';
 let commonSearch = '';
@@ -177,6 +178,10 @@ async function load() {
     storeDraft.conflict = false;
     storeDraft.failure = '';
     storeDraft.loaded = true;
+    // 旧项目首次打开时先迁入浏览器，再通过原有版本校验清理文件。
+    const migration = preferences.migrate(data.prompts);
+    if (migration.found && migration.saved) changed(false);
+    if (!migration.saved) notify('浏览器无法保存旧偏好，暂未自动清理项目文件');
   } catch (failure) {
     storeDraft.failure = failure.message;
   } finally {
@@ -633,20 +638,24 @@ function variableNames() {
 }
 
 // JSON 视图沿用编辑值。预览只保存改过的变量，显式空串也要覆盖编辑值。
-function variableField() {
-  return view === 'preview' ? 'previewVariableValues' : 'variableValues';
+function activeValues(owner) {
+  return view === 'preview' ? preferences.read(owner.id, 'previewVariableValues') : owner.variableValues || {};
+}
+
+function savePreference(owner, field, values) {
+  if (!preferences.write(owner.id, field, values)) notify('浏览器无法保存变量偏好，本次更改仅在当前页面有效');
 }
 
 function variableValue(name, owner = prompt()) {
-  const overrides = owner?.[variableField()];
-  if (overrides && Object.hasOwn(overrides, name)) return overrides[name];
-  const defaults = owner?.variableValues;
-  return defaults && Object.hasOwn(defaults, name) ? defaults[name] : '';
+  const values = activeValues(owner);
+  if (Object.hasOwn(values, name)) return values[name];
+  const defaults = owner.variableValues || {};
+  return Object.hasOwn(defaults, name) ? defaults[name] : '';
 }
 
 function hasVariableValues(owner) {
-  return Object.values(owner?.[variableField()] || {}).some(Boolean) ||
-    (view === 'preview' && Object.keys(owner?.variableValues || {}).some(name => variableValue(name, owner)));
+  return Object.values(activeValues(owner)).some(Boolean) ||
+    (view === 'preview' && Object.keys(owner.variableValues || {}).some(name => variableValue(name, owner)));
 }
 
 function syncVariableActions(owner, name) {
@@ -654,7 +663,7 @@ function syncVariableActions(owner, name) {
   // 主动清空也属于预览设置，即使所有值都为空，仍可恢复默认值。
   const restore = $('[data-action="restore-variables"]');
   if (!restore) return;
-  const overrides = owner?.previewVariableValues || {};
+  const overrides = activeValues(owner);
   restore.disabled = !Object.keys(overrides).length;
   for (const button of $('#variables').querySelectorAll('[data-restore-variable]')) {
     const key = button.dataset.restoreVariable;
@@ -663,7 +672,12 @@ function syncVariableActions(owner, name) {
 }
 
 // 单项填写和批量操作都原地刷新，保留输入焦点、滚动位置和文本框高度。
-function variablesChanged(owner, name) {
+function updateVariables(owner, values, name) {
+  if (view === 'preview') savePreference(owner, 'previewVariableValues', values);
+  else {
+    owner.variableValues = values;
+    changed(false);
+  }
   if (prompt() === owner && workspaceView === 'prompts') {
     for (const field of $('#variables').querySelectorAll('textarea')) {
       if (name !== undefined && field.dataset.variable !== name) continue;
@@ -674,22 +688,19 @@ function variablesChanged(owner, name) {
     if (view === 'preview') renderPreview();
     if (view === 'json') $('#resolved-preview').textContent = JSON.stringify(owner, null, 2);
   }
-  changed(false);
 }
 
 // 只删除指定的预览值，之后自动沿用编辑值。省略名称时恢复整个提示词。
 function restoreVariables(name) {
   const current = prompt();
-  if (view !== 'preview' || !current?.previewVariableValues) return;
-  if (name !== undefined) delete current.previewVariableValues[name];
-  if (name === undefined || !Object.keys(current.previewVariableValues).length) delete current.previewVariableValues;
-  variablesChanged(current, name);
+  if (view !== 'preview' || !current) return;
+  const values = name === undefined ? {} : { ...activeValues(current) };
+  if (name !== undefined) delete values[name];
+  updateVariables(current, values, name);
 }
 
 function fillVariable(owner, name, value) {
-  const key = variableField();
-  owner[key] = { ...owner[key], [name]: value };
-  variablesChanged(owner, name);
+  updateVariables(owner, { ...activeValues(owner), [name]: value }, name);
 }
 
 function renderVariables() {
@@ -702,18 +713,19 @@ function renderVariables() {
   const heights = new WeakMap();
   // Ignore initial layout and width changes; only persist a changed field height.
   variableResizeObserver = new ResizeObserver((entries) => {
-    let resized = false;
+    let resized;
     for (const { target } of entries) {
       const height = Math.round(target.getBoundingClientRect().height);
       if (height === heights.get(target)) continue;
       heights.set(target, height);
-      owner.variableHeights = { ...owner.variableHeights, [target.dataset.variable]: height };
-      resized = true;
+      if (height < 96 || height > 10000) continue;
+      resized ??= { ...preferences.read(owner.id, 'variableHeights') };
+      resized[target.dataset.variable] = height;
     }
-    if (resized) changed(false);
+    if (resized) savePreference(owner, 'variableHeights', resized);
   });
   $('#variables').querySelectorAll('textarea').forEach((field) => {
-    const stored = owner.variableHeights || {};
+    const stored = preferences.read(owner.id, 'variableHeights');
     if (Object.hasOwn(stored, field.dataset.variable)) field.style.height = `${stored[field.dataset.variable]}px`;
     heights.set(field, Math.round(field.getBoundingClientRect().height));
     variableResizeObserver.observe(field);
@@ -1112,6 +1124,7 @@ function deletePrompt(item) {
     for (const id of removed) {
       collapsedNodes.delete(id);
       lineMemory.write(id, new Set());
+      preferences.clear(id);
     }
     saveCollapsedNodes();
     if (removed.has(nodeId)) {
@@ -1153,15 +1166,14 @@ const actions = {
   'clear-variables': () => {
     const current = prompt();
     if (!current) return;
-    const key = variableField();
     const preview = view === 'preview';
     const scope = preview ? '编辑值会保留。' : '预览中单独填写的值会保留，沿用编辑值的变量会同步清空。';
     openModal(`<h2>清空${preview ? '预览' : '编辑'}变量值？</h2><p>确认清空“${escape(current.name)}”的${preview ? '预览' : '编辑'}变量值？${scope}文本框高度将保留。</p>`, () => {
       // 清空预览时用空串遮住已有默认值，避免切换视图后重新带入。
-      current[key] = preview
-        ? Object.fromEntries([...Object.keys(current.variableValues || {}), ...Object.keys(current[key] || {})].map(name => [name, '']))
+      const values = preview
+        ? Object.fromEntries([...Object.keys(current.variableValues || {}), ...Object.keys(activeValues(current))].map(name => [name, '']))
         : {};
-      variablesChanged(current);
+      updateVariables(current, values);
     }, '确认清空', true);
   },
   'toggle-all': () => setAllClosed(!hasCollapsedBranch()),
@@ -1260,6 +1272,7 @@ $('#import-file').addEventListener('change', async (event) => {
       // Validate the full merge before mutating either nodes or the library.
       const nextContents = mergeCommonContents(commonContents(), imported.commonContents || [], id);
       const importedNodes = copyImportedNodes(imported.prompts, id);
+      const migration = preferences.migrate(importedNodes);
       data.prompts.push(...importedNodes);
       data.categories = nextCategories;
       data.categoryOrder = [...new Set([...categoryGroups(), ...(imported.categoryOrder || [])])];
@@ -1267,7 +1280,7 @@ $('#import-file').addEventListener('change', async (event) => {
       if (importedNodes.length) { nodeId = importedNodes[0].id; view = preferredView; workspaceView = 'prompts'; revealNode(nodeId); }
       else if (imported.commonContents?.length) { workspaceView = 'library'; commonSearch = ''; }
       $('#search').value = '';
-      changed(); notify('工作空间内容已导入，正在保存');
+      changed(); notify(migration.saved ? '工作空间内容已导入，正在保存' : '导入成功，旧变量偏好仅在当前页面有效');
     }, '导入内容');
   } catch (failure) {
     openModal(`<h2>无法导入 JSON</h2><p>${escape(failure.message)}</p><p>请使用此工作台导出的 JSON 结构，再修正并重试。</p>`, () => {}, '知道了');

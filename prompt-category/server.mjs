@@ -95,11 +95,11 @@ export function createApp({ dataFile = join(root, 'data/categories.json') } = {}
             ...(payload.data.categoryOrder !== undefined ? { categoryOrder: payload.data.categoryOrder } : {}),
             ...(payload.data.categories !== undefined ? { categories: payload.data.categories } : {}),
             ...(payload.data.commonContents !== undefined ? { commonContents: payload.data.commonContents.map(({ id, name, content }) => ({ id, name, content })) } : {}),
-            prompts: payload.data.prompts.map(({ id, name, description, color, category, parentId, isPrompt, content, variableValues, previewVariableValues, variableHeights }) => ({
+            prompts: payload.data.prompts.map(({ id, name, description, color, category, parentId, isPrompt, content, variableValues }) => ({
               id, name, description, color,
               ...(category !== undefined ? { category } : {}),
               ...(parentId !== undefined ? { parentId } : {}),
-              isPrompt, content, variableHeights, variableValues, previewVariableValues,
+              isPrompt, content, variableValues,
             })),
           };
           const text = JSON.stringify(clean, null, 2) + '\n';

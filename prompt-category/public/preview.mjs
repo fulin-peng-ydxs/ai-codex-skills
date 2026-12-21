@@ -121,3 +121,63 @@ export function previewMemory(storage = () => localStorage) {
     },
   };
 }
+
+// 交互偏好与工作空间数据分离。预览值和高度独立写入，避免拖动时重写长文本。
+export function variablePreferences(storage = () => localStorage) {
+  const memory = new Map();
+  const fields = ['previewVariableValues', 'variableHeights'];
+  const key = (id, field) => 'prompt-category-' + field + ':' + id;
+
+  function read(id, field) {
+    const name = key(id, field);
+    if (!memory.has(name)) {
+      let values = {};
+      try {
+        const saved = JSON.parse(storage().getItem(name));
+        if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+          values = Object.fromEntries(Object.entries(saved).filter(([, value]) =>
+            field === 'variableHeights' ? Number.isInteger(value) && value >= 96 && value <= 10000
+              : typeof value === 'string' && value.length <= 100000));
+        }
+      } catch {}
+      memory.set(name, values);
+    }
+    return memory.get(name);
+  }
+
+  function write(id, field, values) {
+    const name = key(id, field);
+    memory.set(name, values);
+    try {
+      if (Object.keys(values).length) storage().setItem(name, JSON.stringify(values));
+      else storage().removeItem(name);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function migrate(prompts) {
+    let found = false;
+    let saved = true;
+    for (const prompt of prompts) {
+      for (const field of fields) {
+        if (!Object.hasOwn(prompt, field) || prompt[field] === undefined) continue;
+        found = true;
+        const values = { ...prompt[field], ...read(prompt.id, field) };
+        if (!write(prompt.id, field, values)) saved = false;
+        delete prompt[field];
+      }
+    }
+    return { found, saved };
+  }
+
+  function clear(id) {
+    for (const field of fields) {
+      write(id, field, {});
+      memory.delete(key(id, field));
+    }
+  }
+
+  return { read, write, migrate, clear };
+}
