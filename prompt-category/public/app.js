@@ -1,5 +1,5 @@
 import { validateStore, migrateStore } from '/schema.mjs';
-import { previewRows, selectedPreviewText, templateVariables } from '/preview.mjs';
+import { previewMemory, previewRows, selectedPreviewText, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
 import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
@@ -614,10 +614,13 @@ function renderPromptBody() {
   const p = prompt();
   $('.editor-card').innerHTML = `${editorToolbar(view)}${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下提示词正文。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? '' : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>`;
   if (view === 'preview') {
-    previewOwner = p;
+    if (previewOwner !== p) {
+      previewOwner = p;
+      excludedKeys = lineMemory.read(p.id);
+    }
     $('.editor-bottom').innerHTML = '<span id="line-count" aria-live="polite"></span><button class="quiet quiet-inline" id="restore-lines">全部选中</button>';
     $('#restore-lines').onclick = () => {
-      previewGroups = [];
+      for (const line of previewGroups.flat()) line.excluded = false;
       renderPreview();
     };
     renderPreview();
@@ -717,24 +720,35 @@ function renderVariables() {
   });
 }
 
+const lineMemory = previewMemory();
+let excludedKeys = new Set();
 let previewOwner;
 let previewGroups = [];
 
 function renderPreview() {
   const preview = $('#resolved-preview');
   const owner = prompt();
-  previewGroups = previewRows(owner.content, name => variableValue(name, owner), previewGroups);
+  // 进入预览时按指纹恢复；在预览内修改变量时沿用实时逐行匹配。
+  const saved = previewGroups.length ? undefined : excludedKeys;
+  previewGroups = previewRows(owner.content, name => variableValue(name, owner), previewGroups, saved);
   const lines = previewGroups.flat();
   let total = 0;
-  let excluded = 0;
+  const keys = new Set();
   preview.innerHTML = lines.map((line, index) => {
     if (!line.selectable) return '<span class="preview-gap" aria-hidden="true"></span>';
     total++;
-    if (line.excluded) excluded++;
+    if (line.excluded) keys.add(line.key);
     return `<label class="preview-line"><input type="checkbox" data-line="${index}" aria-label="复制第 ${total} 行" ${line.excluded ? '' : 'checked'}><span>${escape(line.text)}</span></label>`;
   }).join('');
 
+  const persist = () => {
+    excludedKeys = keys;
+    if (!lineMemory.write(owner.id, keys)) notify('浏览器无法保存行选择，本次更改仅在当前页面有效');
+  };
+  if (keys.size !== excludedKeys.size || [...keys].some(key => !excludedKeys.has(key))) persist();
+
   const updateSelection = () => {
+    const excluded = keys.size;
     const count = total - excluded;
     $('#line-count').textContent = `已选 ${count} / ${total} 行`;
     $('#restore-lines').disabled = !excluded;
@@ -745,7 +759,9 @@ function renderPreview() {
   preview.onchange = ({ target }) => {
     const line = lines[target.dataset.line];
     line.excluded = !target.checked;
-    excluded += line.excluded ? 1 : -1;
+    if (line.excluded) keys.add(line.key);
+    else keys.delete(line.key);
+    persist();
     updateSelection();
   };
   updateSelection();
@@ -1093,7 +1109,10 @@ function deletePrompt(item) {
   const descendants = subtreeIds(data.prompts, item.id).size - 1;
   openModal(`<h2>删除提示词？</h2><p>“${escape(item.name)}”${descendants ? `及其全部 ${descendants} 条子提示词` : ''}将被删除。需要时可先导出 JSON 备份。</p>`, () => {
     const removed = removeNode(data, item.id);
-    for (const id of removed) collapsedNodes.delete(id);
+    for (const id of removed) {
+      collapsedNodes.delete(id);
+      lineMemory.write(id, new Set());
+    }
     saveCollapsedNodes();
     if (removed.has(nodeId)) {
       nodeId = item.parentId;

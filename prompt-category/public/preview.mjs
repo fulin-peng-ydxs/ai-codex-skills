@@ -26,18 +26,40 @@ function retainSelection(lines, previous) {
   }
 }
 
-export function previewRows(content, valueOf, previous = []) {
+// 用模板行和展开行各自的出现顺序区分重复项。缓存只保存指纹，不保存正文和变量值。
+function occurrence(text, counts) {
+  const index = counts.get(text) || 0;
+  counts.set(text, index + 1);
+  let a = 2166136261;
+  let b = 5381;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 16777619);
+    b = Math.imul(b, 33) ^ code;
+  }
+  return (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36) + '.' + index;
+}
+
+export function previewRows(content, valueOf, previous = [], saved) {
   if (!content) return [];
   const groups = [];
+  const templates = new Map();
+  let template = '';
   let display = '';
   let output = '';
   function finishRow() {
+    const templateId = occurrence(template, templates);
+    const repeats = new Map();
     const copies = output.split(newline);
-    const lines = display.split(newline).map((text, i) => ({
-      text, output: copies[i], selectable: Boolean(text.trim()), excluded: false,
-    }));
+    const lines = display.split(newline).map((text, i) => {
+      const selectable = Boolean(text.trim());
+      const key = selectable ? templateId + ':' + occurrence(text, repeats) : null;
+      const excluded = selectable && Boolean(saved?.has(key));
+      return { key, text, output: copies[i], selectable, excluded };
+    });
     retainSelection(lines, previous[groups.length]);
     groups.push(lines);
+    template = '';
     display = '';
     output = '';
   }
@@ -45,6 +67,7 @@ export function previewRows(content, valueOf, previous = []) {
     const parts = literal.split(newline);
     for (const [index, part] of parts.entries()) {
       if (index) finishRow();
+      template += part;
       display += part;
       output += part;
     }
@@ -52,6 +75,7 @@ export function previewRows(content, valueOf, previous = []) {
   let offset = 0;
   for (const match of content.matchAll(placeholder)) {
     appendLiteral(content.slice(offset, match.index));
+    template += match[0];
     const value = valueOf(match[1]);
     // 未填变量只在预览中显示标记，跨行标记压到一行，确保复制与勾选一一对应。
     if (value.trim()) {
@@ -69,4 +93,31 @@ export function previewRows(content, valueOf, previous = []) {
 
 export function selectedPreviewText(groups) {
   return groups.flat().filter(line => !line.excluded).map(line => line.output).join('\n');
+}
+
+// 按提示词单独保存。存储被禁用或写满时，仍在当前页面内记住选择。
+export function previewMemory(storage = () => localStorage) {
+  const fallback = new Map();
+  const key = id => 'prompt-category-excluded-lines-v1:' + id;
+  return {
+    read(id) {
+      if (fallback.has(id)) return fallback.get(id);
+      try {
+        const saved = JSON.parse(storage().getItem(key(id)));
+        if (Array.isArray(saved) && saved.every(value => typeof value === 'string')) return new Set(saved);
+      } catch {}
+      return new Set();
+    },
+    write(id, excluded) {
+      try {
+        if (excluded.size) storage().setItem(key(id), JSON.stringify([...excluded]));
+        else storage().removeItem(key(id));
+        fallback.delete(id);
+        return true;
+      } catch {
+        fallback.set(id, excluded);
+        return false;
+      }
+    },
+  };
 }

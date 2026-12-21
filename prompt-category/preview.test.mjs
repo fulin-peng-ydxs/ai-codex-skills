@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { previewRows, selectedPreviewText, templateVariables } from './public/preview.mjs';
+import { previewMemory, previewRows, selectedPreviewText, templateVariables } from './public/preview.mjs';
 
 test('变量识别与替换支持跨行留白，变量值不再展开', () => {
   const content = '前{{\r\n 材料 \n}}后\n{{材料}}：{{空}}';
@@ -47,4 +47,51 @@ test('多变量共用一行时，保留前后文字、标点和排除状态', ()
   rows[0][1].excluded = true;
   const next = previewRows(content, name => name === '甲' ? 'A\n新\nB' : 'C\nD', rows);
   assert.equal(selectedPreviewText(next), '前A\n新\nD后');
+});
+
+test('分提示词记住排除行，刷新、重排和插入正文后按内容恢复，全选清空缓存', () => {
+  const store = new Map();
+  const storage = () => ({
+    getItem: key => store.get(key),
+    setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key),
+  });
+  const cache = previewMemory(storage);
+  const rows = previewRows('甲\n乙\n{{材料}}\n尾', () => '乙\n乙');
+  const keys = new Set([rows[1][0].key, rows[2][1].key]);
+  assert.ok(cache.write('p1', keys));
+  assert.ok(cache.write('p2', new Set([rows[0][0].key])));
+  assert.doesNotMatch(JSON.stringify([...store.values()]), /材料|甲|乙/);
+  const reloaded = previewMemory(storage);
+  const restore = (id, text) => previewRows(text, () => '首\n乙\n乙', [], reloaded.read(id));
+  const text = '新\n尾\n{{材料}}\n   \n乙\n甲';
+  assert.equal(selectedPreviewText(restore('p1', text)), '新\n尾\n首\n乙\n   \n甲');
+  assert.equal(selectedPreviewText(restore('p2', text)), '新\n尾\n首\n乙\n乙\n   \n乙');
+  assert.equal(selectedPreviewText(restore('p1', '甲\n新正文\n尾')), '甲\n新正文\n尾');
+  reloaded.write('p1', new Set());
+  assert.equal(store.size, 1);
+  assert.equal(cache.read('p1').size, 0);
+  assert.equal(cache.read('p2').size, 1);
+});
+
+test('相同正文行和不同变量展开的同名行分别记忆，空白行不参与恢复', () => {
+  const content = '重复\n重复\n{{甲}}\n{{乙}}\n\t';
+  const rows = previewRows(content, () => '重复');
+  const saved = new Set([rows[1][0].key, rows[2][0].key, null]);
+  const restored = previewRows(content, () => '重复', [], saved);
+  assert.deepEqual(restored.flat().map(line => line.excluded), [false, true, true, false, false]);
+  assert.equal(selectedPreviewText(restored), '重复\n重复\n\t');
+});
+
+test('缓存损坏时默认全选，存储不可用时仍可在本页记忆和恢复全选', () => {
+  for (const data of ['{', '{}', '[1,null]']) {
+    const cache = previewMemory(() => ({ getItem: () => data }));
+    assert.equal(cache.read('p').size, 0);
+  }
+  const cache = previewMemory(() => { throw new Error('存储受限'); });
+  const keys = new Set(['a']);
+  assert.equal(cache.write('p', keys), false);
+  assert.deepEqual(cache.read('p'), keys);
+  cache.write('p', new Set());
+  assert.equal(cache.read('p').size, 0);
 });
