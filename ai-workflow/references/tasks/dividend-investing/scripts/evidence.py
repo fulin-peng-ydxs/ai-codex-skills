@@ -38,7 +38,7 @@ def template(security, start, historical=None):
     rows = {}
     for key in (*CHANNELS, *BASE, *EXTRA, FINAL):
         rows[key] = {"状态": "未查", "检索时间": "", "范围及查询": "", "链接": "",
-                     "结果及复核": "", "资料时点": ""}
+                     "结果及复核": "", "资料时点": "", "失效时点": ""}
     rows["财报"].update({"最新已披露期": "", "采用报告期": "", "最新版本": "", "采用版本": ""})
     rows["分红"]["实派核对依据"] = ""
     rows["行情"].update({"价格": "", "最近交易日": "", "交易状态": ""})
@@ -67,7 +67,7 @@ def filled(value):
 
 def required(args):
     keys = list(CHANNELS)
-    if args.grades or args.caps or args.flows:
+    if args.grades or args.caps or args.flows or args.allocation:
         keys.extend(BASE)
     if args.caps or args.flows:
         keys.append("利率与假设")
@@ -140,6 +140,9 @@ def validate(record, args, now, number):
                 published = timestamp(row.get("资料时点"))
                 if published > min(cutoff, checked):
                     raise ValueError("资料晚于截止或检索时间")
+            expiry = row.get("失效时点", "")
+            if expiry != "" and timestamp(expiry) <= (cutoff if mode == "复盘" else now):
+                raise ValueError("本项依据已失效")
             if key == "财报":
                 period = date.fromisoformat(row.get("最新已披露期", ""))
                 if period > published.date() or period.isoformat() != row.get("采用报告期"):

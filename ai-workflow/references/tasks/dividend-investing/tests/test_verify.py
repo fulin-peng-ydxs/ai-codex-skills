@@ -126,9 +126,12 @@ class ReportTest(unittest.TestCase):
             help_text, re.MULTILINE,
         )
         self.assertCountEqual([name for name, _ in examples], [
-            "独立评分", "无行情边界", "基准与压力", "提高现金缓冲", "有限期限", "税后收入",
+            "独立评分", "无行情边界", "基准与压力", "提高现金缓冲", "有限期限", "税后收入", "留存与增量回报", "连续低谷",
         ])
         results = {name: self.reviewed_cli(command) for name, command in examples}
+        self.assertIn("累计留存 2", results["留存与增量回报"])
+        self.assertIn("增量资本回报率 不适用", results["留存与增量回报"])
+        self.assertIn("较维持少收 1.38", results["连续低谷"])
         self.assertIn("合计 88 评级 A", results["独立评分"])
         self.assertNotIn("边界", results["独立评分"])
         self.assertIn("无法判断当前档位", results["无行情边界"])
@@ -157,6 +160,10 @@ class ReportTest(unittest.TestCase):
             "--caps 1 1 1 --price 10 --price=10 --target 5",
             "--caps 1 1 1 --target 5 --target 6",
             "--caps 1 1 1 --target 5 --deduction 20 --deduction=0",
+            "--allocation 1 2 3 4 5 6 7 --allocation 1 2 3 4 5 6 7",
+            "--reverse 60 20 1 --reverse 60 20 1",
+            "--driver 1 1 2 2 --driver 1 1 2 2",
+            "--downturn 1 --downturn 2",
             "--flows 1 1 --flows 2 2",
             "--flows .8 .8 .8 .8 .8 .8 .8 .8 --price 10 --discount 5 --terminal 0 --terminal=10",
             "--flows 1 --discount=5 --discount 6",
@@ -301,6 +308,98 @@ class ReportTest(unittest.TestCase):
         self.cli(args + " --deduction -1", valid=False)
         self.cli("--flows 1 1 --deduction 20", valid=False)
 
+    def test_reverse_targets_tax_and_driver(self):
+        scenario = "--governance 正常 --caps .6 .6 .8 --stress .6 .42 .44 --price 9.8 --target 5 6"
+        output = self.reviewed_cli(scenario + " --reverse 60 20 10000 --driver 80 .7 100 1")
+        for value in ("需税前股息 0.49/股", "需每股收益 略低于0.816666666667",
+                      "普通股净利润 略低于8166.66666667", "缓冲前需现金 0.6125/股，合计 6125",
+                      "经营指标 ≥略低于87.7777777778", "压力每股约束 E 差 0.07、C 差 0.05",
+                      "需税前股息 0.588/股", "经营指标 ≥略低于98.6666666667"):
+            self.assertIn(value, output)
+        scenario = "--governance 正常 --caps .45 .5 .6 .4 --price 8 --target 5 --reverse 50 20 10"
+        output = self.reviewed_cli(scenario + " --deduction 20 --driver 1 1.5 3 .5")
+        for value in ("目标收入 0.4/股，需税前股息 0.5/股", "需每股收益 1，普通股净利润 10",
+                      "经营指标 ≤2", "缓冲前需现金 0.625/股，合计 6.25", "H 差 0.05、L 差 0.1"):
+            self.assertIn(value, output)
+        self.assertIn("扣减后无实收", self.reviewed_cli(scenario + " --deduction 100"))
+        for values, expected in (("1 1 3 2", "区间内盈利均满足"), ("1 .4 3 .5", "区间内盈利均不足")):
+            self.assertIn(expected, self.reviewed_cli(scenario + " --driver " + values))
+        zero = "--governance 正常 --caps .6 0 0 --target 5 --price 10 --reverse 0 100 1"
+        self.assertEqual(self.reviewed_cli(zero).count("目标不可达"), 2)
+
+    def test_retention_and_return(self):
+        command = "--governance 正常 --allocation 50 30 5 10 13 60 80"
+        output = self.reviewed_cli(command)
+        self.assertIn("累计留存 15，新增投入资本 20，年税后经营利润变化 3，增量资本回报率 15%", output)
+        self.assertNotIn("评级", output)
+        for end in ("50", "60"):
+            output = self.reviewed_cli("--governance 正常 --allocation 1 2 0 4 5 60 " + end)
+            self.assertIn("累计留存 -1", output)
+            self.assertIn("增量资本回报率 不适用", output)
+        self.assertIn("增量资本回报率 不适用", self.reviewed_cli("--governance 正常 --allocation 1 0 0 1 2 -1 1"))
+        record = sample_evidence()
+        record["核查"]["现金"]["状态"] = "受限"
+        self.assertNotIn("累计留存", self.cli(command, record=record))
+
+    def test_downturn_deficit_survives_recovery(self):
+        scenario = ("--governance 正常 --caps .6 .6 .8 .6 --stress .6 .42 .44 .4 --target 5 "
+                    "--price 9 --downturn .1 .6 20 .55 .42 .4 -.3 .3 .3 .8 .6 0 .8 .6 .6 1 1 1")
+        output = self.reviewed_cli(scenario)
+        for line in ("第1年 模型股息 0.4，年末 停派 0.65，维持 0.05，按约束 0.25",
+                     "第2年 模型股息 0，年末 停派 0.35，维持 -0.85，按约束 -0.05",
+                     "第3年 模型股息 0，", "第5年 模型股息 0.6，", "按约束首次年末缺口在第2年",
+                     "累计模型股息 1.6，较维持少收 1.4", "低于原派息 3 年，其中停派 2 年", "暂停新增"):
+            self.assertIn(line, output)
+        self.assertNotIn("候选", output)
+        self.assertNotIn("停派首次年末缺口", output)
+
+    def test_downturn_four_years_no_reset_or_false_recovery(self):
+        command = ("--governance 正常 --caps 1 1 1 --stress 1 .5 0 --target 5 "
+                   "--downturn 0 1 0 0 .5 1 1 -1 0 2 1")
+        output = self.reviewed_cli(command)
+        self.assertIn("最长连续少收 1 年", output)
+        self.assertIn("含期初的年度最低余额 停派 0", output)
+        self.assertNotIn("停派首次年末缺口", output)
+        worse = self.reviewed_cli(command.replace("-1 0 2 1", "-2 0 3 1"))
+        self.assertIn("停派首次年末缺口在第3年，缺 1", worse)
+        self.assertIn("按约束首次年末缺口在第3年，缺 1", output)
+        self.assertIn("第4年 模型股息 1，年末 停派 2，维持 -2，按约束 0", output)
+        self.assertIn("暂停新增", output)
+
+    def test_extensions_respect_restrictions(self):
+        inputs = ("--caps .6 .6 .8 --stress .6 .42 .44 --price 10 --target 5 --reverse 60 20 1 "
+                  "--downturn 1 .6 20 .55 .42 .5 .4 .3 .2 --allocation 5 3 0 1 2 4 5")
+        for state in ("否决", "待核实", "高风险", "正常 --grades 000 000 000 000"):
+            output = self.reviewed_cli("--governance " + state + " " + inputs)
+            for result in ("目标收入", "模型股息", "条件结果"):
+                self.assertNotIn(result, output)
+            if "grades" not in state:
+                self.assertNotIn("累计留存", output)
+        record = sample_evidence()
+        record["核查"]["经营"]["失效时点"] = START.isoformat()
+        output = self.cli("--governance 正常 " + inputs, record=record)
+        self.assertIn("本次复算暂停", output)
+        self.assertNotIn("累计留存", output)
+        self.assertNotIn("目标收入", output)
+
+    def test_extension_invalid_inputs_fail_even_when_blocked(self):
+        base = "--caps 1 1 1 --target 5 "
+        pressure = base + "--stress 1 .6 .4 --downturn 1 1 20 "
+        reverse = base + "--price 10 --reverse "
+        for command in (
+            "--flows 1 1 --reverse 60 20 1", "--allocation 1 0 -1 1 1 1 1",
+            base + "--reverse 60 20 1", base + "--driver 1 2 3 4",
+            reverse + "0 20 1", reverse + "60 100 1",
+            reverse + "101 20 1", reverse + "60 -1 1", reverse + "60 20 0",
+            reverse + "60 20 1 --driver 3 2 1 2", reverse + "60 20 1 --driver 1 1 2 1",
+            base + "--downturn 1 1 20 .5 .6 .5 .6 .5 .6",
+            pressure + ".5 .6 .5 .6", pressure + ".5 .6 " * 6, pressure + ".5 .6 .5 .6 .5 .6 .1",
+            pressure + ".6 .6 .5 .6 .5 .6", pressure + ".5 .7 .5 .6 .5 .6",
+            base + "--stress 1 .6 .4 1 --downturn 1 1 20 .5 .6 1 .5 .5 -1 .3 .4 1",
+        ):
+            with self.subTest(command=command):
+                self.cli("--governance 否决 " + command, valid=False)
+
     def test_rating_and_weak_dimensions(self):
         pricing = "--governance 正常 --price 10 --target 5 --caps 1 1 1"
         for group, label in (("022", "观察，暂停定价"), ("021", "排除出收息候选")):
@@ -374,6 +473,49 @@ class RuleConsistencyTest(card_fields.CardAssertions, unittest.TestCase):
         for _, band in verify.BANDS:
             self.assertNotIn(band, restricted)
 
+    def test_delivery_order_and_review_fields(self):
+        for section in ("报告模板", "持续经营示例"):
+            body = self.card_section(section)
+            labels = ["### ", "治理审查", "**收息与行动**", "**首要减派风险**", "| 维度与得分",
+                      "**价格展示**", "**复查**", "| 关键假设或指标", "**复算依据**"]
+            positions = [body.index(label) for label in labels]
+            self.assertEqual(positions, sorted(positions))
+            rows = self.table("templates/card.md", "维度与得分", "一句话判断", "关键数字〔证据编号〕",
+                              "证据等级", "什么会改变判断", section=section)
+            self.assertEqual([r[0].split()[0] for r in rows], ["生意质量", "现金质量", "财务安全", "股东回报", "买卖价格"])
+            review = self.table("templates/card.md", "关键假设或指标", "上次 → 本次", "变化原因与证据编号",
+                                "反证阈值或失效事件、观察期", "行动变化与恢复依据", section=section)
+            self.assertTrue(all(all(row) for row in rows + review))
+        rule = (path.parents[1] / "rules.md").read_text(encoding="utf-8")
+        self.assertIn("默认在对话中完整交付", rule)
+        self.assertIn("只有用户明确要求时才另制", rule)
+
+    def test_card_downturn_and_reverse(self):
+        rows = self.table("templates/card.md", "低谷年份", "新增现金", "盈利上限", "模型股息",
+                          "停派年末余额", "维持年末余额", "按约束年末余额")
+        self.assertEqual(len(rows), 3)
+        none = fixed = cut = Fraction("1.2")
+        paid = 0
+        for year, row in enumerate(rows, 1):
+            cash = Fraction(".55" if year == 1 else "-.35")
+            earnings = Fraction(".42" if year == 1 else ".30")
+            dividend = max(0, min(cash * Fraction(".8"), earnings, Fraction(".6")))
+            paid += dividend
+            none += cash
+            fixed += cash - Fraction(".6")
+            cut += cash - dividend
+            self.assertEqual([Fraction(v.replace("−", "-")) for v in row],
+                             [year, cash, earnings, dividend, none, fixed, cut])
+        card = self.card_section("持续经营示例")
+        self.assertIn(f"累计少收 {float(Fraction('1.8') - paid):.2f}", card)
+        target = Fraction("9.8") / 20
+        eps = target / Fraction(".6")
+        cash = target / Fraction(".8")
+        for text in (f"每股收益至少 0.49 ÷ 60% ≈ {float(eps):.4f}", f"{float(eps * 10000):.2f} 万元",
+                     f"{float(cash):.4f} 元", f"合计 {cash * 10000} 万元",
+                     f"需年销约 {float(80 + (eps - Fraction('.7')) * 20 / Fraction('.3')):.2f} 万件"):
+            self.assertIn(text, card)
+
     def test_weight_and_grade_tables(self):
         rows = self.table("topics/quality.md", "维度与子项", "满分值")
         self.assertEqual([int(weight) for _, weight in rows],
@@ -444,15 +586,17 @@ class RuleConsistencyTest(card_fields.CardAssertions, unittest.TestCase):
         ticks = screen.partition("### 六档价格")[2].partition("|")[0]
         self.assert_math(ticks, Fraction(".6"), "元", Fraction(".01"), "元")
         columns = [label for _, label in verify.BANDS]
-        (prices,) = self.table(card, *columns)
-        bounds = verify.calculate([".6", ".6", ".8"], "9.8", 5)[4]
-        cents = [int(bounds[k] * 100) for k, _ in verify.BANDS if k]
-        expected = [f"≤{cents[0] / 100:.2f}"]
-        for i, upper in enumerate(cents[1:], start=1):
-            lower = cents[i - 1] + 1
-            expected.append(f"{lower / 100:.2f}～{upper / 100:.2f}")
-        expected.append(f"≥{(cents[-1] + 1) / 100:.2f}")
-        self.assertEqual([price.strip("*") for price in prices], expected)
+        scenarios = self.table(card, "情景", *columns)
+        self.assertEqual([row[0] for row in scenarios], ["基准", "压力"])
+        for (_, *prices), caps in zip(scenarios, ([".6", ".6", ".8"], [".6", ".42", ".44"])):
+            bounds = verify.calculate(caps, "9.8", 5)[4]
+            cents = [int(bounds[k] * 100) for k, _ in verify.BANDS if k]
+            expected = [f"≤{cents[0] / 100:.2f}"]
+            for i, upper in enumerate(cents[1:], start=1):
+                lower = cents[i - 1] + 1
+                expected.append(f"{lower / 100:.2f}～{upper / 100:.2f}")
+            expected.append(f"≥{(cents[-1] + 1) / 100:.2f}")
+            self.assertEqual([price.strip("*") for price in prices], expected)
 
     def test_card_score_evidence(self):
         rows = self.table("templates/card.md", "编号", "第一项", "第二项", "第三项")

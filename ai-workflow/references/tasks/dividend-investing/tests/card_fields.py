@@ -41,9 +41,9 @@ class CardAssertions:
         self.assertEqual(relation, expected, text)
         return text[number.start():]
 
-    def table(self, document, *columns):
+    def table(self, document, *columns, section=None):
         """按列名取表，允许移动章节、调整列顺序和对齐空格。"""
-        text = (ROOT / document).read_text(encoding="utf-8").translate(SYMBOLS)
+        text = self.card_section(section) if section else (ROOT / document).read_text(encoding="utf-8").translate(SYMBOLS)
         tables = re.findall(r"(?:^[ \t]*\|[^\n]+\|[ \t]*(?:\n|$)){2,}", text, re.MULTILINE)
         found = []
         for table in tables:
@@ -98,7 +98,8 @@ class CardAssertions:
         return lines[0]
 
     def dimension(self, name):
-        rows = self.table("templates/card.md", "维度", "一句话判断", "关键依据", "什么会改变判断")
+        rows = self.table("templates/card.md", "维度与得分", "一句话判断", "关键数字〔证据编号〕",
+                          "什么会改变判断", section="持续经营示例")
         matches = [row[1:] for row in rows if row[0].startswith(name)]
         self.assertEqual(len(matches), 1, name)
         decision, evidence, change = matches[0]

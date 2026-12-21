@@ -71,7 +71,7 @@
       "name": "编排审查",
       "description": "",
       "category": "文档审查",
-      "content": "对 {{target}} 进行深度审查：\n\n-重点关注：文档内容职责错乱、规则重复冗余、表达啰嗦与流水作以及编排不合理等问题",
+      "content": "对 {{target}} 进行深度审查：\n\n-重点关注：文档内容职责错乱、规则重复和冗余、表达啰嗦与流水作以及编排不合理等问题",
       "variableValues": {
         "target": "ai-workflow",
         "rule": "工作流维护要求",

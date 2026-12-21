@@ -1,4 +1,4 @@
-"""复算长期收息分析。金额均为同币种每股数，利率填百分数，5 表示 5%。"""
+"""复算长期收息分析。金额默认同币种每股数，资本分析用总额，利率填百分数，5 表示 5%。"""
 
 import argparse
 import importlib.util
@@ -186,6 +186,108 @@ def finite_report(args, *, validate_only=False):
     return lines
 
 
+def allocation_report(values):
+    """期间累计利润与分配、两端年度利润及资本均为同币种总额。"""
+    profit, ordinary, special, before, after, start, end = map(number, values)
+    if min(ordinary, special) < 0:
+        raise ValueError("普通和特别分红不能为负")
+    capital = end - start
+    gain = after - before
+    roic = display(gain / capital * 100) + "%" if capital > 0 and start > 0 else "不适用"
+    return [f"累计留存 {display(profit - ordinary - special)}，新增投入资本 {display(capital)}，"
+            f"年税后经营利润变化 {display(gain)}，增量资本回报率 {roic}"]
+
+
+def reverse_inputs(args, price, base):
+    if price is None or not args.reverse:
+        raise ValueError("经营反推需要 --price 和 --reverse")
+    payout, buffer, shares = map(number, args.reverse)
+    if not (0 <= payout <= 100 and 0 <= buffer <= 100 and shares > 0):
+        raise ValueError("长期支付率与缓冲须在 0% 至 100% 之间，股数须为正")
+    if (not payout and base[1]) or (buffer == 100 and base[2]):
+        raise ValueError("零支付率对应 E 为零，全部缓冲对应 C 为零")
+    driver = tuple(map(number, args.driver)) if args.driver else None
+    if driver and (driver[0] >= driver[2] or driver[1] == driver[3]):
+        raise ValueError("经营指标须递增，两点每股收益不能相等")
+    return payout / 100, 1 - buffer / 100, shares, driver
+
+
+def reverse_report(inputs, required, deduction, cases):
+    payout, available, shares, driver = inputs
+    line = f"目标收入 {display(required)}/股"
+    if deduction == 100:
+        return [line + "，扣减后无实收，目标不可达"]
+    gross = required * 100 / (100 - deduction)
+    lines = [line + f"，需税前股息 {display(gross)}/股"]
+    if payout:
+        eps = gross / payout
+        lines.append(f"需每股收益 {display(eps)}，普通股净利润 {display(eps * shares)}")
+        if driver:
+            low, first, high, last = driver
+            if min(first, last) <= eps <= max(first, last):
+                threshold = low + (eps - first) * (high - low) / (last - first)
+                sign = "≥" if last > first else "≤"
+                lines.append(f"仅盈利约束要求经营指标 {sign}{display(threshold)}（区间内线性插值）")
+            else:
+                lines.append("区间内盈利均不足" if eps > max(first, last) else "区间内盈利均满足")
+    else:
+        lines.append("支付率为零，目标不可达")
+    if available:
+        cash = gross / available
+        lines.append(f"缓冲前需现金 {display(cash)}/股，合计 {display(cash * shares)}")
+    else:
+        lines.append("缓冲为 100%，目标不可达")
+    for name, caps in cases:
+        gaps = [f"{key} 差 {display(gross - value)}" for key, value in zip("HECL", caps) if value < gross]
+        lines.append(f"{name}每股约束 " + ("、".join(gaps) if gaps else "均满足"))
+    return lines
+
+
+def downturn_report(values, stress):
+    """固定股本、年末分红。负余额是累计资金差额，后续盈余不能抹去先前断流。"""
+    opening, original, buffer, *years = map(number, values)
+    width = len(stress) - 1
+    count, extra = divmod(len(years), width)
+    if extra or not 3 <= count <= 5:
+        raise ValueError("低谷须填连续 3 至 5 年的新增现金、E 及与压力情景一致的 L 列")
+    if min(opening, original) < 0 or not 0 <= buffer <= 100:
+        raise ValueError("期初可用现金和原股息须非负，缓冲须在 0% 至 100% 之间")
+
+    balances = dict.fromkeys(("停派", "维持", "按约束"), opening)
+    first_gap = {}
+    minimum = balances.copy()
+    reduced = suspended = streak = longest = 0
+    cumulative = Fraction(0)
+    lines = ["低谷逐年测算（每股税前，年末余额不代表年内最低余额）"]
+    for year in range(1, count + 1):
+        cash, earnings, *limit = years[(year - 1) * width:year * width]
+        caps = parse_caps((stress[0], earnings, cash * (1 - buffer / 100), *limit))
+        if year == 1 and caps != stress:
+            raise ValueError("低谷首年须与 --stress 的盈利、缓冲后现金和分配上限一致")
+        dividend = min(original, gross_dividend(caps))
+        cumulative += dividend
+        reduced += dividend < original
+        suspended += dividend == 0 < original
+        streak = streak + 1 if dividend < original else 0
+        longest = max(longest, streak)
+        for key, paid in (("停派", 0), ("维持", original), ("按约束", dividend)):
+            balances[key] += cash - paid
+            minimum[key] = min(minimum[key], balances[key])
+            if balances[key] < 0:
+                first_gap.setdefault(key, (year, -balances[key]))
+        amounts = "，".join(f"{key} {display(amount)}" for key, amount in balances.items())
+        lines.append(f"第{year}年 模型股息 {display(dividend)}，年末 {amounts}")
+    lines.append(f"累计模型股息 {display(cumulative)}，较维持少收 {display(count * original - cumulative)}")
+    lines.append(f"低于原派息 {reduced} 年，其中停派 {suspended} 年，最长连续少收 {longest} 年")
+    lines.append("含期初的年度最低余额 " + "，".join(f"{k} {display(v)}" for k, v in minimum.items()))
+    for key, (year, amount) in first_gap.items():
+        lines.append(f"{key}首次年末缺口在第{year}年，缺 {display(amount)}，后续仅列假设差额")
+    unsafe = "按约束" in first_gap
+    if unsafe:
+        lines.append("低谷资金缺口未解决，暂停新增，核实偿债及恢复条件")
+    return lines, unsafe
+
+
 def recurring_report(args, blocked, *, validate_only=False):
     base = parse_caps(args.caps)
     cases = [("基准", base)]
@@ -205,6 +307,13 @@ def recurring_report(args, blocked, *, validate_only=False):
     price = positive(args.price) if args.price is not None else None
     targets = [positive(target) for target in args.target]
     deduction = deduction_rate(args.deduction) * 100 if args.deduction is not None else 0
+    reverse = reverse_inputs(args, price, base) if args.reverse or args.driver else None
+    unsafe = False
+    if args.downturn:
+        if not args.stress or len(args.downturn) < 3:
+            raise ValueError("低谷需要 --stress 和期初现金、原股息、缓冲及逐年数据")
+        timeline, unsafe = downturn_report(args.downturn, stress)
+        lines.extend(timeline)
     if validate_only:
         return []
     net = args.deduction is not None
@@ -213,6 +322,8 @@ def recurring_report(args, blocked, *, validate_only=False):
     else:
         lines.append("税前口径，目标和边界均按税前")
     for target in targets:
+        if reverse:
+            lines.extend(reverse_report(reverse, price * target / 100, deduction, cases))
         for name, caps in cases:
             dividend, income, ratio, band, bounds = calculate(caps, price, target, deduction=deduction)
             line = f"{name} 目标 {display(target)}% "
@@ -221,8 +332,9 @@ def recurring_report(args, blocked, *, validate_only=False):
             line += f"每股 {display(dividend)}"
             if income is not None:
                 line += f" 股息率 {display(income * 100)}% 达成 {display(ratio * 100)}%"
-            if blocked and ratio is not None and ratio >= 1:
-                band = "达到收益门槛，薄弱维度未解除，暂停新增"
+            if (blocked or unsafe) and ratio is not None and ratio >= 1:
+                cause = "低谷资金缺口未解决" if unsafe else "薄弱维度未解除"
+                band = f"达到收益门槛，{cause}，暂停新增"
             lines.append(f"{line} 条件结果 {band}")
             if bounds:
                 lines.append("边界 " + "  ".join(f"{k}% 对应 {display(p)}" for k, p in bounds.items()))
@@ -235,7 +347,7 @@ def report(args):
     if status not in GOVERNANCE:
         raise ValueError("无效的治理审查状态")
     recurring = any((args.caps, args.stress, args.target, args.deduction is not None,
-                     args.stress_reason is not None))
+                     args.stress_reason is not None, args.reverse, args.driver, args.downturn))
     finite = any((args.flows, args.terminal is not None, args.discount is not None))
     if recurring and finite:
         raise ValueError("有限期限与持续收息参数不可混用")
@@ -243,9 +355,10 @@ def report(args):
         raise ValueError("持续收息需要 --caps 和 --target")
     if finite and not args.flows:
         raise ValueError("有限期限需要 --flows 逐年股息")
-    if not recurring and not finite and (args.price is not None or not (args.grades or supplied)):
+    if not recurring and not finite and (args.price is not None or not (args.grades or args.allocation or supplied)):
         raise ValueError("请单独提供 --grades 或提供完整情景参数")
     status, gaps, context = evidence.check(args, number)
+    allocation = allocation_report(args.allocation) if args.allocation else []
     if GOVERNANCE[status] == "继续" and any(key not in evidence.BASE + evidence.EXTRA for key in gaps):
         status = "待核实"
     action = GOVERNANCE[status]
@@ -273,6 +386,7 @@ def report(args):
         return lines
     if status == "关注":
         lines.append("列明剩余风险、恶化信号及复查日")
+    lines.extend(allocation)
     blocked = False
     rating = None
     if args.grades:
@@ -305,10 +419,13 @@ CLI_GUIDE = """输入约定
 
 评分与定价
   --grades 按 topics/quality.md 评分表顺序填四组，缺项时省略整组参数
-  C、D 评级仍校验随附输入，仅输出评分及限制
+  C、D 评级仍校验随附输入，保留质量分析，停止定价
   --caps 和 --stress 按税前历史意愿 H、盈利能力 E、现金能力 C、可选上限 L 输入
   压力情景保持 H 不变，保留已有 L。部分约束改善须给 --stress-reason
   抵消因素需另附证据。税后目标用 --deduction 输入统一扣减比例，不能预先扣税
+  --allocation 用累计普通股利润、普通分红、特别分红、两端年税后经营利润、两端投入资本
+  --reverse 需现价，股数单位决定总额单位。--driver 仅在给定区间反推盈利门槛
+  --downturn 首年与 --stress 对齐，逐年填偿债后分红前新增现金、E，有 L 时每年加填 L
   --flows 与持续收息参数不能混用。有限期限的税费逐笔预先处理，折现率保持同口径
 
 算例（使用虚拟参数。以下命令需另传 --security 市场:代码:股类 --evidence 本轮记录.json）
@@ -317,7 +434,11 @@ CLI_GUIDE = """输入约定
   # 无行情边界
   python3 -B scripts/verify.py --governance 正常 --caps 0.60 0.60 0.80 --target 5
   # 基准与压力
-  python3 -B scripts/verify.py --governance 正常 --grades 221 222 221 212 --caps 0.60 0.60 0.80 --stress 0.60 0.42 0.44 --price 9.8 --target 5 6
+  python3 -B scripts/verify.py --governance 正常 --grades 221 222 221 212 --caps 0.60 0.60 0.80 --stress 0.60 0.42 0.44 --price 9.8 --target 5 6 --reverse 60 20 10000 --driver 80 .7 100 1
+  # 留存与增量回报
+  python3 -B scripts/verify.py --governance 正常 --allocation 5 3 0 1.12 1.12 7 7
+  # 连续低谷
+  python3 -B scripts/verify.py --governance 正常 --caps .6 .6 .8 --stress .6 .42 .44 --target 5 --downturn 1.2 .6 20 .55 .42 -.35 .3 -.35 .3
   # 提高现金缓冲
   python3 -B scripts/verify.py --governance 正常 --caps 0.60 0.60 0.70 --stress 0.60 0.42 0.385 --price 9.8 --target 5
   # 有限期限
@@ -343,6 +464,10 @@ def main():
     add("--stress-reason", help="部分约束逆势改善时，说明抵消压力的原因")
     add("--target", nargs="+", help="一次列出目标股息率百分数，如 5 6，默认税前")
     add("--deduction", help="按税后目标计算时填统一扣减百分数，仅用于持续收息")
+    add("--allocation", nargs=7, metavar="总额", help="累计利润及两类分红、两端利润和资本")
+    add("--reverse", nargs=3, metavar=("支付率%", "缓冲%", "股数"), help="反推现价所需盈利与现金")
+    add("--driver", nargs=4, metavar=("低值", "对应EPS", "高值", "对应EPS"), help="仅与 --reverse 同用")
+    add("--downturn", nargs="+", metavar="数值", help="期初现金 原股息 缓冲百分数 随后连续三至五年")
     add("--flows", nargs="+", help="有限期限逐年年末股息，零股息年份也需填入")
     add("--terminal", help="末年另付的到期净分配，未知则省略")
     add("--discount", help="有限期限要求的年总回报率百分数")

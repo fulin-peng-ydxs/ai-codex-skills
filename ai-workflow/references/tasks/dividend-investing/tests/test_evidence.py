@@ -12,7 +12,7 @@ ev = verify.evidence
 class EvidenceTest(unittest.TestCase):
     def setUp(self):
         self.now = START + timedelta(seconds=5)
-        self.args = SimpleNamespace(security=SECURITY, governance="正常", grades=None, caps=["1"] * 3,
+        self.args = SimpleNamespace(security=SECURITY, governance="正常", grades=None, allocation=None, caps=["1"] * 3,
                                     flows=None, deduction="0", price="10")
 
     def check(self, record):
@@ -60,6 +60,22 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(self.check(sample_evidence())[1], [])
         self.now += timedelta(seconds=1)
         self.assertEqual(self.check(sample_evidence())[1], [ev.FINAL])
+
+    def test_expiry_applies_to_required_evidence_at_the_relevant_time(self):
+        record = sample_evidence()
+        for bad in (None, "过期", self.now.replace(tzinfo=None).isoformat(), self.now.isoformat()):
+            record["核查"]["行情"]["失效时点"] = bad
+            self.assertEqual(self.check(record), ("正常", ["行情"]))
+        self.args.price = None
+        self.assertEqual(self.check(record), ("正常", []))
+        record["核查"]["监管"].update({"状态": "否决", "失效时点": self.now.isoformat()})
+        self.assertEqual(self.check(record), ("否决", ["监管"]))
+        cutoff = START - timedelta(days=90)
+        record = sample_evidence(historical=cutoff.isoformat())
+        record["核查"]["经营"]["失效时点"] = (cutoff + timedelta(seconds=1)).isoformat()
+        self.assertEqual(self.check(record), ("正常", []))
+        record["核查"]["经营"]["失效时点"] = cutoff.isoformat()
+        self.assertEqual(self.check(record), ("正常", ["经营"]))
 
     def test_conflicts_and_stale_inputs(self):
         for key, field, value in (
