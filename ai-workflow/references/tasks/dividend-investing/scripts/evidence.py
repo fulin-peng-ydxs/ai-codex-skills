@@ -1,6 +1,7 @@
 """生成和校验本次联网核查记录。只校验记录，不代替查询、查阅原文或判断真伪。
 当前高风险或否决在原文渠道记录首次确认时间，刷新交付复查时保留该时间及原依据。
 旧记录更新前，按原始核查记录补齐可证实的确认时间。新闻线索须回到原文渠道定性。
+行情资料时点用交易地时区。跨日沿用收盘价时，在结果及复核中注明交易日历依据，并填失效时点。
 """
 
 import argparse
@@ -127,7 +128,7 @@ def record_window(record, now):
     return start, cutoff
 
 
-def check_row(key, row, checked, cutoff, price_matches):
+def check_row(key, row, checked, cutoff, price_matches, as_of):
     """核对单项记录，返回来源主机及失效时点。有效期取决于分析模式。"""
     allowed = tuple(GOVERNANCE) if key in CHANNELS else ("已核实",)
     if not checked or row.get("状态") not in allowed or not all(
@@ -150,10 +151,14 @@ def check_row(key, row, checked, cutoff, price_matches):
             raise ValueError("未采用最新有效版")
     if key == "分红" and row.get("实派核对依据") not in ("已实施", "确认未派", "逐笔混合核对"):
         raise ValueError("分红实派依据不足")
-    if key == "行情" and (row.get("交易状态") != "可交易" or row.get("最近交易日") != published.date().isoformat()
-                      or not price_matches(row.get("价格"))):
-        raise ValueError("行情与输入不一致")
     expiry = row.get("失效时点", "")
+    if key == "行情":
+        if (row.get("交易状态") != "可交易" or row.get("最近交易日") != published.date().isoformat()
+                or not price_matches(row.get("价格"))):
+            raise ValueError("行情与输入不一致")
+        # 休市可沿用最近收盘价，但报价日期与底稿内的交易日相符不能单独证明跨日有效。
+        if expiry == "" and published.date() != as_of.astimezone(published.tzinfo).date():
+            raise ValueError("跨日行情缺少失效时点")
     return host.removeprefix("www."), timestamp(expiry) if expiry != "" else None
 
 
@@ -180,7 +185,8 @@ def check(record, security, supplied, business, price_matches, now=None):
         hints.append(("输入", supplied))
 
     def result(status, gaps):
-        if not gaps:
+        # 只有定价资料缺口时仍可输出评分，保留其标的和截止时点。
+        if all(key in EXTRA for key in gaps):
             context = f"{security}｜{mode}｜信息截止 {record['分析截止']}"
             return status, gaps, context + (f"（{history}）" if historical else "")
         notices = [f"{key}风险提示（未核实） {risk}" for key, risk in hints
@@ -216,6 +222,7 @@ def check(record, security, supplied, business, price_matches, now=None):
             gaps.append(reason)
 
     times, final_valid = search_times(rows, start, cutoff, now)
+    as_of = cutoff if historical else now
     states = []
     # 新底稿单项漏填不能触发旧格式推断。
     legacy = not any(isinstance(row, dict) and "首次确认时间" in row for row in rows.values())
@@ -229,7 +236,7 @@ def check(record, security, supplied, business, price_matches, now=None):
         state = row.get("状态")
         checked = times.get(key)
         try:
-            host, expires = check_row(key, row, checked, cutoff, price_matches)
+            host, expires = check_row(key, row, checked, cutoff, price_matches, as_of)
             if key == "新闻线索" and state in ADVERSE:
                 raise ValueError("新闻线索不能独立确认风险")
             if key == FINAL:
@@ -237,7 +244,7 @@ def check(record, security, supplied, business, price_matches, now=None):
                     legacy_review = checked
                 if not final_valid:
                     raise ValueError("交付复查时间无效")
-            expired = expires is not None and expires <= (cutoff if historical else now)
+            expired = expires is not None and expires <= as_of
             if not historical and key in SOURCES and state in ADVERSE:
                 # 重查会更新检索时间，首次确认的下界始终是原件公开时间。
                 value = row.get("首次确认时间", "")

@@ -122,7 +122,9 @@ def sample_evidence(price="10", historical=None):
                     "结果及复核": "模拟核对一致", "资料时点": cutoff.isoformat()})
     rows["财报"].update({"最新已披露期": period, "采用报告期": period, "最新版本": "更正稿", "采用版本": "更正稿"})
     rows["分红"]["实派核对依据"] = "已实施"
-    rows["行情"].update({"价格": price, "最近交易日": cutoff.date().isoformat(), "交易状态": "可交易"})
+    # 普通用例使用明确有效期，避免测试恰逢午夜时行情意外失效。
+    rows["行情"].update({"价格": price, "最近交易日": cutoff.date().isoformat(), "交易状态": "可交易",
+                       "失效时点": (cutoff + timedelta(hours=1)).isoformat()})
     return record
 
 
@@ -195,6 +197,32 @@ class ReportTest(unittest.TestCase):
         both = "--governance 正常 --caps .6 .6 .8 --stress .6 .42 .44 --price 9.8 --target 5 6"
         self.assert_bands(self.reviewed_cli(both), "加仓候选", "持有收息", "建仓候选", "减仓观察")
 
+    def test_pricing_in_isolation_discloses_omitted_rating(self):
+        for model in ("--caps .6 .6 .8 --target 5", "--flows 6 6 --discount 5"):
+            args = f"--governance 正常 {model} --price 10"
+            standalone = self.reviewed_cli(args)
+            self.assertIn("未合并质量评级", standalone)
+            self.assertIn("加仓候选" if "--caps" in model else "仅股息现值", standalone)
+            for grades in ("221 222 221 212", "000 000 000 000"):
+                combined = self.reviewed_cli(f"{args} --grades {grades}")
+                self.assertNotIn("未合并质量评级", combined)
+                if grades.startswith("000"):
+                    self.assertIn("排除出收息候选", combined)
+                    self.assertNotRegex(combined, "条件结果|现值|边界")
+
+    def test_old_quote_cannot_price_either_model(self):
+        record = sample_evidence()
+        record["核查"]["行情"].update({"资料时点": "2020-02-03T15:00:00+08:00", "最近交易日": "2020-02-03",
+                                   "失效时点": ""})
+        args = "--governance 正常 --grades 221 222 221 212 "
+        recurring = "--caps .6 .6 .8 --target 5"
+        for model in (recurring + " --reverse 60 20 100", "--flows 6 6 --discount 5"):
+            output = self.cli(args + model + " --price 10", record=record)
+            self.assertIn("评级 A", output)
+            self.assertIn("行情", output)
+            self.assertNotRegex(output, "条件结果|股息率|目标收入|现值减现价|本金缺口|已覆盖名义本金")
+        self.assertIn("100% 对应 12", self.cli(args + recurring, record=record))
+
     def test_all_options_reject_duplicates(self):
         # 覆盖零值被覆盖、重复同值以及 --选项=值 形式
         for command in (
@@ -261,6 +289,29 @@ class ReportTest(unittest.TestCase):
                     output = self.cli(command, record=record)
                     self.assertIn(state or "待核实", output)
                     self.assertNotRegex(output, "评级|条件结果|边界|现值|名义回收")
+
+    def test_pricing_gaps_preserve_independent_results_and_exclusions(self):
+        regular = "--caps .6 .6 .8 --target 5"
+        for key, options in (("行情", regular + " --price 10"), ("税费", regular + " --deduction 20"),
+                             ("利率与假设", regular), ("有限期限", "--flows .6 .6 --discount 5")):
+            record = sample_evidence()
+            record["核查"][key].update({"交易状态": "停牌"} if key == "行情" else {"状态": "未核实"})
+            args = f"--governance 正常 --allocation 5 3 0 1 2 4 5 {options} --grades"
+            for grades, expected in (("221 222 221 212", "评级 A"), ("000 022 222 222", "观察，暂停定价"),
+                                     ("000 000 000 000", "排除出收息候选")):
+                with self.subTest(key=key, grades=grades):
+                    output = self.cli(f"{args} {grades}", record=record)
+                    self.assertIn(key, output)
+                    self.assertIn(SECURITY, output)
+                    self.assertIn(record["分析截止"], output)
+                    self.assertIn(expected, output)
+                    self.assertIn("累计留存", output)
+                    self.assertNotRegex(output, "条件结果|现值|边界|名义回收")
+            for missing in ("现金", "监管"):
+                invalid = sample_evidence()
+                invalid["核查"][key] = record["核查"][key]
+                del invalid["核查"][missing]
+                self.assertNotRegex(self.cli(f"{args} 222 222 222 222", record=invalid), "评级|累计留存|条件结果|现值")
 
     def test_evidence_scope_and_cutoff(self):
         record = sample_evidence()
@@ -644,6 +695,17 @@ class ReportTest(unittest.TestCase):
         self.assertIn("仅核对名义回收", self.reviewed_cli("--governance 正常 --flows 0 1 --terminal 0"))
         self.assertIn("暂停定价", self.reviewed_cli("--governance 正常 --caps 1 1 1 0 --target 5"))
 
+    def test_dividend_coverage_with_unknown_terminal_amount(self):
+        for flows, covered in (("4 5", False), ("5 5", True), ("6 6", True)):
+            args = f"--governance 正常 --flows {flows} --price 10 --discount 5"
+            output = self.reviewed_cli(args)
+            self.assertEqual("已覆盖名义本金" in output, covered)
+            self.assertIn("无法确定最终回收总额", output)
+            self.assertIn("仅股息现值", output)
+            self.assertNotIn("无法判断最终本金回收", output)
+            self.assertNotIn("到期净分配未知", self.reviewed_cli(args + " --terminal 0"))
+        self.assertNotIn("已覆盖名义本金", self.reviewed_cli("--governance 正常 --flows 6 6"))
+
     def test_reject_invalid_or_conflicting_inputs(self):
         regular = "--caps 1 1 1 --target 5"
         for command in (
@@ -673,21 +735,26 @@ class RuleConsistencyTest(unittest.TestCase):
 
     def test_evidence_scope(self):
         ev = verify.evidence
-        for topic, field, names in (("governance", "必查线索", ev.SEARCHES),
-                                    ("evidence", "A 股必查入口与内容", ev.CHANNELS),
-                                    ("evidence", "关键证据不足时", ev.BASE + ev.EXTRA)):
-            rows = self.policy(topic, "记录项", field)
-            self.assertCountEqual([name for name, _ in rows], names)
+        for topic, field, names in (("governance", "治理事项", ev.SEARCHES),
+                                    ("evidence", "核查渠道", ev.CHANNELS),
+                                    ("evidence", "业务资料", ev.BASE + ev.EXTRA)):
+            self.assertCountEqual([name for name, in self.policy(topic, field)], names)
 
     def test_governance_priority_and_restrictions(self):
         states = self.policy("governance", "治理状态", "处理")
-        self.assertEqual(states, list(verify.GOVERNANCE.items()))
+        self.assertCountEqual(states, verify.GOVERNANCE.items())
+        self.assertEqual(list(verify.GOVERNANCE), ["否决", "高风险", "待核实", "关注", "正常"])
         self.assertEqual(verify.GOVERNANCE, {
             "正常": "继续", "关注": "继续", "高风险": "暂停", "待核实": "暂停", "否决": "排除",
         })
 
     def test_weight_and_grade_tables(self):
-        rows = self.policy("quality", "维度与子项", "满分值")
+        # 命令行按子项位置读取评分，相同权重的子项也不能错位。
+        rows = self.policy("quality", "子项", "满分值")
+        self.assertEqual([name for name, _ in rows], [
+            "资本效率", "盈利韧性", "竞争力", "利润兑现", "分红覆盖", "稳定性",
+            "债务负担", "付息能力", "短期流动性", "连续性", "每股成长", "分配纪律",
+        ])
         self.assertEqual([int(weight) for _, weight in rows],
                          [weight for group in verify.WEIGHTS for weight in group])
         self.assertEqual([sum(row) for row in verify.WEIGHTS], [30, 25, 20, 25])

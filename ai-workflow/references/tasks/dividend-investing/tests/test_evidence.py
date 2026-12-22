@@ -1,7 +1,7 @@
 """联网核查记录的缺失、时点、版本和来源反例。"""
 
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -103,6 +103,25 @@ class EvidenceTest(unittest.TestCase):
                 record = sample_evidence()
                 record["核查"][key][field] = value
                 self.assertIn(key, self.check(record)[1])
+
+    def test_quote_uses_market_date_and_expiry_at_the_applicable_instant(self):
+        start = datetime.fromisoformat("2026-12-22T00:30:00+00:00")
+        self.now = start + timedelta(seconds=5)
+        for historical in (None, "2020-02-04T00:30:00+00:00"):
+            with self.subTest(historical=historical), patch("test_verify.START", start):
+                record = sample_evidence(historical=historical)
+                quote = record["核查"]["行情"]
+                at = ev.timestamp(historical) if historical else self.now
+                # 在报价地仍是前一日；同一时刻按东八区则已跨日。
+                west = "2020-02-03" if historical else "2026-12-21"
+                quote.update({"资料时点": west + "T16:00:00-05:00", "最近交易日": west, "失效时点": ""})
+                self.assertEqual(self.check(record), ("正常", []))
+                quote["资料时点"] = west + "T15:00:00+08:00"
+                self.assertEqual(self.check(record), ("正常", ["行情"]))
+                quote["失效时点"] = (at + timedelta(hours=1)).isoformat()
+                self.assertEqual(self.check(record), ("正常", []))
+                quote["失效时点"] = at.isoformat()
+                self.assertEqual(self.check(record), ("正常", ["行情"]))
 
     def test_governance_when_record_identity_or_structure_is_invalid(self):
         for historical in (None, "2020-06-30T16:00:00+08:00"):

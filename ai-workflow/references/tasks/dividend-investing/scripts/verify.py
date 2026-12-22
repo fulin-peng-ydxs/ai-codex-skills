@@ -175,9 +175,12 @@ def finite_report(args, *, validate_only=False):
     basis = args.flow_basis or "税前"
     lines = [f"有限期限 {len(flows)} 年，{basis}口径，累计股息 {display(total)}，不套用六档"]
     if price is not None:
-        lines.append(f"仅靠股息的本金缺口 {display(max(price - total, 0))}")
+        if total >= price:
+            lines.append("预计累计股息已覆盖名义本金")
+        else:
+            lines.append(f"仅靠股息的本金缺口 {display(price - total)}")
     if terminal is None:
-        lines.append("到期净分配未知，无法判断最终本金回收，暂停积极动作")
+        lines.append("到期净分配未知，无法确定最终回收总额及完整估值，暂停积极动作")
     else:
         total += terminal
         lines.append(f"含到期净分配的名义回收 {display(total)}")
@@ -446,43 +449,58 @@ def report(args):
     status, gaps, context = check_evidence(args)
     retained = allocation(args.allocation) if args.allocation else None
     action = GOVERNANCE[status]
+    # 定价专用资料的缺口不影响已独立核实的评分与留存计算。
+    base_blocked = action != "继续" or any(key not in evidence.EXTRA for key in gaps)
     label = "业务资料待核实" if gaps and action == "继续" else action
     lines = [f"治理审查 {status}｜{label}（独立、不计分）"]
     if context:
         lines.append(context)
     if gaps:
-        lines.append("核查未通过，本次复算暂停：" + "、".join(gaps))
+        scope = "本次复算" if base_blocked else "本次定价"
+        lines.append(f"核查未通过，{scope}暂停：" + "、".join(gaps))
     if supplied is None:
         lines.append("未提供 --governance，请先按 topics/governance.md 核查")
     # 所有输入都要校验。治理受限时不评分，评级受限时不定价。
-    stopped = action != "继续" or bool(gaps)
-    if retained and not stopped:
+    if retained and not base_blocked:
         lines.append(allocation_report(retained))
     blocked = False
     rating = None
     if args.grades:
-        if stopped:
+        if base_blocked:
             validate_grades(args.grades)
         else:
             parts, total, rating = score(args.grades)
             lines.append(f"四维 {parts} 合计 {total:g} 评级 {rating}")
             blocked = any(part * 100 < sum(row) * 60 for part, row in zip(parts, WEIGHTS))
 
-    restricted = stopped or rating in ("C", "D")
-    if blocked and not restricted:
+    pricing_blocked = base_blocked or bool(gaps) or rating in ("C", "D")
+    if blocked and rating not in ("C", "D"):
         lines.append("存在薄弱维度，暂停新增")
+    if (recurring or finite) and not pricing_blocked and rating is None:
+        scope = "现金流测算" if finite else "股息与数学档位测算"
+        lines.append(f"仅作{scope}，未合并质量评级及其他行动限制，不能据此决定买卖")
     if finite:
-        lines.extend(finite_report(args, validate_only=restricted))
+        lines.extend(finite_report(args, validate_only=pricing_blocked))
     elif recurring:
-        lines.extend(recurring_report(args, blocked, validate_only=restricted))
-    if stopped:
+        lines.extend(recurring_report(args, blocked, validate_only=pricing_blocked))
+    if base_blocked:
         lines.append("排除出长期收息候选" if action == "排除" else "暂停新增")
-    elif restricted:
+    elif rating in ("C", "D"):
         lines.append("排除出收息候选" if rating == "D" else "观察，暂停定价")
+    elif gaps:
+        if gaps == ["行情"] and recurring:
+            lines.append("请核对交易日、报价有效期和价格。仅测算条件价格时可省略 --price、--reverse 和 --driver")
+        if not blocked:
+            lines.append("暂停新增")
     return lines
 
 
 CLI_GUIDE = """在专项目录运行，每个选项只写一次。仅复算本次输入，分次计算时须合并所有风险限制。
+  治理受限或基础资料不全时整次暂停。仅定价资料有缺口时保留独立的评分与留存结果。
+  C、D 评级或定价资料不全时，工具跳过整个定价模块。其余有依据的独立结果按专项规则另行核算。
+  行情无效时不自动替换现价。仅算条件边界时省略 --price、--reverse 和 --driver。
+  行情按交易地时区核对。跨日收盘价须依交易日历注明失效时点，当前看复算时间，复盘看历史截止。
+  持续经营命令需要目标值，缺目标时可另算股息和收益率。有限期限不传 --discount 可核对名义回收。
   支持十进制、科学计数和整数分数，长度与指数绝对值最多 100。百分数填 5 表示 5%。
   未传治理结论按待核实处理。暂停和排除时仍校验输入。参数错误退出码为 2。
   压力保持 H 不变，复核原有 L。持续收息先传税前约束，有限期限按所选口径逐笔核算后传入。
