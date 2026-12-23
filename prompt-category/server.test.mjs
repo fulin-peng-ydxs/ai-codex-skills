@@ -178,3 +178,48 @@ test('workspace library persists without variable references and editing or dele
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('缩放配置独立保存，校验范围并拒绝过期版本和损坏文件覆盖', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'prompt-scale-'));
+  const dataFile = join(directory, 'categories.json');
+  const scaleFile = join(directory, 'display-scale.json');
+  const original = '{"version":3,"prompts":[]}';
+  await writeFile(dataFile, original);
+  const server = createApp({ dataFile });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/api/display-scale`;
+  const read = async () => (await fetch(url)).json();
+  const put = (revision, data) => fetch(url, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision, data }),
+  });
+  const scale = { mode: 'custom', percent: 88, profiles: [{ width: 1440, height: 900, percent: 88 }] };
+  try {
+    assert.equal((await read()).data, null);
+    assert.deepEqual(await readdir(directory), ['categories.json']);
+    await writeFile(scaleFile, '{}\n');
+    const initial = await read();
+    assert.equal(initial.data, null);
+    for (const invalid of [{ percent: 151 }, { mode: 'bad' }, { profiles: [null] },
+      { profiles: [{ width: 0, height: 900, percent: 88 }] }, { profiles: Array(51).fill(scale.profiles[0]) }]) {
+      assert.equal((await put(initial.revision, { ...scale, ...invalid })).status, 400);
+    }
+    const results = await Promise.all([put(initial.revision, scale), put(initial.revision, scale)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    assert.deepEqual(JSON.parse(await readFile(scaleFile, 'utf8')), scale);
+    const saved = await read();
+    assert.deepEqual(saved.data, scale);
+    await writeFile(scaleFile, JSON.stringify({ ...scale, mode: 'auto' }));
+    assert.equal((await put(saved.revision, scale)).status, 409);
+    assert.equal((await read()).data.mode, 'auto');
+    await writeFile(scaleFile, '{"percent":500}');
+    assert.equal((await fetch(url)).status, 500);
+    assert.equal((await put(saved.revision, scale)).status, 500);
+    assert.equal(await readFile(scaleFile, 'utf8'), '{"percent":500}');
+    assert.equal(await readFile(dataFile, 'utf8'), original);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  }
+});

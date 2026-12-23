@@ -16,5 +16,6 @@
 
 ## 数据保存
 
-- **项目文件** `data/categories.json` 自动保存分类、提示词、编辑模式变量值和常用内容，可导出 JSON 备份。导入时追加提示词
-- **浏览器缓存** 保存预览变量值、输入框高度、按行排除和界面偏好，不随 JSON 导出
+- [data/categories.json](data/categories.json) 保存分类、提示词、编辑模式下的变量值和常用内容。可导出 JSON 备份，导入时追加提示词
+- [data/display-scale.json](data/display-scale.json) 保存缩放模式和各屏幕的自定义比例，可通过 Git 同步
+- 浏览器本地保存预览变量值、输入框高度、预览时排除的行、主题和分栏宽度，这些设置不随 JSON 导出

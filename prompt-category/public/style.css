@@ -250,7 +250,7 @@ dialog p { color: var(--text-secondary); font-size: var(--type-control); line-he
   z-index: 1;
   display: grid;
   grid-template-columns: var(--sidebar-width, 240px) 8px minmax(0, 1fr);
-  height: 100dvh;
+  height: 100%;
   overflow: hidden;
 }
 main, #main-content { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -272,6 +272,20 @@ main { container: workspace-main / inline-size; min-width: 0; height: 100%; }
 #editor-divider::after { left: 5px; border-radius: 3px; }
 #sidebar-divider:hover, #sidebar-divider.dragging { background: var(--accent-soft); }
 .pane-divider:is(:hover, .dragging)::after { background: var(--blue); }
+
+/* 窄窗口保留完整编辑区，通过顶栏打开原侧栏。 */
+.sidebar-toggle, .sidebar[popover]:not(:popover-open),
+.sidebar[popover] + #sidebar-divider { display: none; }
+.workspace:has(.sidebar[popover]) { grid-template-columns: minmax(0, 1fr); }
+.sidebar[popover] ~ main .sidebar-toggle { display: inline-flex; flex: none; }
+.sidebar[popover] {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(310px, 85%);
+  color: var(--text);
+  background: var(--glass-editor);
+}
+.sidebar[popover]::backdrop { background: var(--dialog-backdrop); }
 
 /* 顶栏与主题菜单 */
 .topbar {
@@ -297,6 +311,33 @@ main { container: workspace-main / inline-size; min-width: 0; height: 100%; }
 .theme-symbol { width: 17px; height: 17px; border: 1.5px solid currentColor; border-radius: 50%; background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
 :root[data-theme-mode="light"] .theme-symbol { width: 13px; height: 13px; background: currentColor; box-shadow: 0 0 0 3px var(--control), 0 0 0 4px currentColor; }
 :root[data-theme-mode="dark"] .theme-symbol { border: 0; background: currentColor; mask-image: radial-gradient(circle at 85% 20%, transparent 43%, black 46%); }
+#scale-trigger { order: 1; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+#scale-trigger:hover, #scale-trigger:focus-visible { background: var(--item-hover); }
+#scale-panel {
+  position: fixed;
+  inset: auto 12px auto auto;
+  margin: 0;
+  width: min(306px, calc(100% - 24px));
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: var(--panel-radius);
+  border: 1px solid var(--glass-edge);
+  color: var(--text);
+  background: var(--glass-editor);
+  backdrop-filter: blur(28px);
+  box-shadow: var(--glass-shadow);
+  font: 400 var(--type-control)/1.5 var(--font-ui);
+}
+.scale-row { display: flex; align-items: center; gap: 10px; }
+#scale-reset { margin-left: auto; font-size: var(--type-caption); }
+#scale-panel output { color: var(--blue); font-weight: 600; font-variant-numeric: tabular-nums; }
+#scale-panel .segmented { background: var(--item-hover); margin: 12px 0 8px; }
+#scale-panel .segmented button { flex: 1; }
+#scale-panel .segmented .active { background: var(--glass-selected); text-decoration: none; color: var(--blue); }
+#scale-panel .icon-button { width: 32px; height: 32px; font-size: 18px; background: var(--item-hover); }
+#scale-slider { flex: 1; min-width: 0; accent-color: var(--blue); cursor: pointer; }
+#scale-panel small { display: block; margin-top: 10px; color: var(--muted); font-size: var(--type-caption); }
 #palette-trigger { order: 1; flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px; padding: 5px var(--space-xs); height: var(--control-compact); font: 500 var(--type-caption)/18px var(--font-ui); color: var(--text-secondary); background: none; border: 0; box-shadow: none; }
 #palette-trigger:hover, #palette-trigger[aria-expanded="true"] { color: var(--text); background: none; box-shadow: none; }
 .palette-dot { width: 12px; height: 12px; border-radius: 50%; background: linear-gradient(140deg,#c4d9e5,#47647d 65%,#172536); box-shadow: inset 0 0 0 1px #ffffff40; }
@@ -664,9 +705,8 @@ main { container: workspace-main / inline-size; min-width: 0; height: 100%; }
 }
 
 /* 以侧栏实际占用后的可用宽度为准，窄屏时标题和操作区分行。 */
-@container workspace-main (max-width: 310px) {
+@container workspace-main (max-width: 500px) {
   .topbar { flex-wrap: wrap; gap: var(--space-xs); padding: var(--space-sm); }
-  .topbar > span { flex-basis: 100%; }
   .save-area { width: 100%; flex-wrap: wrap; gap: var(--space-xs); }
   #save-status { margin-right: auto; white-space: normal; overflow-wrap: anywhere; }
   #palette-trigger { max-width: 100%; }

@@ -82,8 +82,9 @@
     const options = [...document.querySelectorAll('[data-palette-option]')];
     function positionMenu() {
       const rect = trigger.getBoundingClientRect();
-      menu.style.top = `${rect.bottom + 10}px`;
-      menu.style.left = `${Math.max(8, Math.min(rect.right - 216, window.innerWidth - 224))}px`;
+      const scale = Number(document.body.style.zoom) || 1;
+      menu.style.top = `${rect.bottom / scale + 10}px`;
+      menu.style.left = `${Math.max(8, Math.min(rect.right / scale - 216, document.body.clientWidth - 224))}px`;
     }
     menu?.addEventListener('beforetoggle', (event) => {
       if (event.newState === 'open') positionMenu();

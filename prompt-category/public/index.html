@@ -20,7 +20,7 @@
       <div class="material-light"></div>
     </div>
     <div class="workspace">
-      <aside class="sidebar">
+      <aside class="sidebar" id="sidebar">
         <a class="brand" href="/" aria-label="Prompt Studio 首页"><span class="brand-mark">f<span>·</span></span><span>Prompt Studio<small>提示词工作台</small></span></a>
         <label class="search"><span id="search-icon"></span><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="search" class="search-field" placeholder="搜索分类或提示词" aria-label="搜索分类或提示词"><kbd>⌘ K</kbd></label>
         <nav class="tool-nav" aria-label="工作台工具"><button id="library-entry" class="tool-entry" data-action="open-library" aria-current="false"><span id="library-icon" aria-hidden="true"></span><span><strong>常用内容库</strong></span></button></nav>
@@ -41,12 +41,34 @@
       </aside>
       <div id="sidebar-divider" class="pane-divider" role="separator" tabindex="0" aria-label="调整左侧栏宽度" aria-orientation="vertical" title="拖拽调整左侧栏宽度，双击恢复默认"></div>
       <main>
-        <header class="topbar"><span><strong id="breadcrumb">提示词库</strong></span><div class="save-area"><button id="palette-trigger" class="palette-trigger" type="button" popovertarget="palette-menu" aria-haspopup="menu" aria-expanded="false" aria-label="颜色主题：冷雾"><span class="palette-dot" aria-hidden="true"></span><span id="palette-name">冷雾</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div id="palette-menu" popover role="menu" aria-label="颜色主题"><span class="palette-caption">颜色主题</span><button type="button" role="menuitemradio" aria-checked="true" data-palette-option="mist"><span class="palette-swatch mist" aria-hidden="true"></span><span>冷雾<small>清透 · 冷静</small></span><span class="palette-check" aria-hidden="true">✓</span></button><button type="button" role="menuitemradio" aria-checked="false" data-palette-option="purple"><span class="palette-swatch purple" aria-hidden="true"></span><span>深空紫<small>深邃 · 柔光</small></span><span class="palette-check" aria-hidden="true">✓</span></button></div><button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="外观：自动，点击切换白天" title="外观：自动，点击切换白天"><span class="theme-symbol" aria-hidden="true"></span></button><span id="theme-hint" class="sr-only" role="status"></span><span id="save-status" role="status">正在加载…</span><button class="quiet" id="retry-save" data-action="retry" hidden>重试保存</button><button class="quiet" id="reload-data" data-action="reload" hidden>重新加载</button></div></header>
+        <header class="topbar">
+          <button class="icon-button sidebar-toggle" type="button" popovertarget="sidebar" aria-label="打开提示词库">☰</button>
+          <span><strong id="breadcrumb">提示词库</strong></span><div class="save-area">
+            <button class="button button-compact" id="scale-trigger" type="button" popovertarget="scale-panel" title="界面比例">100%</button>
+            <button id="palette-trigger" class="palette-trigger" type="button" popovertarget="palette-menu" aria-haspopup="menu" aria-expanded="false" aria-label="颜色主题：冷雾"><span class="palette-dot" aria-hidden="true"></span><span id="palette-name">冷雾</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div id="palette-menu" popover role="menu" aria-label="颜色主题"><span class="palette-caption">颜色主题</span><button type="button" role="menuitemradio" aria-checked="true" data-palette-option="mist"><span class="palette-swatch mist" aria-hidden="true"></span><span>冷雾<small>清透 · 冷静</small></span><span class="palette-check" aria-hidden="true">✓</span></button><button type="button" role="menuitemradio" aria-checked="false" data-palette-option="purple"><span class="palette-swatch purple" aria-hidden="true"></span><span>深空紫<small>深邃 · 柔光</small></span><span class="palette-check" aria-hidden="true">✓</span></button></div><button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="外观：自动，点击切换白天" title="外观：自动，点击切换白天"><span class="theme-symbol" aria-hidden="true"></span></button><span id="theme-hint" class="sr-only" role="status"></span><span id="save-status" role="status">正在加载…</span><button class="quiet" id="retry-save" data-action="retry" hidden>重试保存</button><button class="quiet" id="reload-data" data-action="reload" hidden>重新加载</button></div></header>
         <div id="error-banner" role="alert" hidden></div>
         <div id="main-content"><div class="empty">正在打开你的工作空间…</div></div>
         <footer class="workspace-footer"><span>按分类整理提示词。</span><span>本地 JSON 存储</span></footer>
       </main>
     </div>
+    <section id="scale-panel" popover aria-label="界面比例">
+      <div class="scale-row">
+        <strong>界面比例</strong>
+        <button class="quiet" id="scale-reset" type="button">恢复 100%</button>
+        <output for="scale-slider">100%</output>
+      </div>
+      <div class="segmented" role="group" aria-label="界面比例模式">
+        <button type="button" data-scale-mode="auto">自动</button>
+        <button type="button" data-scale-mode="custom">自定义</button>
+      </div>
+      <div class="scale-row">
+        <button class="icon-button" type="button" data-scale-step="-1" aria-label="缩小界面">−</button>
+        <input type="range" id="scale-slider" min="50" max="150" step="1" aria-label="调整界面比例">
+        <button class="icon-button" type="button" data-scale-step="1" aria-label="放大界面">＋</button>
+      </div>
+      <small role="status">缩放设置保存在项目的 display-scale.json 中</small>
+      <button type="button" class="quiet" id="scale-reload" hidden>重新读取项目配置</button>
+    </section>
     <input type="file" id="import-file" accept=".json,application/json" hidden>
     <dialog id="dialog" closedby="any"><form id="dialog-form" autocomplete="off"><div id="dialog-content"></div><p id="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button" data-action="cancel">取消</button><button type="submit" class="button primary" id="dialog-submit">保存</button></div></form></dialog>
     <dialog id="discard-dialog" aria-labelledby="discard-title">

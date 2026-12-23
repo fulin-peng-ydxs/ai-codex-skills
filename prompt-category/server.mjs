@@ -1,3 +1,4 @@
+import { validateScale } from './public/display-scale.mjs';
 import http from 'node:http';
 import { readFile, writeFile, rename, mkdir, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -11,6 +12,7 @@ const revision = (text) => createHash('sha256').update(text).digest('hex');
 const assets = new Map([
   ['/', ['public/index.html', 'text/html']],
   ['/live-reload.js', ['public/live-reload.js', 'text/javascript']],
+  ['/display-scale.mjs', ['public/display-scale.mjs', 'text/javascript']],
   ['/app.js', ['public/app.js', 'text/javascript']],
   ['/theme.js', ['public/theme.js', 'text/javascript']],
   ['/style.css', ['public/style.css', 'text/css']],
@@ -34,6 +36,19 @@ async function codeVersion() {
 
 // A single server owns these resources. Writes are serialized and atomically replace each file.
 export function createApp({ dataFile = join(root, 'data/categories.json') } = {}) {
+  const scaleFile = join(dirname(dataFile), 'display-scale.json');
+  async function readScale() {
+    let text;
+    try {
+      text = await readFile(scaleFile, 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      text = '{}';
+    }
+    const value = JSON.parse(text);
+    const empty = value?.constructor === Object && !Object.keys(value).length;
+    return { data: empty ? null : validateScale(value), revision: revision(text) };
+  }
   let queue = Promise.resolve();
   const send = (res, status, value) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -66,8 +81,11 @@ export function createApp({ dataFile = join(root, 'data/categories.json') } = {}
         return send(res, 200, { service: 'prompt-category', pid: process.pid, ready: true });
       }
       const isStore = path === '/api/store';
-      if (isStore && req.method === 'GET') return send(res, 200, await read());
-      if (isStore && req.method === 'PUT') {
+      const isScale = path === '/api/display-scale';
+      const readCurrent = isScale ? readScale : read;
+      const file = isScale ? scaleFile : dataFile;
+      if ((isStore || isScale) && req.method === 'GET') return send(res, 200, await readCurrent());
+      if ((isStore || isScale) && req.method === 'PUT') {
         if (!req.headers['content-type']?.startsWith('application/json')) return send(res, 415, { error: '请提交 JSON' });
         const chunks = [];
         let bytes = 0;
@@ -79,23 +97,24 @@ export function createApp({ dataFile = join(root, 'data/categories.json') } = {}
         let payload;
         try {
           payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          validateStore(payload.data);
+          if (isScale) validateScale(payload.data);
+          else validateStore(payload.data);
         } catch (error) {
           return send(res, 400, { error: error.message });
         }
         const write = queue.then(async () => {
-          const current = await read(true);
+          const current = await readCurrent(true);
           if (payload.revision !== current.revision) {
-            send(res, 409, { error: '文件已被其他窗口修改。请先导出当前草稿，再重新加载。' });
+            send(res, 409, { error: isScale ? '界面比例已变更，请重新读取' : '文件已被其他窗口修改。请先导出当前草稿，再重新加载。' });
             return;
           }
-          const text = JSON.stringify(projectData(payload.data), null, 2) + '\n';
-          await mkdir(dirname(dataFile), { recursive: true });
+          const text = JSON.stringify(isScale ? payload.data : projectData(payload.data), null, 2) + '\n';
+          await mkdir(dirname(file), { recursive: true });
           if (current.backup) {
             await writeFile(current.backup.path, current.backup.text, { flag: 'wx', mode: 0o600 });
           }
-          await writeFile(`${dataFile}.tmp`, text, { mode: 0o600 });
-          await rename(`${dataFile}.tmp`, dataFile);
+          await writeFile(`${file}.tmp`, text, { mode: 0o600 });
+          await rename(`${file}.tmp`, file);
           send(res, 200, { revision: revision(text) });
         });
         queue = write.catch(() => {});

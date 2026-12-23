@@ -1,3 +1,4 @@
+import { initDisplayScale } from '/display-scale.mjs';
 import { validateStore, migrateStore, projectData } from '/schema.mjs';
 import { previewMemory, variablePreferences, previewRows, selectedPreviewText, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
@@ -715,7 +716,7 @@ function renderVariables() {
   variableResizeObserver = new ResizeObserver((entries) => {
     let resized;
     for (const { target } of entries) {
-      const height = Math.round(target.getBoundingClientRect().height);
+      const height = target.offsetHeight;
       if (height === heights.get(target)) continue;
       heights.set(target, height);
       if (height < 96 || height > 10000) continue;
@@ -727,7 +728,7 @@ function renderVariables() {
   $('#variables').querySelectorAll('textarea').forEach((field) => {
     const stored = preferences.read(owner.id, 'variableHeights');
     if (Object.hasOwn(stored, field.dataset.variable)) field.style.height = `${stored[field.dataset.variable]}px`;
-    heights.set(field, Math.round(field.getBoundingClientRect().height));
+    heights.set(field, field.offsetHeight);
     variableResizeObserver.observe(field);
   });
 }
@@ -1001,6 +1002,7 @@ function pickCommonContent(name) {
 // 新建后直接写正文，临时进入编辑模式，保留用户的预览偏好。
 // 草稿只在侧栏占位，提交有效名称后才写入工作空间。
 function createSidebarEntry(label, anchor, commit) {
+  openSidebar();
   const row = document.createElement('div');
   row.className = 'sidebar-draft';
   if (anchor) anchor.after(row);
@@ -1062,6 +1064,7 @@ function createNode(category = workspaceView === 'prompts' ? prompt()?.category 
       view = 'edit';
       $('#search').value = '';
       render();
+      closeSidebar();
       $('#prompt-content').focus({ preventScroll: true });
       $('.node-item.active')?.scrollIntoView({ block: 'nearest' });
     };
@@ -1160,7 +1163,7 @@ async function copy(text) {
 }
 
 const actions = {
-  'open-library': () => { workspaceView = 'library'; render(); },
+  'open-library': () => { closeSidebar(); workspaceView = 'library'; render(); },
   'new-common-content': () => editCommonContent(),
   'restore-variables': () => restoreVariables(),
   'clear-variables': () => {
@@ -1211,6 +1214,7 @@ document.addEventListener('click', (event) => {
     actions[action]?.();
   }
   if (button.dataset.nodeId && !button.hasAttribute('aria-expanded')) {
+    closeSidebar();
     if (workspaceView === 'prompts' && nodeId === button.dataset.nodeId && !$('#search').value.trim()) return;
     workspaceView = 'prompts';
     view = preferredView;
@@ -1293,6 +1297,7 @@ document.addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     if ($('#dialog').open) return;
     event.preventDefault();
+    openSidebar();
     $('#search').focus();
   }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
@@ -1330,7 +1335,17 @@ window.addEventListener('prompt-studio-reload', event => {
   } }, '');
 });
 
-initSidebarResize();
+const resizeSidebar = initSidebarResize();
+initDisplayScale(() => {
+  const sidebar = $('#sidebar');
+  // 侧栏至少 180，主区预留 360，放不下时改用浮层。
+  const compact = document.body.clientWidth < 540;
+  if (compact !== sidebar.hasAttribute('popover')) {
+    closeSidebar();
+    sidebar.toggleAttribute('popover', compact);
+  }
+  resizeSidebar();
+});
 $('[data-action="new-category"]').innerHTML = icon('plus');
 $('#search-icon').innerHTML = icon('search');
 $('#library-icon').innerHTML = icon('copy');
@@ -1468,6 +1483,14 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore 
 }
 
 
+function openSidebar() {
+  $('#sidebar[popover]:not(:popover-open)')?.showPopover();
+}
+
+function closeSidebar() {
+  $('#sidebar:popover-open')?.hidePopover();
+}
+
 // 两个分隔条共享输入与存储逻辑。只在用户操作时修改偏好，窗口缩小时仅限制显示值。
 function bindDivider(divider, { key, initial, min, max, step, measure, paint }) {
   let preferred = initial;
@@ -1500,7 +1523,8 @@ function bindDivider(divider, { key, initial, min, max, step, measure, paint }) 
   });
   divider.addEventListener('pointermove', event => {
     if (!range || drag?.id !== event.pointerId || !divider.hasPointerCapture(event.pointerId)) return;
-    preferred = clamp(drag.value + (event.clientX - drag.x) * range.unitsPerPixel);
+    const delta = (event.clientX - drag.x) / Number(document.body.style.zoom);
+    preferred = clamp(drag.value + delta * range.unitsPerPixel);
     apply();
   });
   function finish(event) {
@@ -1532,12 +1556,11 @@ function bindDivider(divider, { key, initial, min, max, step, measure, paint }) 
 
 function initSidebarResize() {
   const workspace = $('.workspace');
-  const apply = bindDivider($('#sidebar-divider'), {
+  return bindDivider($('#sidebar-divider'), {
     key: 'prompt-category-sidebar-width', initial: 240, min: 180, max: 480, step: 10,
-    measure: () => ({ lower: 180, upper: Math.max(180, Math.min(480, window.innerWidth - 360)), unitsPerPixel: 1 }),
+    measure: () => ({ lower: 180, upper: Math.max(180, Math.min(480, workspace.clientWidth - 360)), unitsPerPixel: 1 }),
     paint: width => workspace.style.setProperty('--sidebar-width', `${width}px`),
   });
-  window.addEventListener('resize', apply);
 }
 
 function initEditorResize() {

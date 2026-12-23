@@ -1,0 +1,21 @@
+{
+  "mode": "custom",
+  "percent": 100,
+  "profiles": [
+    {
+      "width": 2560,
+      "height": 1410,
+      "percent": 95
+    },
+    {
+      "width": 1800,
+      "height": 1130,
+      "percent": 85
+    },
+    {
+      "width": 3360,
+      "height": 1860,
+      "percent": 100
+    }
+  ]
+}
