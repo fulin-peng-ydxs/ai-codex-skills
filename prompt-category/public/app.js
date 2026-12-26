@@ -392,8 +392,13 @@ function renderSidebar() {
   });
 }
 
-// 窄行复用同一组操作。焦点离开本行或按 Esc 时收起，避免覆盖其他标题。
 $('#category-list').addEventListener('click', event => {
+  // 行边缘、间隙和圆点复用名称按钮的行为，保留分组折叠和独立操作。
+  if (event.target.matches('.node-item, .node-toggle-spacer')) {
+    event.target.closest('.node-item').querySelector('.node-select').click();
+    return;
+  }
+  // 窄行复用同一组操作。焦点离开本行或按 Esc 时收起，避免覆盖其他标题。
   const actions = event.target.closest('.row-actions');
   if (actions) actions.previousElementSibling.setAttribute('aria-expanded', 'false');
   const button = event.target.closest('.row-more');
@@ -536,7 +541,7 @@ function initNodeDrag(list) {
     if (!drag || drag.id !== event.pointerId) return;
     drag.x = event.clientX; drag.y = event.clientY;
     if (!drag.active) {
-      if (Math.abs(drag.y - drag.startY) < 5) return;
+      if (Math.abs(drag.y - drag.startY) < 10) return;
       drag.active = true; list.setPointerCapture(drag.id); drag.card.classList.add('dragging');
       frame = requestAnimationFrame(tick);
     }
