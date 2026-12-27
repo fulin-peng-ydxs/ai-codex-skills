@@ -98,12 +98,12 @@ class PackageFixtures(unittest.TestCase):
         return check_links(self.root)
 
     def test_source_moved_up_one_directory(self):
-        self.write("AGENTS.md")
-        source = self.write("a/b/c/rules.md", "[入口](../../../AGENTS.md)")
+        self.write("SKILL.md")
+        source = self.write("a/b/c/rules.md", "[入口](../../../SKILL.md)")
         self.assertEqual([], self.errors())
         source.rename(self.root / "a/b/rules.md")
         self.assertIn("越出", self.errors()[0])
-        self.write("../AGENTS.md")
+        self.write("../SKILL.md")
         self.assertIn("越出", self.errors()[0])
 
     def test_moved_target(self):
@@ -115,7 +115,7 @@ class PackageFixtures(unittest.TestCase):
 
     def test_encoded_traversal_and_absolute_paths(self):
         self.write("rules.md", "[a](%2e%2e/out.md) [b](%2Ftmp/file.md)")
-        self.write("AGENTS.md", "[c](/outside) [d](../x)")
+        self.write("SKILL.md", "[c](/outside) [d](../x)")
         self.assertEqual(4, len(self.errors()))
 
     def test_symlinks_cannot_escape_or_loop(self):
