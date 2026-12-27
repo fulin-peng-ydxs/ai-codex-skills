@@ -222,16 +222,21 @@ class HookTests(unittest.TestCase):
 
     def test_trusted_local_checks_work_without_server_registration(self):
         # Local checks must not require SSH or borrow remote permissions.
-        skills = WORKFLOW.parent
+        validator = WORKFLOW.parent/'.system/skill-creator/scripts/quick_validate.py'
         commands = [
             [sys.executable, str(ROOT/'scripts/check_archive.py'), 'index', '--repo', str(self.project),
              '--operations-root', 'agent-works/operations'],
-            [sys.executable, str(skills/'.system/skill-creator/scripts/quick_validate.py'), str(WORKFLOW)],
             [sys.executable, '-m', 'unittest', 'discover', '-s', str(ROOT/'tests'), '-p', 'test_*.py'],
             [sys.executable, str(ROOT/'scripts/check_command.py'), '--policy', str(self.ops/'command-policy.json'),
              '--server-id', 'fixture', '--user', 'operator', '--command', 'id'],
         ]
         (self.ops/'servers.yaml').unlink()
+        check = [sys.executable, str(validator), str(WORKFLOW)]
+        if validator.is_file():
+            commands.append(check)
+        else:
+            self.assertEqual({'decision': 'stop', 'reason': 'unbound-or-wrapped-command'},
+                             hook.evaluate(self.local_event(check), self.project))
         for argv in commands:
             with self.subTest(argv=argv):
                 self.assertEqual({'decision': 'pass', 'reason': 'trusted-local-check'},

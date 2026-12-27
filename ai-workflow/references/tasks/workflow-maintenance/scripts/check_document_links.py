@@ -9,10 +9,6 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[4]
-ENTRY_EXCLUSIONS = {
-    "../prompt-category",
-    str(Path.home() / ".codex/skills/prompt-category"),
-}
 FILE_SUFFIXES = {
     ".md",
     ".markdown",
@@ -304,8 +300,6 @@ def resolve_target(root, parent, path, index):
 
 
 def validate(root, source, raw, index, documents, report):
-    if source == root / "AGENTS.md" and raw in ENTRY_EXCLUSIONS:
-        return
     if re.match(r"^[A-Za-z]:[\\/]", raw) or raw.startswith("\\"):
         raise ValueError("请使用包内相对路径")
     try:

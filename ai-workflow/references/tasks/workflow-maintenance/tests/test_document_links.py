@@ -113,20 +113,9 @@ class PackageFixtures(unittest.TestCase):
         path.rename(self.root / "test.md")
         self.assertIn("目标不存在", self.errors()[0])
 
-    def test_only_exact_entry_exclusions(self):
-        absolute = Path.home() / ".codex/skills/prompt-category"
-        links = f"[甲](../prompt-category) [乙](<{absolute}>)"
-        self.write("AGENTS.md", links)
-        self.assertEqual([], self.errors())
-        self.write("other.md", links)
-        self.assertEqual(2, len(self.errors()))
-        self.write("AGENTS.md", "[丙](../prompt-category/file.md)")
-        self.assertEqual(3, len(self.errors()))
-
     def test_encoded_traversal_and_absolute_paths(self):
-        self.write(
-            "a.md", "[a](%2e%2e/out.md) [b](%2Ftmp/file.md) [c](/outside) [d](../x)"
-        )
+        self.write("rules.md", "[a](%2e%2e/out.md) [b](%2Ftmp/file.md)")
+        self.write("AGENTS.md", "[c](/outside) [d](../x)")
         self.assertEqual(4, len(self.errors()))
 
     def test_symlinks_cannot_escape_or_loop(self):
