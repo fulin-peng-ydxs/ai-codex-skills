@@ -301,6 +301,74 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(state['context']['return_sha'], original_sha)
         self.assertEqual(state['watch']['remaining_seconds'], 1780)
 
+    def repair_with_runs(self, state, *, old_ids=(11,), new_ids=(12,), changes=None,
+                         scope='all', completion='validation', new_round=True):
+        new_head = 'c' * 40
+        self.run_watch([frame(checks=[check('fail', run=11)])], state=state,
+                       scope='all', completion='validation', run_ids=old_ids)
+        before = json.loads(json.dumps(state))
+        github = GitHub([frame(merged(headRefOid=new_head), checks=[check(run=12)],
+                               check_sha=new_head, run_sha=new_head)])
+        clock = FakeClock(20)
+
+        def query(args, timeout):
+            if '/actions/runs/' in args[1] and '/attempts/' not in args[1]:
+                run = int(args[1].split('/')[-1])
+                old = run in old_ids
+                return {'id': run, 'head_sha': HEAD if old else new_head,
+                        'head_repository': {'id': 8}, 'head_branch': 'codex/task',
+                        'event': 'pull_request', 'workflow_id': 5, 'run_attempt': 1,
+                        'status': 'completed', 'conclusion': 'failure' if old else 'success',
+                        **(changes or {}).get(run, {})}
+            return github.query(args, timeout)
+
+        try:
+            return watcher.watch_pr(PR_URL, new_head, state=state, new_round=new_round,
+                                    query=query, now=clock.now, wall=clock.wall, sleep=clock.sleep,
+                                    scope=scope, completion=completion, run_ids=new_ids)
+        except ValueError:
+            self.assertEqual(state, before)
+            raise
+
+    def test_repair_replaces_run_without_losing_failure_or_extending_deadline(self):
+        state = {}
+        code, result = self.repair_with_runs(state)
+        self.assertEqual((code, result['validation_status']), (0, 'passed'))
+        self.assertEqual(state['watch']['scope']['run_ids'], [12])
+        self.assertEqual(state['watch']['remaining_seconds'], 1780)
+        previous, = state['watch_history']
+        self.assertEqual(previous['identity']['head'], HEAD)
+        self.assertEqual(previous['scope']['run_ids'], [11])
+        self.assertEqual(previous['latest']['runs'][0]['conclusion'], 'failure')
+        self.assertNotIn('goal_changes', state)
+
+    def test_repair_rejects_unverified_or_unrelated_replacements(self):
+        for change in ({'workflow_id': 6}, {'workflow_id': None}, {'event': 'push'},
+                       {'head_branch': 'other'}, {'head_repository': {'id': 9}},
+                       {'head_sha': HEAD}, {'id': 15}, {'pull_requests': [{'number': 2}]}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.repair_with_runs({}, changes={12: change})
+
+    def test_repair_cannot_drop_targets_or_weaken_validation(self):
+        for options in (dict(old_ids=(11, 13), new_ids=(12, 12)), dict(new_ids=()),
+                        dict(scope='required'), dict(completion='merge'), dict(new_round=False)):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, 'narrowing'):
+                self.repair_with_runs({}, **options)
+
+    def test_repair_requires_distinct_new_runs_for_every_workflow(self):
+        options = dict(old_ids=(11, 13), new_ids=(12, 14))
+        code, _ = self.repair_with_runs({}, **options, changes={13: {'workflow_id': 6},
+                                                               12: {'workflow_id': 6}})
+        self.assertEqual(code, 0)
+        with self.assertRaisesRegex(ValueError, 'narrowing'):
+            self.repair_with_runs({}, **options, changes={13: {'workflow_id': 6}})
+        with self.assertRaisesRegex(ValueError, 'previous run IDs'):
+            self.repair_with_runs({}, new_ids=(11, 12))
+
+    def test_replacement_failure_still_blocks_validation(self):
+        code, result = self.repair_with_runs({}, changes={12: {'conclusion': 'failure'}})
+        self.assertEqual((code, result['status']), (1, 'validation_failed'))
+
     def test_empty_or_mismatched_reviewed_commit_list_cannot_admit_a_source(self):
         for allowed in ([], ['c' * 40]):
             state = {'context': {'pr_url': PR_URL, 'source_sha': HEAD, 'allowed_commits': allowed}}

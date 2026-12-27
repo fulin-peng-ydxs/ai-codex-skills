@@ -251,6 +251,13 @@ def job_stage(job):
     }
 
 
+def workflow_run(query, host, repository, run_id, head):
+    run = api(query, host, f"repos/{repository}/actions/runs/{run_id}")
+    if not isinstance(run, dict) or run.get("head_sha") != head or run.get("id") != run_id:
+        raise QueryFailure("run_source_sha_mismatch")
+    return run
+
+
 def checks_snapshot(pr_url, head, query, *, run_ids=(), diagnose=True):
     """Keep same-name events/attempts separate; never treat a new run as replacing an old one."""
     host, repository, _ = parse_pr_url(pr_url)
@@ -311,9 +318,7 @@ def checks_snapshot(pr_url, head, query, *, run_ids=(), diagnose=True):
         needed = set(run_ids) | {item["run_id"] for item in checks if "run_id" in item
                                 and (item["required"] or item["bucket"] != "pass")}
         for run_id in sorted(needed):
-            run = api(query, host, f"repos/{repository}/actions/runs/{run_id}")
-            if not isinstance(run, dict) or run.get("head_sha") != head or run.get("id") != run_id:
-                raise QueryFailure("run_source_sha_mismatch")
+            run = workflow_run(query, host, repository, run_id, head)
             attempt = run.get("run_attempt")
             if not isinstance(attempt, int) or isinstance(attempt, bool) or attempt <= 0:
                 raise QueryFailure("missing_run_attempt")

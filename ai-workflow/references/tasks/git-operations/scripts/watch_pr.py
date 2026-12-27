@@ -5,6 +5,7 @@ import argparse
 import json
 import subprocess
 import time
+from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from github_pr import (
     outcome,
     parse_pr_url,
     query_json,
+    workflow_run,
 )
 from pr_state import (
     checkpoint_wait,
@@ -131,6 +133,36 @@ def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="requi
     return "pending", details
 
 
+def verify_run_replacements(query, pr_url, previous, head, expected_base, old_ids, new_ids):
+    """Match distinct runs across commits, including checkpoints without workflow metadata."""
+    host, repository, number = parse_pr_url(pr_url)
+    pr = query(["pr", "view", pr_url, "--json", PR_FIELDS])
+    if (not isinstance(pr, dict) or str(pr.get("url")).rstrip("/") != pr_url.rstrip("/")
+            or pr.get("headRefOid") != head
+            or (expected_base and pr.get("baseRefName") != expected_base)):
+        raise ValueError("cannot verify repair PR identity")
+
+    def targets(ids, sha):
+        result = Counter()
+        for run_id in ids:
+            run = workflow_run(query, host, repository, run_id, sha)
+            links = run.get("pull_requests")
+            if links and not any(isinstance(link, dict) and link.get("number") == number for link in links):
+                raise ValueError("run belongs to a different PR")
+            source = run.get("head_repository")
+            source_id = source.get("id") if isinstance(source, dict) else None
+            workflow, event, branch = run.get("workflow_id"), run.get("event"), run.get("head_branch")
+            if (type(source_id) is not int or source_id <= 0 or type(workflow) is not int or workflow <= 0
+                    or not isinstance(event, str) or not event or not isinstance(branch, str)
+                    or not branch or branch != pr.get("headRefName")):
+                raise ValueError("unverified workflow run identity")
+            result[source_id, workflow, event, branch] += 1
+        return result
+
+    if targets(old_ids, previous["identity"]["head"]) - targets(new_ids, head):
+        raise ValueError("narrowing verification requires an explicit user goal change")
+
+
 def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAULT_INTERVAL_SECONDS, *,
              query=query_json, now=time.monotonic, sleep=time.sleep, wall=time.time,
              state=None, state_path=None, ci_timeout=None, ceiling=3600, new_round=False,
@@ -159,14 +191,20 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
     old_scope = previous.get("scope")
     selected_scope = {"checks": scope, "run_ids": list(run_ids), "completion": completion}
     goal_change = None
+    replacing_runs = False
     if old_scope is not None:
         if (not isinstance(old_scope, dict) or old_scope.get("checks") not in {"required", "all"}
                 or old_scope.get("completion") not in {"merge", "validation"}
-                or not isinstance(old_scope.get("run_ids"), list)):
+                or not isinstance(old_scope.get("run_ids"), list)
+                or any(type(run) is not int or run <= 0 for run in old_scope["run_ids"])):
             raise ValueError("invalid saved verification scope")
+        old_ids, new_ids = set(old_scope["run_ids"]), set(run_ids)
+        if new_round and old_ids & new_ids:
+            raise ValueError("previous run IDs cannot belong to a new source SHA")
+        replacing_runs = new_round and bool(old_ids) and len(new_ids) >= len(old_ids) and not allow_goal_change
         narrowing = (old_scope.get("checks") == "all" and scope != "all") or (
             old_scope.get("completion") == "validation" and completion != "validation"
-        ) or not set(old_scope.get("run_ids", [])).issubset(run_ids)
+        ) or (not old_ids.issubset(new_ids) and not replacing_runs)
         if narrowing and not allow_goal_change:
             raise ValueError("narrowing verification requires an explicit user goal change")
         if narrowing:
@@ -187,6 +225,10 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
     original_base = previous.get("base_branch")
     if expected_base and original_base and expected_base != original_base:
         raise ValueError("target branch changed in the saved watch")
+    # Stage the new budget and source until the replacement is proven.
+    if replacing_runs:
+        original_state = state
+        state = deepcopy(state)
     context = state.setdefault("context", {"pr_url": pr_url, "source_sha": expected_head})
     if not isinstance(context, dict) or context.get("pr_url") != pr_url:
         raise ValueError("state belongs to a different PR")
@@ -252,6 +294,15 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
         if remaining <= 0:
             raise QueryFailure("deadline_reached")
         return query(arguments, min(30, remaining))
+
+    if replacing_runs:
+        try:
+            verify_run_replacements(bounded_query, pr_url, previous, expected_head, expected_base,
+                                    old_ids, new_ids)
+        except QueryFailure as error:
+            raise ValueError(f"cannot verify replacement runs: {error}") from error
+        original_state.update(state)
+        state = original_state
 
     persist()
     while now() < deadline:
