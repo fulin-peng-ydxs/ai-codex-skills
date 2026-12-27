@@ -1,13 +1,16 @@
 {
   "version": 3,
   "categoryOrder": [
-    "开发任务",
     "配置环境",
-    ""
+    "任务开发",
+    "前端处理",
+    "通用审查",
+    "文档审查",
+    "股票分析"
   ],
   "categories": [
     "配置环境",
-    "开发任务",
+    "任务开发",
     "文档审查",
     "前端处理",
     "通用审查",
@@ -49,22 +52,25 @@
       "id": "cdc5cb82-89a9-4930-8f6d-ee8e08cf7f89",
       "name": "需求闭环与审查",
       "description": "",
-      "category": "开发任务",
+      "category": "任务开发",
       "content": ""
     },
     {
       "id": "eb6b7b22-a2f1-4afe-bb0f-2006bc4c2812",
       "name": "开发方案与审查",
       "description": "",
-      "category": "开发任务",
+      "category": "任务开发",
       "content": ""
     },
     {
-      "id": "9014c855-c9ea-4317-8934-bca896e276e5",
-      "name": "合规审查",
+      "id": "fd46fbc6-6080-400f-b217-2f4772b131a7",
+      "name": "合理审查",
       "description": "",
       "category": "文档审查",
-      "content": "对 {{target}} 进行各维度深度审查：\n\n-内容是否为最新事实\n-内容是否合理、符合相关的专项规范要求\n-是否符合项目自身的规范要求"
+      "content": "对 {{target}} 进行各维度深度文档审查：\n\n-内容是否为最新事实\n-内容是否合理、是否遵守适用的各项规范要求",
+      "variableValues": {
+        "target": "当前改动"
+      }
     },
     {
       "id": "9ec3cd3b-ff0e-4d63-8522-ce3232013f4a",
@@ -83,7 +89,7 @@
       "name": "交叉审查",
       "description": "",
       "category": "通用审查",
-      "content": "对{{target}} 进行各维度深度审查：\n\n-对应内容里适用的规范有没有完全遵守\n-对应内容是否合理，是否存在错误或缺失的地方\n\n-对应的改动是否合理，是否存在错改或漏改的地方\n",
+      "content": "对{{target}} 进行各维度深度审查：\n\n-对应内容里适用的各项通用和项目规范有没有完全遵守\n-对应内容是否合理，是否存在错误或遗漏的地方",
       "variableValues": {
         "target": "当前改动"
       }
@@ -110,7 +116,7 @@
       "name": "规范遵守审查",
       "description": "",
       "category": "前端处理",
-      "content": "对 {{range}}  的前端代码进行各维度深度审查：\n\n-对应的DESIGN.md 等前端规范内容是否正确、是否同步最新事实\n-是否完全遵守适用的前端的规范",
+      "content": "对 {{range}}  的前端代码进行各维度深度审查：\n\n-对应的DESIGN.md 等前端规范内容是否正确、是否同步最新事实\n-是否完全遵守适用的前端的各项规范",
       "variableValues": {
         "range": "当前改动"
       }
@@ -119,7 +125,7 @@
       "id": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
       "name": "结果验收与报告",
       "description": "",
-      "category": "开发任务",
+      "category": "任务开发",
       "isPrompt": false,
       "content": ""
     },
@@ -127,7 +133,15 @@
       "id": "1ee9fbe2-eed8-4050-aa6e-7e9b61aa03af",
       "name": "代码交叉验证",
       "description": "",
-      "category": "开发任务",
+      "category": "任务开发",
+      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "content": ""
+    },
+    {
+      "id": "21c1af9b-b7a3-4cda-868d-966a9e37359b",
+      "name": "性能交叉测试",
+      "description": "",
+      "category": "任务开发",
       "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
       "content": ""
     },
@@ -135,7 +149,7 @@
       "id": "3e750cbd-6c86-4c91-99e6-36857ad05fb1",
       "name": "业务交叉审查",
       "description": "",
-      "category": "开发任务",
+      "category": "任务开发",
       "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
       "content": ""
     },
@@ -143,7 +157,7 @@
       "id": "da33b71e-3b17-410e-b567-2d9c3d6e8d03",
       "name": "功能开发报告",
       "description": "",
-      "category": "开发任务",
+      "category": "任务开发",
       "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
       "content": ""
     },
@@ -151,7 +165,7 @@
       "id": "0e432043-3d2c-4af2-a8db-97e07feabb37",
       "name": "Agent优化完善",
       "description": "",
-      "category": "开发任务",
+      "category": "任务开发",
       "content": ""
     },
     {
@@ -159,7 +173,7 @@
       "name": "统一复用审查",
       "description": "",
       "category": "前端处理",
-      "content": "对 {{range}}  的前端代码进行各维度深度审查：\n\n-重点关注：存在没有统一规范，使用私有规范的、有统一规范，但私有实现的\n\n",
+      "content": "对 {{range}}  的前端代码进行各维度深度审查：\n\n-重点关注：可以统一规范的，但使用私有规范实现的、有统一规范，但是私有实现的、没有复用化实现，造成难以维护和使用不统一的\n-边界条件：允许存在特定的实现与规范之间的差异，但必须是合理的、有明确说明、符合实际业务需求",
       "variableValues": {
         "range": "项目整体"
       }
@@ -170,6 +184,38 @@
       "description": "",
       "category": "股票分析",
       "content": "按照 长期分红投资分析的要求， 对{{target}}进行全面和深度的分析"
+    },
+    {
+      "id": "22857784-94fd-4e8b-a163-c3aa40edda3a",
+      "name": "页面实现审查",
+      "description": "",
+      "category": "前端处理",
+      "isPrompt": false,
+      "content": ""
+    },
+    {
+      "id": "128048f6-4f3a-49c5-a188-082b4bfbdf71",
+      "name": "视觉审查",
+      "description": "",
+      "category": "前端处理",
+      "parentId": "22857784-94fd-4e8b-a163-c3aa40edda3a",
+      "content": ""
+    },
+    {
+      "id": "a2f1a6b2-de10-482a-acea-e530fe477197",
+      "name": "布局交互",
+      "description": "",
+      "category": "前端处理",
+      "parentId": "22857784-94fd-4e8b-a163-c3aa40edda3a",
+      "content": ""
+    },
+    {
+      "id": "6c16c42d-aad6-4ab9-8db0-7fe87d09231c",
+      "name": "布局审查",
+      "description": "",
+      "category": "前端处理",
+      "parentId": "22857784-94fd-4e8b-a163-c3aa40edda3a",
+      "content": ""
     }
   ]
 }
