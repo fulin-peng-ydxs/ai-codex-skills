@@ -1,5 +1,5 @@
 interface:
-  display_name: "通用任务工作流"
+  display_name: "任务工作流"
   short_description: "根据任务选择适用专项，明确验收标准，核实结果并交付"
 policy:
   allow_implicit_invocation: true

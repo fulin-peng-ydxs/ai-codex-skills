@@ -3,7 +3,7 @@ name: ai-workflow
 description: 适用条件：所有任务。不适用条件：没有。允许自动调用：true
 ---
 
-# 通用任务工作流
+# 任务工作流
 
 所有任务均遵守[任务执行要求](references/tasks/task-execution/rules.md)，用证据核实结果是否符合要求
 
