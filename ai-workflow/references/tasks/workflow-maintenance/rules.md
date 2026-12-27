@@ -23,7 +23,7 @@ Codex 是 `ai-workflow` 的唯一维护源。按请求由 AI 直接同步到 Cla
 
 ## 引用检查
 
-新增、修改、移动或删除工作流文档及其引用资源后，在获准的技能维护环境中，从待检查的 `ai-workflow` 根目录运行[引用测试](tests/test_document_links.py)。日常使用技能或只维护运维项目资料时无需运行
+新增、修改、移动或删除工作流文档及其引用资源后，在允许校验的技能维护环境中，从待检查的 `ai-workflow` 根目录运行[引用测试](tests/test_document_links.py)。日常使用技能或只维护运维项目资料时无需运行
 
 ```bash
 python3 -B -m unittest discover -s references/tasks/workflow-maintenance/tests
