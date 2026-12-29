@@ -21,7 +21,9 @@
 ### 文件位置
 
 - 无既定文件名时，需求文档使用 `requirements.md`，开发方案使用 `development-solution.md`，业务审查报告使用 `business-audit.md`
+- 项目设计规范默认使用项目根目录下的 `DESIGN.md`
 - 需求、调研、计划、原型、开发记录、专项验收和配套截图等开发过程资料放在 `agent-works/development-process/{module-slug}/`。同一模块的独立变更再分 `{change-slug}/`
+- 前端原型放在本次功能目录的 `prototypes/` 下，文件名使用 `{page-slug}.*`
 - 规范、架构、使用指南、运行手册和持续更新的验收清单等长期文档放在 `agent-works/` 下对应的专题目录，留在 `development-process/` 外
 - 复用对应的已有目录，新建目录使用含义清楚的 `kebab-case` 名称
 - 整理文档时，不移动在用的工程脚本、数据库迁移文件和运行数据

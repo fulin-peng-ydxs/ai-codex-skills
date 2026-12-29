@@ -8,7 +8,7 @@
 
 ## 验证执行
 
-- 根据实际影响选择验证方式，按需结合[前端验证](topics/frontend-verification.md)和 [Java 验证](topics/java-verification.md)
+- 根据实际影响和项目要求选择验证方式，按需结合[前端验证](topics/frontend-verification.md)和 [Java 验证](topics/java-verification.md)
 - 沿实际使用路径核实预期结果及必要的处理过程。涉及实际运行效果时，验证最终结果
 - 修复缺陷时，安全可行的情况下先复现问题，修复后按原触发条件复验并检查同类影响
 - 优先使用真实场景和数据。使用替代样本或模拟环境时，确保关键条件具有代表性，明确验证局限
