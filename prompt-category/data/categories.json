@@ -2,7 +2,7 @@
   "version": 3,
   "categoryOrder": [
     "配置环境",
-    "任务开发",
+    "通用开发",
     "前端处理",
     "通用审查",
     "文档审查",
@@ -10,7 +10,7 @@
   ],
   "categories": [
     "配置环境",
-    "任务开发",
+    "通用开发",
     "文档审查",
     "前端处理",
     "通用审查",
@@ -32,7 +32,8 @@
         "当前改动",
         "项目整体",
         "长期文档",
-        "所有文档"
+        "所有文档",
+        "此次任务"
       ]
     }
   ],
@@ -49,25 +50,11 @@
       }
     },
     {
-      "id": "cdc5cb82-89a9-4930-8f6d-ee8e08cf7f89",
-      "name": "需求闭环与审查",
-      "description": "",
-      "category": "任务开发",
-      "content": ""
-    },
-    {
-      "id": "eb6b7b22-a2f1-4afe-bb0f-2006bc4c2812",
-      "name": "开发方案与审查",
-      "description": "",
-      "category": "任务开发",
-      "content": ""
-    },
-    {
       "id": "fd46fbc6-6080-400f-b217-2f4772b131a7",
       "name": "合理审查",
       "description": "",
       "category": "文档审查",
-      "content": "对 {{target}} 进行各维度深度文档审查：\n\n-内容是否为最新事实\n-内容是否合理、是否遵守适用的各项规范要求",
+      "content": "对 {{target}} 进行各维度深度审查：\n\n-内容是否为最新事实\n-内容是否合理、是否遵守适用的各项规范要求",
       "variableValues": {
         "target": "当前改动"
       }
@@ -77,7 +64,7 @@
       "name": "编排审查",
       "description": "",
       "category": "文档审查",
-      "content": "对 {{target}} 进行深度审查：\n\n-重点关注：文档内容职责错乱、规则重复和冗余、表达啰嗦与流水作以及编排不合理等问题",
+      "content": "对 {{target}} 进行深度审查：\n\n-重点关注：文档内容职责错乱、规则重复和冗余、表达啰嗦或流水账与以及编排不合理等问题",
       "variableValues": {
         "target": "ai-workflow",
         "rule": "工作流维护要求",
@@ -89,7 +76,7 @@
       "name": "交叉审查",
       "description": "",
       "category": "通用审查",
-      "content": "对{{target}} 进行各维度深度审查：\n\n-对应内容里适用的各项通用和项目规范有没有完全遵守\n-对应内容是否合理，是否存在错误或遗漏的地方",
+      "content": "对{{target}} 进行各维度深度审查：\n\n-对应内容里有没有完全遵守适用的各项通用和项目规范\n-对应内容是否合理，是否存在错误或遗漏的地方\n\n-用户原始的各项要求现有成果是否已经完全满足",
       "variableValues": {
         "target": "当前改动"
       }
@@ -116,57 +103,10 @@
       "name": "规范遵守审查",
       "description": "",
       "category": "前端处理",
-      "content": "对 {{range}}  的前端代码进行各维度深度审查：\n\n-对应的DESIGN.md 等前端规范内容是否正确、是否同步最新事实\n-是否完全遵守适用的前端的各项规范",
+      "content": "对 {{range}}  的前端代码进行各维度深度审查：\n\n-对应的DESIGN.md 等前端规范内容是否正确、是否同步最新事实\n-是否完全遵守适用的前端各项规范",
       "variableValues": {
         "range": "当前改动"
       }
-    },
-    {
-      "id": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
-      "name": "结果验收与报告",
-      "description": "",
-      "category": "任务开发",
-      "isPrompt": false,
-      "content": ""
-    },
-    {
-      "id": "1ee9fbe2-eed8-4050-aa6e-7e9b61aa03af",
-      "name": "代码交叉验证",
-      "description": "",
-      "category": "任务开发",
-      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
-      "content": ""
-    },
-    {
-      "id": "21c1af9b-b7a3-4cda-868d-966a9e37359b",
-      "name": "性能交叉测试",
-      "description": "",
-      "category": "任务开发",
-      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
-      "content": ""
-    },
-    {
-      "id": "3e750cbd-6c86-4c91-99e6-36857ad05fb1",
-      "name": "业务交叉审查",
-      "description": "",
-      "category": "任务开发",
-      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
-      "content": ""
-    },
-    {
-      "id": "da33b71e-3b17-410e-b567-2d9c3d6e8d03",
-      "name": "功能开发报告",
-      "description": "",
-      "category": "任务开发",
-      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
-      "content": ""
-    },
-    {
-      "id": "0e432043-3d2c-4af2-a8db-97e07feabb37",
-      "name": "Agent优化完善",
-      "description": "",
-      "category": "任务开发",
-      "content": ""
     },
     {
       "id": "88a4fbbc-bc7a-4d5e-9e03-3918019a0c3d",
@@ -203,7 +143,7 @@
     },
     {
       "id": "a2f1a6b2-de10-482a-acea-e530fe477197",
-      "name": "布局交互",
+      "name": "交互审查",
       "description": "",
       "category": "前端处理",
       "parentId": "22857784-94fd-4e8b-a163-c3aa40edda3a",
@@ -216,6 +156,87 @@
       "category": "前端处理",
       "parentId": "22857784-94fd-4e8b-a163-c3aa40edda3a",
       "content": ""
+    },
+    {
+      "id": "cdc5cb82-89a9-4930-8f6d-ee8e08cf7f89",
+      "name": "需求闭环",
+      "description": "",
+      "category": "通用开发",
+      "content": "结合实际业务场景，深入分析用户的初步想法，形成完整、清晰、可验收的需求：\n\n- 核心要求：讲清用户要解决什么问题、各方如何协作完成业务，以及怎样才算达成目标\n- 需求澄清：主动发现影响业务流程和需求范围的遗漏、歧义或冲突，就关键取舍与用户确认，不将推测当作既定需求\n- 验收标准：用典型场景和关键例外说明预期结果，让用户能据此判断需求是否得到满足\n\n需求如下：{{content}}"
+    },
+    {
+      "id": "eb6b7b22-a2f1-4afe-bb0f-2006bc4c2812",
+      "name": "开发方案",
+      "description": "",
+      "category": "通用开发",
+      "content": "遵守适用的各项规范要求，进行各维度的深度分析，制定完整、合理且切实可行的开发方案：\n\n- 核心要求：既能清晰理解整体实现思路，又能明确各项功能的具体实现\n- 实现设计：在充分满足需求、保障性能与安全的前提下，将改动控制在最小合理范围内\n- 结果验收：提供完整、可直接执行的人工验收方案\n\n需求如下：{{content}}"
+    },
+    {
+      "id": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "name": "结果验收",
+      "description": "",
+      "category": "通用开发",
+      "isPrompt": false,
+      "content": ""
+    },
+    {
+      "id": "2b9b9a40-2def-4b19-9842-ea98a1a3033f",
+      "name": "任务达成审查",
+      "description": "",
+      "category": "通用开发",
+      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "content": ""
+    },
+    {
+      "id": "1ee9fbe2-eed8-4050-aa6e-7e9b61aa03af",
+      "name": "代码交叉验证",
+      "description": "",
+      "category": "通用开发",
+      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "content": ""
+    },
+    {
+      "id": "21c1af9b-b7a3-4cda-868d-966a9e37359b",
+      "name": "性能交叉测试",
+      "description": "",
+      "category": "通用开发",
+      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "content": ""
+    },
+    {
+      "id": "3e750cbd-6c86-4c91-99e6-36857ad05fb1",
+      "name": "业务交叉审查",
+      "description": "",
+      "category": "通用开发",
+      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "content": ""
+    },
+    {
+      "id": "da33b71e-3b17-410e-b567-2d9c3d6e8d03",
+      "name": "功能开发报告",
+      "description": "",
+      "category": "通用开发",
+      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "content": ""
+    },
+    {
+      "id": "0e432043-3d2c-4af2-a8db-97e07feabb37",
+      "name": "工程优化",
+      "description": "",
+      "category": "通用开发",
+      "isPrompt": false,
+      "content": ""
+    },
+    {
+      "id": "9d6760dd-59f7-43cd-96d1-bb36dbda10ef",
+      "name": "任务经验沉淀",
+      "description": "",
+      "category": "通用开发",
+      "parentId": "0e432043-3d2c-4af2-a8db-97e07feabb37",
+      "content": "复盘{{target}}，结合实际结果和用户反馈，判断哪些经验值得纳入项目规范或全局规范：\n\n- 沉淀建议：具有长期复用价值，且必须符合对应目标规范的各项设计要求\n- 规范归属：项目特有的约定留在项目规范，跨项目通用的经验归入全局规范，已有规范充分覆盖的内容不重复补充\n",
+      "variableValues": {
+        "target": "此次任务"
+      }
     }
   ]
 }
