@@ -42,5 +42,5 @@ python3 -B -m unittest discover -s references/tasks/workflow-maintenance/tests
 ```
 
 - 本地链接仅允许包内相对路径。[检查器](scripts/check_document_links.py)离线核对路径、大小写和 Markdown 章节，忽略网络链接及代码、注释中的示例
-- 核实疑似缺少定义的引用提示。未发现测试不得判为通过
+- 核实疑似缺少定义的引用提示
 - 受控运维项目遵守[本地校验入口限制](../server-operations/topics/host-integration.md#受控本地校验入口)，不得关闭 Hook、放宽权限或切换目录、通道规避限制

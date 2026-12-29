@@ -2,7 +2,7 @@
 
 用于明确任务执行中的核查要求、授权边界和异常处理方式
 
-涉及 Git 时使用[Git 工作区保护](topics/git-workspace.md)，涉及临时文件时使用[临时产物管理](topics/temporary-artifacts.md)
+涉及 Git 时使用[Git 工作区保护](topics/git-workspace.md)，涉及临时文件时使用[临时产物管理](topics/temporary-artifacts.md)，需要评估问题等级时使用[问题严重程度](topics/issue-severity.md)
 
 ## 通用要求
 
