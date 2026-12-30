@@ -11,6 +11,7 @@ const maxBytes = 5 * 1024 * 1024;
 const revision = (text) => createHash('sha256').update(text).digest('hex');
 const assets = new Map([
   ['/', ['public/index.html', 'text/html']],
+  ['/favicon.svg', ['public/favicon.svg', 'image/svg+xml']],
   ['/live-reload.js', ['public/live-reload.js', 'text/javascript']],
   ['/display-scale.mjs', ['public/display-scale.mjs', 'text/javascript']],
   ['/app.js', ['public/app.js', 'text/javascript']],
@@ -147,6 +148,12 @@ export function createApp({
         const content = path === '/'
           ? (await readFile(join(root, file), 'utf8')).replace('__CODE_VERSION__', await codeVersion())
           : await readFile(join(root, file));
+        // 单独打开图标时只允许其自身的明暗配色样式。
+        if (path === '/favicon.svg') {
+          const style = content.toString().match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+          const hash = createHash('sha256').update(style).digest('base64');
+          res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'sha256-${hash}'; base-uri 'none'; frame-ancestors 'none'`);
+        }
         res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` });
         res.end(req.method === 'HEAD' ? undefined : content);
         return;

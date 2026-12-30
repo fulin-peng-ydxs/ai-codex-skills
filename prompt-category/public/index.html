@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#f5f6fa">
     <meta name="description" content="按分类和层级整理提示词，编辑正文并预览变量。">
     <title>Prompt Studio · 提示词工作台</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230071e3'/%3E%3Cpath d='M19 44V20h26M19 32h19' fill='none' stroke='white' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/style.css">
     <script type="module" src="/live-reload.js"></script>
@@ -21,7 +21,10 @@
     </div>
     <div class="workspace">
       <aside class="sidebar" id="sidebar">
-        <a class="brand" href="/" aria-label="Prompt Studio 首页"><span class="brand-mark">f<span>·</span></span><span>Prompt Studio<small>提示词工作台</small></span></a>
+        <a class="brand" href="/" aria-label="Prompt Studio 首页">
+          <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><use href="/favicon.svg#mark"/></svg>
+          <span>Prompt Studio<small>提示词工作台</small></span>
+        </a>
         <label class="search"><span id="search-icon"></span><input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="search" class="search-field" placeholder="搜索分类或提示词" aria-label="搜索分类或提示词"><kbd>⌘ K</kbd></label>
         <nav class="tool-nav" aria-label="工作台工具">
           <button id="library-entry" class="tool-entry" title="拖动排序，或按 Alt + ↑ / ↓ 移动" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" data-action="open-library" aria-current="false"><span id="library-icon" aria-hidden="true"></span><span><strong>常用内容库</strong></span></button>
