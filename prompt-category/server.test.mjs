@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createApp } from './server.mjs';
 import { validateStore } from './schema.mjs';
 
-test('工作台不再提供指南入口或读写接口，旧文件保持不变', async () => {
+test('工作台理念提供 Markdown 原文，旧指南接口继续停用，旧文件保持不变', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'prompt-retired-guide-'));
   const guideFile = join(directory, 'guide.json');
   const original = JSON.stringify({ version: 1, content: '已有指南' });
@@ -15,7 +15,14 @@ test('工作台不再提供指南入口或读写接口，旧文件保持不变',
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
   try {
-    assert.doesNotMatch(await (await fetch(url)).text(), /使用指南|open-guide/);
+    const page = await (await fetch(url)).text();
+    assert.doesNotMatch(page, /使用指南|open-guide/);
+    assert.match(page, /<nav class="tool-nav"[^>]*>\s*<button[^>]*open-library.*<\/button>\s*<button[^>]*open-principles.*工作台理念/);
+    const document = await fetch(url + '/principles.md');
+    assert.equal(document.status, 200);
+    assert.match(document.headers.get('content-type'), /^text\/markdown/);
+    assert.equal(await document.text(), await readFile(new URL('./public/principles.md', import.meta.url), 'utf8'));
+    assert.equal((await fetch(url + '/principles.md', { method: 'PUT' })).status, 404);
     for (const path of ['/api/guide', '/data/guide.json', '/markdown.mjs']) {
       assert.equal((await fetch(url + path)).status, 404);
     }
@@ -27,6 +34,43 @@ test('工作台不再提供指南入口或读写接口，旧文件保持不变',
     await new Promise(resolve => server.close(resolve));
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('工作台理念只写入 Markdown，拒绝空白和过期版本，保存不触发热更新', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'prompt-principles-'));
+  const principlesFile = join(directory, 'principles.md');
+  const dataFile = join(directory, 'categories.json');
+  await writeFile(principlesFile, '# 初稿\n');
+  await writeFile(dataFile, '{"version":3,"prompts":[]}');
+  const server = createApp({ dataFile, principlesFile });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const get = async path => (await fetch(url + path)).json();
+  const put = (data, revision) => fetch(url + '/api/principles', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, revision }),
+  });
+  const version = await get('/api/code-version');
+  const initial = await get('/api/principles');
+  assert.equal(initial.data, '# 初稿\n');
+  for (const invalid of [null, {}, '  \n']) assert.equal((await put(invalid, initial.revision)).status, 400);
+  const changes = ['# 理念\n\n- **执行**\n- 审查\n', '另一窗口的修改'];
+  const results = await Promise.all(changes.map(text => put(text, initial.revision)));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const updated = await get('/api/principles');
+  assert.equal(updated.data, changes[results.findIndex(r => r.ok)]);
+  assert.equal(await readFile(principlesFile, 'utf8'), updated.data);
+  assert.equal(await (await fetch(url + '/principles.md')).text(), updated.data);
+  assert.equal((await put(updated.data, initial.revision)).status, 200);
+  await writeFile(principlesFile, '外部修改');
+  assert.equal((await put('过期提交', updated.revision)).status, 409);
+  assert.equal(await readFile(principlesFile, 'utf8'), '外部修改');
+  assert.equal(await readFile(dataFile, 'utf8'), '{"version":3,"prompts":[]}');
+  assert.deepEqual(await get('/api/code-version'), version);
 });
 
 test('JSON API persists hierarchy, serializes competing saves and protects rejected writes', async () => {

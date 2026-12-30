@@ -8,6 +8,7 @@ import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, 
 const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const paths = {
+  book: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   edit: '<path d="m14 5 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14v6Z"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>',
@@ -25,6 +26,7 @@ const id = () => crypto.randomUUID();
 let data = null;
 const preferences = variablePreferences();
 const storeDraft = { revision: '', dirty: false, editVersion: 0, saving: false, conflict: false, failure: '', loaded: false, loading: false };
+let principlesEditor;
 let workspaceView = 'prompts';
 let commonSearch = '';
 const commonContents = () => data?.commonContents || [];
@@ -113,6 +115,10 @@ function updateSaveFeedback() {
   const { failure, saving, dirty, loading, loaded, conflict } = storeDraft;
   $('#save-status').textContent = failure ? (loaded ? '保存失败' : '加载失败') : saving ? '正在保存…' : dirty ? '等待保存…' : loading ? '正在加载…' : '所有更改已保存';
   $('#save-status').className = failure ? 'failed' : dirty || saving || loading ? '' : 'saved';
+  if (!failure && !saving && !dirty && !loading && principlesEditor?.dirty) {
+    $('#save-status').textContent = principlesEditor.saving ? '正在保存工作台理念…' : '工作台理念未保存';
+    $('#save-status').className = '';
+  }
   $('#error-banner').textContent = failure;
   $('#error-banner').hidden = !failure;
   $('#retry-save').textContent = loaded ? '重试保存' : '重试加载';
@@ -120,8 +126,8 @@ function updateSaveFeedback() {
   $('#reload-data').hidden = !conflict;
 }
 
-async function request(options = {}) {
-  const response = await fetch('/api/store', { ...options, signal: AbortSignal.timeout(10000) });
+async function request(options = {}, url = '/api/store') {
+  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(10000) });
   const result = await response.json();
   if (!response.ok) {
     const failure = new Error(result.error || '请求失败');
@@ -279,7 +285,6 @@ function renderPromptRow({ entry, depth, childCount, matched }, search, hidden) 
 function renderSidebar() {
   cleanupNodeDrag?.();
   cleanupCategoryDrag?.();
-  $('#library-entry').setAttribute('aria-current', workspaceView === 'library' ? 'page' : 'false');
   if (!data) { $('#category-list').innerHTML = ''; return; }
   const list = $('#category-list'), scroll = list.scrollTop;
   const search = $('#search').value.trim().toLocaleLowerCase();
@@ -572,6 +577,11 @@ function render({ keepSidebar = false } = {}) {
   editorResizeObserver?.disconnect();
   variableResizeObserver?.disconnect();
   if (!keepSidebar) renderSidebar();
+  for (const entry of document.querySelectorAll('.tool-entry')) {
+    entry.setAttribute('aria-current', entry.dataset.action === `open-${workspaceView}` ? 'page' : 'false');
+  }
+  $('#breadcrumb').removeAttribute('title');
+  if (workspaceView === 'principles') { renderPrinciples(); return; }
   if (!data) {
     $('#breadcrumb').textContent = workspaceView === 'library' ? '常用内容库' : '提示词库';
     $('#main-content').innerHTML = storeDraft.loading ? '<div class="empty">正在读取工作空间…</div>' : '<div class="empty"><h2>暂时无法打开工作空间</h2><p>请检查本地服务和数据文件后重试。</p><button class="button" data-action="load">重新加载工作空间</button></div>';
@@ -821,6 +831,144 @@ function openModal(html, submit, label = '保存', danger = false) {
   originalForm = undefined;
   modalSubmit = submit;
   $('#dialog').showModal();
+}
+
+// 说明页只使用标题、列表、引用、段落和粗体，正文中的 HTML 按文本显示。
+function principlesHtml(source) {
+  const inline = text => escape(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  const blocks = [];
+  let inList = false;
+  for (const line of source.split(/\r?\n/)) {
+    const item = /^[-*+]\s+(.+)/.exec(line);
+    if (item) {
+      if (!inList) blocks.push('<ul>');
+      blocks.push(`<li>${inline(item[1])}</li>`);
+      inList = true;
+      continue;
+    }
+    if (inList) blocks.push('</ul>');
+    inList = false;
+    if (!line.trim()) continue;
+    const heading = /^(#{1,6})\s+(.+)/.exec(line);
+    if (heading) {
+      const level = heading[1].length;
+      blocks.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+    } else if (line.startsWith('> ')) {
+      blocks.push(`<blockquote>${inline(line.slice(2))}</blockquote>`);
+    } else {
+      blocks.push(`<p>${inline(line)}</p>`);
+    }
+  }
+  if (inList) blocks.push('</ul>');
+  return blocks.join('');
+}
+
+async function renderPrinciples() {
+  $('#breadcrumb').textContent = '工作台理念';
+  const main = $('#main-content');
+  // 保留正在编辑的节点，切换侧栏后仍能继续编辑、撤销或重试保存。
+  if (principlesEditor?.dirty) {
+    if (!principlesEditor.card.isConnected) main.replaceChildren(principlesEditor.card);
+    return;
+  }
+  principlesEditor = null;
+  const card = document.createElement('section');
+  card.className = 'editor-card';
+  card.setAttribute('aria-label', '工作台理念');
+  card.innerHTML = '<div class="empty">正在读取说明…</div>';
+  main.replaceChildren(card);
+  try {
+    const result = await request({}, '/api/principles');
+    if (card.isConnected) principlesEditor = createPrinciplesEditor(card, result);
+  } catch {
+    card.innerHTML = '<div class="empty">暂时无法读取工作台理念 <button class="button" data-action="open-principles">重新加载</button></div>';
+  }
+}
+
+function createPrinciplesEditor(card, documentFile) {
+  card.innerHTML = `<div class="editor-toolbar">
+    <div class="segmented" role="group" aria-label="工作台理念视图">
+      <button id="principles-edit">编辑</button><button id="principles-preview">预览</button>
+    </div>
+    <div>
+      <button class="button button-compact" id="principles-reset" hidden>放弃修改</button>
+      <button class="button button-compact primary" id="principles-save" disabled>保存</button>
+    </div>
+  </div>
+  <div class="principles-error" role="alert" hidden><span></span>
+    <button class="button button-compact" id="principles-copy">复制草稿</button>
+  </div>
+  <textarea id="principles-content" aria-label="工作台理念 Markdown 正文" spellcheck="false" hidden></textarea>
+  <div class="principles" tabindex="0" aria-label="工作台理念预览"><article></article></div>`;
+  const field = card.querySelector('textarea');
+  const preview = card.querySelector('.principles');
+  const editButton = card.querySelector('#principles-edit');
+  const previewButton = card.querySelector('#principles-preview');
+  const resetButton = card.querySelector('#principles-reset');
+  const saveButton = card.querySelector('#principles-save');
+  const error = card.querySelector('.principles-error');
+  field.value = documentFile.data;
+  let original = field.value;
+  let conflict = false;
+  const editor = { card, saving: false, save: saveDocument, get dirty() { return field.value !== original; } };
+
+  function showView(editing) {
+    field.hidden = !editing;
+    preview.hidden = editing;
+    for (const button of [editButton, previewButton]) {
+      const active = button === (editing ? editButton : previewButton);
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    if (editing) field.focus();
+    else preview.querySelector('article').innerHTML = principlesHtml(field.value);
+  }
+  function update(message = '') {
+    field.readOnly = editor.saving;
+    resetButton.hidden = !editor.dirty && !conflict;
+    resetButton.disabled = editor.saving;
+    resetButton.textContent = conflict ? '重新加载' : '放弃修改';
+    saveButton.disabled = !editor.dirty || editor.saving || conflict;
+    saveButton.textContent = editor.saving ? '保存中…' : '保存';
+    error.hidden = !message;
+    error.querySelector('span').textContent = message;
+    updateSaveFeedback();
+  }
+  async function saveDocument() {
+    if (saveButton.disabled) return;
+    const data = field.value;
+    if (!data.trim()) return update('工作台理念正文不能为空');
+    editor.saving = true;
+    update();
+    let message = '';
+    try {
+      const result = await request({
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data, revision: documentFile.revision }),
+      }, '/api/principles');
+      documentFile.revision = result.revision;
+      original = data;
+      notify('工作台理念已保存');
+    } catch (failure) {
+      conflict = failure.status === 409;
+      message = failure.status ? failure.message : '未能确认保存结果，草稿已保留，请重试';
+    } finally {
+      editor.saving = false;
+      update(message);
+    }
+  }
+  editButton.onclick = () => showView(true);
+  previewButton.onclick = () => showView(false);
+  field.oninput = () => update(conflict ? error.querySelector('span').textContent : '');
+  saveButton.onclick = saveDocument;
+  card.querySelector('#principles-copy').onclick = () => copy(field.value);
+  resetButton.onclick = () => openModal('<h2>放弃修改并重新加载工作台理念？</h2><p>未保存的正文将被文件中的最新内容替换。</p>', () => {
+    principlesEditor = null;
+    updateSaveFeedback();
+    renderPrinciples();
+  }, '放弃修改', true);
+  showView(false);
+  return editor;
 }
 
 function renderLibrary() {
@@ -1169,6 +1317,7 @@ async function copy(text) {
 
 const actions = {
   'open-library': () => { closeSidebar(); workspaceView = 'library'; render(); },
+  'open-principles': () => { closeSidebar(); workspaceView = 'principles'; render(); },
   'new-common-content': () => editCommonContent(),
   'restore-variables': () => restoreVariables(),
   'clear-variables': () => {
@@ -1215,7 +1364,7 @@ document.addEventListener('click', (event) => {
   }
   if (button.dataset.action) {
     const action = button.dataset.action;
-    if (!data && !['load', 'cancel', 'open-library', 'retry', 'reload'].includes(action)) return notify('工作空间尚未加载，请先重试');
+    if (!data && !['load', 'cancel', 'open-library', 'open-principles', 'retry', 'reload'].includes(action)) return notify('工作空间尚未加载，请先重试');
     actions[action]?.();
   }
   if (button.dataset.nodeId && !button.hasAttribute('aria-expanded')) {
@@ -1225,7 +1374,6 @@ document.addEventListener('click', (event) => {
     view = preferredView;
     nodeId = button.dataset.nodeId;
     // 保留首次点击的名称元素，浏览器才能把第二次点击识别为双击。
-    $('#library-entry').setAttribute('aria-current', 'false');
     const active = $('.node-item.active');
     active?.classList.remove('active');
     active?.querySelector('.node-select').setAttribute('aria-current', 'false');
@@ -1313,25 +1461,26 @@ document.addEventListener('keydown', (event) => {
       }
       return;
     }
-    save();
+    if (workspaceView === 'principles') principlesEditor?.save();
+    else save();
   }
 });
 window.addEventListener('beforeunload', (event) => {
-  if (($('#dialog').open && hasModalChanges()) || storeDraft.dirty || storeDraft.saving) { event.preventDefault(); event.returnValue = ''; }
+  if (($('#dialog').open && hasModalChanges()) || storeDraft.dirty || storeDraft.saving || principlesEditor?.dirty) { event.preventDefault(); event.returnValue = ''; }
 });
 // 仅在自动更新时临时记录当前位置，不保存正文，也不改变手动刷新时的启动页。
 const resume = history.state?.workspaceReload;
 if (resume) {
   history.replaceState(null, '');
   ({ workspaceView, nodeId, view, commonSearch } = resume);
-  if (workspaceView !== 'library') workspaceView = 'prompts';
+  if (!['library', 'principles'].includes(workspaceView)) workspaceView = 'prompts';
   $('#search').value = resume.search;
 }
 
 // 保存失败、弹窗填写或拖拽时暂缓更新。下次版本检查会再次询问。
 window.addEventListener('prompt-studio-reload', event => {
   const busy = storeDraft.dirty || storeDraft.saving || storeDraft.loading || storeDraft.conflict;
-  if (busy || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
+  if (busy || principlesEditor?.dirty || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
     event.preventDefault();
     return;
   }
@@ -1354,6 +1503,8 @@ initDisplayScale(() => {
 $('[data-action="new-category"]').innerHTML = icon('plus');
 $('#search-icon').innerHTML = icon('search');
 $('#library-icon').innerHTML = icon('copy');
+$('#principles-icon').innerHTML = icon('book');
+initToolOrder($('.tool-nav'));
 load();
 
 // 鼠标按下时失焦，先保存数据，等点击结束后再更新布局，避免移走点击目标。
@@ -1407,6 +1558,47 @@ function editName(row, tab, label, original, commit, onFinish) {
       onFinish?.();
     }
   }, { once: true });
+}
+
+function initToolOrder(nav) {
+  const key = 'prompt-category-tool-order';
+  const entries = [...nav.querySelectorAll('.tool-entry')];
+  const getOrder = () => [...nav.children].map(entry => entry.dataset.action);
+  let order = getOrder();
+  const restore = () => {
+    for (const action of order) nav.append(entries.find(entry => entry.dataset.action === action));
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(saved)) {
+      order = [...new Set([...saved.filter(action => order.includes(action)), ...order])];
+      restore();
+    }
+  } catch {
+    // 浏览器禁用存储或偏好损坏时沿用页面顺序。
+  }
+  const commit = next => {
+    if (next.every((action, index) => order[index] === action)) return;
+    order = next;
+    try {
+      localStorage.setItem(key, JSON.stringify(order));
+    } catch {
+      notify('无法保存工具顺序，当前页面仍可使用');
+    }
+  };
+  initSortableList(nav, { selector: '.tool-entry', key: 'action', axis: 'y', commit, restore });
+  nav.addEventListener('keydown', event => {
+    if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key) || nav.querySelector('.dragging')) return;
+    event.preventDefault();
+    const entry = event.target.closest('.tool-entry');
+    const up = event.key === 'ArrowUp';
+    const neighbor = up ? entry.previousElementSibling : entry.nextElementSibling;
+    if (!neighbor) return;
+    if (up) neighbor.before(entry);
+    else neighbor.after(entry);
+    entry.focus();
+    commit(getOrder());
+  });
 }
 
 function initSortableList(strip, { selector, handle, key, axis, commit, restore }) {

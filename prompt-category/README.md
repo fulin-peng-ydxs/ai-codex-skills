@@ -16,6 +16,7 @@
 
 ## 数据保存
 
+- 在「工作台理念」中点击「编辑」修改 Markdown，可切换到「预览」检查排版。点击「保存」或按 Cmd/Ctrl + S 写入 [public/principles.md](public/principles.md)，正文不随提示词 JSON 导出
 - [data/categories.json](data/categories.json) 保存分类、提示词、编辑模式下的变量值和常用内容。可导出 JSON 备份，导入时追加提示词
 - [data/display-scale.json](data/display-scale.json) 保存缩放模式和各屏幕的自定义比例，可通过 Git 同步
-- 浏览器本地保存预览变量值、输入框高度、预览时排除的行、主题和分栏宽度，这些设置不随 JSON 导出
+- 浏览器本地保存预览变量值、输入框高度、预览时排除的行、主题、分栏宽度和侧栏工具顺序，这些设置不随 JSON 导出

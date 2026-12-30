@@ -17,7 +17,12 @@
   }
   const storageKey = 'prompt-category-theme';
   const paletteKey = 'prompt-category-palette';
-  const normalizePalette = (value) => value === 'purple' ? 'purple' : 'mist';
+  const palettes = {
+    mist: { name: '冷雾', light: '#f7f9fc', dark: '#0b1018' },
+    purple: { name: '深空紫', light: '#faf8fd', dark: '#050308' },
+    gold: { name: '香槟金', light: '#fbf6eb', dark: '#110e09' },
+  };
+  const normalizePalette = value => Object.hasOwn(palettes, value) ? value : 'mist';
   let palette = 'mist';
   const normalize = (value) => ['light', 'dark', 'system'].includes(value) ? value : 'system';
   const media = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -37,12 +42,13 @@
     document.documentElement.dataset.themeMode = mode;
     document.documentElement.dataset.palette = palette;
     const paletteName = document.querySelector('#palette-name');
-    if (paletteName) paletteName.textContent = palette === 'purple' ? '深空紫' : '冷雾';
-    document.querySelector('#palette-trigger')?.setAttribute('aria-label', `颜色主题：${palette === 'purple' ? '深空紫' : '冷雾'}`);
+    const colors = palettes[palette];
+    if (paletteName) paletteName.textContent = colors.name;
+    document.querySelector('#palette-trigger')?.setAttribute('aria-label', `颜色主题：${colors.name}`);
     document.querySelectorAll('[data-palette-option]').forEach((option) => {
       option.setAttribute('aria-checked', String(option.dataset.paletteOption === palette));
     });
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? (palette === 'purple' ? '#050308' : '#0b1018') : (palette === 'purple' ? '#faf8fd' : '#f7f9fc'));
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? colors.dark : colors.light);
     const button = document.querySelector('#theme-toggle');
     const names = { light: '白天', dark: '夜间', system: '自动' };
     const next = { light: 'dark', dark: 'system', system: 'light' };
@@ -54,7 +60,7 @@
     const hint = document.querySelector('#theme-hint');
     if (hint) {
       const text = mode === 'system' ? `跟随系统 · 当前${dark ? '夜间' : '白天'}` : `已使用${dark ? '夜间' : '白天'}外观`;
-      const appearance = `${palette === 'purple' ? '深空紫' : '冷雾'}；${text}`;
+      const appearance = `${colors.name} · ${text}`;
       hint.textContent = storageAvailable ? appearance : `${appearance}；偏好无法保存，刷新后需重新选择`;
     }
   }

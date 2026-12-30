@@ -35,8 +35,15 @@ async function codeVersion() {
 }
 
 // A single server owns these resources. Writes are serialized and atomically replace each file.
-export function createApp({ dataFile = join(root, 'data/categories.json') } = {}) {
+export function createApp({
+  dataFile = join(root, 'data/categories.json'),
+  principlesFile = join(root, 'public/principles.md'),
+} = {}) {
   const scaleFile = join(dirname(dataFile), 'display-scale.json');
+  async function readPrinciples() {
+    const data = await readFile(principlesFile, 'utf8');
+    return { data, revision: revision(data) };
+  }
   async function readScale() {
     let text;
     try {
@@ -80,12 +87,20 @@ export function createApp({ dataFile = join(root, 'data/categories.json') } = {}
         await read();
         return send(res, 200, { service: 'prompt-category', pid: process.pid, ready: true });
       }
+      // 理念正文是可编辑内容，保存时不触发整个工作台的代码热更新。
+      if (path === '/principles.md' && ['GET', 'HEAD'].includes(req.method)) {
+        const text = await readFile(principlesFile);
+        res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
+        return res.end(req.method === 'HEAD' ? undefined : text);
+      }
       const isStore = path === '/api/store';
       const isScale = path === '/api/display-scale';
-      const readCurrent = isScale ? readScale : read;
-      const file = isScale ? scaleFile : dataFile;
-      if ((isStore || isScale) && req.method === 'GET') return send(res, 200, await readCurrent());
-      if ((isStore || isScale) && req.method === 'PUT') {
+      const isPrinciples = path === '/api/principles';
+      const resource = isStore || isScale || isPrinciples;
+      const readCurrent = isPrinciples ? readPrinciples : isScale ? readScale : read;
+      const file = isPrinciples ? principlesFile : isScale ? scaleFile : dataFile;
+      if (resource && req.method === 'GET') return send(res, 200, await readCurrent());
+      if (resource && req.method === 'PUT') {
         if (!req.headers['content-type']?.startsWith('application/json')) return send(res, 415, { error: '请提交 JSON' });
         const chunks = [];
         let bytes = 0;
@@ -97,18 +112,24 @@ export function createApp({ dataFile = join(root, 'data/categories.json') } = {}
         let payload;
         try {
           payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (isScale) validateScale(payload.data);
+          if (isPrinciples) {
+            if (typeof payload?.data !== 'string' || !payload.data.trim()) throw new Error('工作台理念正文不能为空');
+          } else if (isScale) validateScale(payload.data);
           else validateStore(payload.data);
         } catch (error) {
           return send(res, 400, { error: error.message });
         }
         const write = queue.then(async () => {
           const current = await readCurrent(true);
+          if (isPrinciples && current.data === payload.data) {
+            return send(res, 200, { revision: current.revision });
+          }
           if (payload.revision !== current.revision) {
+            if (isPrinciples) return send(res, 409, { error: '工作台理念已在别处修改。请先复制草稿，再重新加载并合并修改。' });
             send(res, 409, { error: isScale ? '界面比例已变更，请重新读取' : '文件已被其他窗口修改。请先导出当前草稿，再重新加载。' });
             return;
           }
-          const text = JSON.stringify(isScale ? payload.data : projectData(payload.data), null, 2) + '\n';
+          const text = isPrinciples ? payload.data : JSON.stringify(isScale ? payload.data : projectData(payload.data), null, 2) + '\n';
           await mkdir(dirname(file), { recursive: true });
           if (current.backup) {
             await writeFile(current.backup.path, current.backup.text, { flag: 'wx', mode: 0o600 });

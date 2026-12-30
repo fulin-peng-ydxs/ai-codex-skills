@@ -21,7 +21,7 @@ function browser({ legacy = {}, saved = null, palette = null, dark = false, deni
   const paletteName = { textContent: '' };
   const trigger = { ...button, focus() { this.focused = true; } };
   const menu = { ...button, hidePopover() { this.closed = true; } };
-  const options = ['mist', 'purple'].map(value => ({ ...button, dataset: { paletteOption: value }, focus() { this.focused = true; } }));
+  const options = ['mist', 'purple', 'gold'].map(value => ({ ...button, dataset: { paletteOption: value }, focus() { this.focused = true; } }));
   const hint = { textContent: '' };
   const meta = { setAttribute(name, value) { this[name] = value; } };
   const root = { dataset: {} };
@@ -135,6 +135,27 @@ test('palette restores before paint and persists without changing appearance mod
   page.choose('light');
   assert.equal(page.root.dataset.palette, 'purple');
   assert.equal(page.meta.content, '#faf8fd');
+});
+
+test('香槟金保存后在首屏恢复，跟随系统外观，支持跨窗口切换', () => {
+  const page = browser({ palette: 'purple' });
+  page.mount();
+  page.choosePalette('gold');
+  assert.equal(page.trigger['aria-label'], '颜色主题：香槟金');
+  assert.equal(page.options[2]['aria-checked'], 'true');
+  assert.equal(page.options[1]['aria-checked'], 'false');
+  assert.equal(page.meta.content, '#fbf6eb');
+  const reload = browser({ palette: page.storage.get('prompt-category-palette'), dark: true });
+  assert.equal(reload.root.dataset.palette, 'gold');
+  assert.equal(reload.meta.content, '#110e09');
+  reload.mount();
+  reload.system(false);
+  assert.equal(reload.meta.content, '#fbf6eb');
+  assert.match(reload.hint.textContent, /香槟金.*白天/);
+  reload.sync('mist', 'prompt-category-palette');
+  assert.equal(reload.paletteName.textContent, '冷雾');
+  reload.sync('gold', 'prompt-category-palette');
+  assert.equal(reload.paletteName.textContent, '香槟金');
 });
 
 test('palette sync, invalid preferences and storage denial keep controls usable', () => {
