@@ -109,7 +109,9 @@ python3 scripts/github_pr.py diagnose PR_URL --expected-head VERIFIED_SOURCE_SHA
 | 等待合并 | 使用[等待脚本](../scripts/watch_pr.py)的 `--completion merge`，以平台实际合并为完成条件，另行报告验证状态 |
 | 等待合并及完整验证 | 使用 `--completion validation --checks-scope all`，实际合并且范围内检查通过才算完成 |
 
-等待脚本只读，不发起合并或取消自动合并。`all` 仅覆盖该 PR 源提交的检查，不扩展到合并后的目标分支新提交。可用重复的 `--run-id ID` 跟踪已核实的特定运行，不得因此忽略原有必需检查的失败
+等待脚本仅查询远端状态，不发起合并或取消自动合并。使用 `--state` 时会写入本地等待记录，明确限定只读时不使用该参数。`all` 仅覆盖该 PR 源提交的检查，不扩展到合并后的目标分支新提交。可用重复的 `--run-id ID` 跟踪已核实的特定运行，不得因此忽略原有必需检查的失败
+
+以下示例适用于允许保存本地等待记录的场景
 
 ```bash
 python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expected-base TARGET --repo REPO_DIRECTORY --state GIT_PRIVATE_STATE --ci-timeout-seconds 1800 --completion validation --checks-scope all --progress

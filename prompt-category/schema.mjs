@@ -153,14 +153,30 @@ export function migrateStore(input) {
   return flattenStore({ version: 2, categories, categoryOrder: [...categories, ''], nodes });
 }
 
+// 预览与保存共用占位符识别规则，变量值中的双花括号只作为普通文本。
+export function variableMatches(content) {
+  return content.matchAll(/\{\{\s*([^{}\r\n]+?)\s*\}\}/g);
+}
+
+export function templateVariableSet(content) {
+  return new Set(Array.from(variableMatches(content), match => match[1]));
+}
+
+// 仅过滤输出，编辑期间恢复占位符时仍可沿用原值。
+export function projectPrompt({ id, name, description, category, parentId, isPrompt, content, variableValues }) {
+  if (variableValues) {
+    const names = templateVariableSet(content);
+    variableValues = Object.fromEntries(Object.entries(variableValues).filter(([name]) => names.has(name)));
+  }
+  return { id, name, description, category, parentId, isPrompt, content, variableValues };
+}
+
 // 读取时保留旧偏好供浏览器接收，保存和导出时只写工作空间字段。
 export function projectData({ categoryOrder, categories, commonContents, prompts }) {
   return {
     version: 3, categoryOrder, categories,
     commonContents: commonContents?.map(({ id, name, content }) => ({ id, name, content })),
-    prompts: prompts.map(({ id, name, description, category, parentId, isPrompt, content, variableValues }) => ({
-      id, name, description, category, parentId, isPrompt, content, variableValues,
-    })),
+    prompts: prompts.map(projectPrompt),
   };
 }
 

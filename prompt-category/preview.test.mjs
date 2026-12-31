@@ -25,6 +25,9 @@ test('仅提醒选中行的空变量，重复名称合并，补齐后不再提�
   rows[0][0].excluded = true;
   assert.deepEqual(missingPreviewVariables(rows), ['乙', '丙']);
   const next = previewRows(content, key => key === '甲' ? '' : '已填', rows);
+  assert.deepEqual(missingPreviewVariables(next), ['甲']);
+  assert.equal(selectedPreviewText(next), '、已填、\n已填\n已填');
+  next[0][0].excluded = true;
   assert.deepEqual(missingPreviewVariables(next), []);
   assert.equal(selectedPreviewText(next), '已填\n已填');
 });
@@ -50,8 +53,19 @@ test('排除的行随变量前后插入、删除和重排保留，其他模板�
     assert.equal(selectedPreviewText(rows), value.split('\n').filter(line => line !== '乙').concat('乙').join('\n'));
   }
   rows = update('甲\n改字', rows);
-  assert.equal(selectedPreviewText(rows), '甲\n乙');
+  assert.equal(selectedPreviewText(rows), '甲\n改字\n乙');
   assert.equal(selectedPreviewText(update('甲\n改字')), '甲\n改字\n乙\n尾');
+});
+
+test('恢复排除状态后等行数替换原始任务，新限制默认复制，固定正文仍按原选择', () => {
+  const content = '{{background}}\n【保存为文档】';
+  const original = () => '任务甲\n一次性备注';
+  const rows = previewRows(content, original);
+  const saved = new Set([rows[0][1].key, rows[1][0].key]);
+  const restored = previewRows(content, original, [], saved);
+  assert.equal(selectedPreviewText(restored), '任务甲');
+  const next = previewRows(content, () => '任务乙\n仅可查看，禁止修改', restored);
+  assert.equal(selectedPreviewText(next), '任务乙\n仅可查看，禁止修改');
 });
 
 test('重复行可分开排除，空白行保留格式且不计数', () => {

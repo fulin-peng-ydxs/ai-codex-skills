@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { migrateStore, validateStore, projectData } from './schema.mjs';
+import { migrateStore, validateStore, projectData, projectPrompt } from './schema.mjs';
 test('legacy flows become distinct categories with all node and prompt data retained', () => {
   const old = { version: 1, categories: ['旧分组'], flows: [
     { id: 'f1', name: '开发', description: '', category: '旧分组', color: 'blue', nodes: [
@@ -62,6 +62,26 @@ test('v3 import retains browser preferences until migration and exports only pro
   assert.equal(input.prompts[0].color, 'green');
 });
 
+test('删除、重命名和恢复占位符时，导出仅包含正文中的默认值，编辑值仍可复用', () => {
+  const prompt = { id: 'p', name: '任务', content: '{{目标}}', variableValues: { 目标: '原值', 空值: '' } };
+  function exported() {
+    const single = JSON.parse(JSON.stringify(projectPrompt(prompt)));
+    const workspace = JSON.parse(JSON.stringify(projectData({ prompts: [prompt] })));
+    assert.deepEqual(single, workspace.prompts[0]);
+    return single.variableValues;
+  }
+  assert.deepEqual(exported(), { 目标: '原值' });
+  prompt.content = '无变量';
+  assert.deepEqual(exported(), {});
+  prompt.content = '{{范围}}';
+  assert.deepEqual(exported(), {});
+  prompt.variableValues.范围 = '新值';
+  assert.deepEqual(exported(), { 范围: '新值' });
+  prompt.content = '{{\n 目标 }}、{{目标}}、{{空值}}';
+  assert.deepEqual(exported(), { 目标: '原值', 空值: '' });
+  assert.deepEqual(prompt.variableValues, { 目标: '原值', 空值: '', 范围: '新值' });
+});
+
 test('offline migration cleans preferences from project and recoverable legacy backup', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'prompt-migrate-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -71,7 +91,7 @@ test('offline migration cleans preferences from project and recoverable legacy b
     await copyFile(new URL(file, import.meta.url), join(dir, file));
   }
   const values = { variableHeights: '编辑', previewVariableValues: '保留' };
-  const entry = { id: 'p', name: '默认', content: '{{variableHeights}}', variableValues: values };
+  const entry = { id: 'p', name: '默认', content: '{{variableHeights}}{{previewVariableValues}}', variableValues: values };
   const old = { version: 2, nodes: [{ id: 'n', name: '任务', description: '', color: 'blue', prompts: [entry] }] };
   const expectedBackup = structuredClone(old);
   entry.previewVariableValues = { variableHeights: '预览' };

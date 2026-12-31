@@ -1,5 +1,5 @@
 import { initDisplayScale } from '/display-scale.mjs';
-import { validateStore, migrateStore, projectData } from '/schema.mjs';
+import { validateStore, migrateStore, projectData, projectPrompt } from '/schema.mjs';
 import { previewMemory, variablePreferences, previewRows, selectedPreviewText, missingPreviewVariables, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory, moveCategoryInto } from '/category-store.mjs';
@@ -147,7 +147,7 @@ async function save() {
   updateSaveFeedback();
   let succeeded = false;
   try {
-    const result = await request({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data, revision: storeDraft.revision }) });
+    const result = await request({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: projectData(data), revision: storeDraft.revision }) });
     storeDraft.revision = result.revision;
     storeDraft.dirty = storeDraft.editVersion !== snapshotVersion;
     storeDraft.failure = '';
@@ -438,7 +438,7 @@ function sidebarNameChanged(button, previous, name) {
   changed(false);
   if (workspaceView === 'prompts') {
     updateBreadcrumb();
-    if (view === 'json') $('#resolved-preview').textContent = JSON.stringify(prompt(), null, 2);
+    if (view === 'json') $('#resolved-preview').textContent = promptJson(prompt());
   }
   // 只更新当前行，避免失焦保存时销毁下一次双击的目标。
   button.title = name + button.title.slice(previous.length);
@@ -664,7 +664,7 @@ function editorToolbar(mode) {
 
 function renderPromptBody() {
   const p = prompt();
-  $('.editor-card').innerHTML = `${editorToolbar(view)}${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下提示词正文。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? '' : JSON.stringify(p, null, 2))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>`;
+  $('.editor-card').innerHTML = `${editorToolbar(view)}${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下提示词正文。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? '' : promptJson(p))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>`;
   if (view === 'preview') {
     if (previewOwner !== p) {
       previewOwner = p;
@@ -679,6 +679,10 @@ function renderPromptBody() {
     renderPreview();
   }
   renderVariables();
+}
+
+function promptJson(owner) {
+  return JSON.stringify(projectPrompt(owner), null, 2);
 }
 
 function variableNames() {
@@ -744,7 +748,7 @@ function updateVariables(owner, values, name) {
     }
     syncVariableActions(owner, name);
     if (view === 'preview') renderPreview();
-    if (view === 'json') $('#resolved-preview').textContent = JSON.stringify(owner, null, 2);
+    if (view === 'json') $('#resolved-preview').textContent = promptJson(owner);
   }
 }
 
@@ -1359,7 +1363,7 @@ async function copy(text) {
 }
 
 function copyPrompt() {
-  if (view === 'json') return copy(JSON.stringify(prompt(), null, 2));
+  if (view === 'json') return copy(promptJson(prompt()));
   if (view !== 'preview') return copy(prompt().content);
   const text = selectedPreviewText(previewGroups);
   const missing = missingPreviewVariables(previewGroups);

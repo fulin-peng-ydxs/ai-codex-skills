@@ -1,13 +1,12 @@
-// 先识别完整占位符，再处理换行。变量值中的双花括号只作为普通文本。
-const placeholder = /\{\{\s*([^{}\r\n]+?)\s*\}\}/g;
+import { variableMatches, templateVariableSet } from '../schema.mjs';
+
 const newline = /\r\n?|\n/;
 
 export function templateVariables(content) {
-  return [...new Set(Array.from(content.matchAll(placeholder), match => match[1]))];
+  return [...templateVariableSet(content)];
 }
 
 // 各模板行独立匹配。相同文字按出现顺序配对，避免重复行互相影响。
-// 未匹配的行只在行数不变且原位置也未匹配时继承选择，支持就地改字。
 function retainSelection(lines, previous) {
   if (!previous?.some(line => line.excluded)) return;
   const indices = new Map();
@@ -16,13 +15,9 @@ function retainSelection(lines, previous) {
     if (!indices.has(text)) indices.set(text, []);
     indices.get(text).push(i);
   }
-  const matches = lines.map(line => indices.get(line.text)?.pop());
-  const used = new Set(matches);
-  for (const [i, line] of lines.entries()) {
-    if (!line.selectable) continue;
-    const match = matches[i];
-    if (match !== undefined) line.excluded = previous[match].excluded;
-    else if (lines.length === previous.length && !used.has(i)) line.excluded = previous[i].excluded;
+  for (const line of lines) {
+    const match = indices.get(line.text)?.pop();
+    if (line.selectable && match !== undefined) line.excluded = previous[match].excluded;
   }
 }
 
@@ -77,7 +72,7 @@ export function previewRows(content, valueOf, previous = [], saved) {
     }
   }
   let offset = 0;
-  for (const match of content.matchAll(placeholder)) {
+  for (const match of variableMatches(content)) {
     appendLiteral(content.slice(offset, match.index));
     template += match[0];
     const value = valueOf(match[1]);
