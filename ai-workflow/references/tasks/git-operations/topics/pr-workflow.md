@@ -87,7 +87,7 @@ python3 scripts/github_pr.py preflight OWNER/REPO --base TARGET
 
 ### CI 诊断与修复
 
-CI 失败先通过 [诊断脚本](../scripts/github_pr.py) 取证，再决定修复或重跑：
+CI 失败时，核实失败检查、对应源提交、实际执行情况及原因，再判断是否需要修复或重跑。可使用[诊断脚本](../scripts/github_pr.py)取证
 
 ```bash
 python3 scripts/github_pr.py diagnose PR_URL --expected-head VERIFIED_SOURCE_SHA
@@ -101,14 +101,15 @@ python3 scripts/github_pr.py diagnose PR_URL --expected-head VERIFIED_SOURCE_SHA
 
 ## 有界等待与完成目标
 
-只等待 CI 时，通过可用的只读检查接口跟踪指定源提交的检查，按下文预算控制等待，核实 PR 身份、源和目标、检查归属及终态。可用上文的 `diagnose` 辅助取证，不能只凭命令退出码判定通过。达成检查目标即可交付，无需等到合并，也不执行合并或收尾
+按用户要求确定完成目标，分别核实 PR 身份、源和目标、检查归属、实际合并及验证结果。合并成功不能代替验证通过，验证通过也不能证明已经合并
 
-需要等待实际合并时，使用[等待脚本](../scripts/watch_pr.py)。脚本只读，不发起合并或取消自动合并
-
-| 完成目标 | 等待条件 |
+| 完成目标 | 判断依据 |
 | --- | --- |
-| `--completion merge`（默认） | 等待实际合并；即使返回 0，也须分别报告验证状态，不能宣称其余检查都通过 |
-| `--completion validation --checks-scope all` | 同时要求合并与完整 CI/修复验收时，等待实际合并及范围内检查通过。`all` 指该 PR 源提交的检查，不扩展到随后 `main` 的新提交；还可用重复 `--run-id ID` 跟踪已核实的特定运行。原有必需失败不会因另指定 run 而被忽略 |
+| 仅等待 CI | 使用只读检查接口跟踪指定源提交，达到检查目标即可交付，不要求合并，不执行合并或收尾 |
+| 等待合并 | 使用[等待脚本](../scripts/watch_pr.py)的 `--completion merge`，以平台实际合并为完成条件，另行报告验证状态 |
+| 等待合并及完整验证 | 使用 `--completion validation --checks-scope all`，实际合并且范围内检查通过才算完成 |
+
+等待脚本只读，不发起合并或取消自动合并。`all` 仅覆盖该 PR 源提交的检查，不扩展到合并后的目标分支新提交。可用重复的 `--run-id ID` 跟踪已核实的特定运行，不得因此忽略原有必需检查的失败
 
 ```bash
 python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expected-base TARGET --repo REPO_DIRECTORY --state GIT_PRIVATE_STATE --ci-timeout-seconds 1800 --completion validation --checks-scope all --progress
@@ -126,7 +127,7 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 | 中断、网络重试或重启 | 继续原预算，墙钟回退不能增加额度 |
 | 仅调整查看或扩大验证目标 | 不重置时间 |
 | 明确获准延长 | 才使用 `--extend-seconds` |
-| 真实修复并核实新源 SHA | 使用 `--new-round`，保留旧轮结果 |
+| 真实修复并核实新源 SHA | 使用 `--new-round`，保留旧轮结果。原跟踪运行须由已核实属于同一验证目标的新运行接续，不得遗漏或缩小原验证范围 |
 | 用户明确改变目标 | 才传 `--allow-goal-change`。保留原目标、源提交及已取得的检查结果，沿用原预算 |
 
 正常 CI 在既定预算内按原目标跟踪。监控和本地收尾使用同一记录，串行执行
@@ -145,7 +146,7 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 
 | 检查状态 | 判定与处理 |
 | --- | --- |
-| 检查通过 `passed` | 未合并仍须等待，不能据此推断已合并 |
+| 检查通过 `passed` | 仅等待 CI 时按检查目标交付，要求合并时继续核实实际合并状态 |
 | 失败或取消 `failed` | 未合并时必需或所选检查失败会停止等待，先诊断再决定修复或重跑。已合并时按完成目标判断 |
 | 检查不完整 `incomplete` | 如检查跳过。单凭此状态不结束未合并的等待，已合并且要求验证时说明缺少的执行证据 |
 | 等待中 `pending`、未报告 `not_reported`、无法核实 `unverified` | 均不计通过。要求验证时，在剩余预算内继续等待，遇连续查询失败等停止条件按下表处理 |
