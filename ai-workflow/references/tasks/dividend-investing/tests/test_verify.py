@@ -474,7 +474,12 @@ class ReportTest(unittest.TestCase):
         self.assertIn("税后口径", output)
         self.assertIn("名义回收 1.96", output)
         tax["检索时间"] = (START + timedelta(seconds=3)).isoformat()
-        for command in (base, net, "--governance 正常 --caps 1 1 1 --target 5 --price 10"):
+        recurring = "--governance 正常 --caps 1 1 1 --target 5 --price 10"
+        for command in (base, net, recurring):
+            output = self.cli(command, record=record)
+            self.assertIn("候选" if command == recurring else "名义回收 1.96", output)
+        record["核查"]["交付复查"]["状态"] = "未查"
+        for command in (base, net, recurring):
             output = self.cli(command, record=record)
             self.assertIn("交付复查", output)
             self.assertNotRegex(output, "现值|名义回收|候选")
@@ -607,6 +612,20 @@ class ReportTest(unittest.TestCase):
         self.assertIn("加仓候选", self.reviewed_cli(base + " --troughs 0 -1.1 -.98"))
         for values in ("0 -1.1", "0 -1.1 -.3", ".1 -1.1 -1.1"):
             self.cli(base + " --troughs " + values, valid=False)
+
+    def test_downturn_uses_last_completed_dividend_separately_from_history_and_stress(self):
+        help_text = "".join(self.process(["--help"]).split())
+        self.assertIn("最近一个分派结果已确定的完整财年普通每股股息", help_text)
+        self.assertIn("按可比股本调整", help_text)
+        stress = verify.parse_caps([".6", ".42", ".44"])
+        for original, first, minimum, shortfall in ((".6", ".42", "-.12", "1.38"), (".3", ".3", "0", ".6")):
+            with self.subTest(original=original):
+                data = ["1.2", original, 20, ".55", ".42", "-.35", ".3", "-.35", ".3"]
+                result = verify.downturn(data, stress, [0, "-1.1", "-1.1"])
+                self.assertEqual(result.years[0][1], Fraction(first))
+                self.assertEqual(result.minimum["按约束"], Fraction(minimum))
+                self.assertEqual(result.shortfall, Fraction(shortfall))
+                self.assertEqual(bool(result.restriction), Fraction(minimum) < 0)
 
     def test_downturn_deficit_survives_recovery(self):
         data = [".1", ".6", 20, ".55", ".42", ".4", "-.3", ".3", ".3",

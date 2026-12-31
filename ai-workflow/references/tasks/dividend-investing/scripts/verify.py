@@ -544,7 +544,9 @@ def main(argv=None):
     add("--allocation", nargs=7, metavar="总额", help="累计普通股利润、普通分红、特别分红、期初期末年税后经营利润、期初期末投入资本")
     add("--reverse", nargs=3, metavar=("支付率%", "缓冲%", "股数"), help="配合 --price 反推盈利与现金，共用股数须固定且口径一致")
     add("--driver", nargs=4, metavar=("低值", "对应EPS", "高值", "对应EPS"), help="与 --reverse 同用，仅在给定区间插值")
-    add("--downturn", nargs="+", metavar="数值", help="期初现金 原股息 缓冲百分数 随后连续三至五年逐年填新增现金 E [L]，首年与 --stress 一致")
+    add("--downturn", nargs="+", metavar="数值",
+        help="期初现金 原派息 缓冲百分数 随后连续三至五年逐年填新增现金 E [L]，首年经营及分配约束与 --stress 一致。"
+             "原派息取最近一个分派结果已确定的完整财年普通每股股息，按可比股本调整")
     add("--troughs", nargs="+", metavar="最低值", help="各年年末派息前累计净流量最低值，含期初零点")
     add("--flow-basis", choices=("税前", "税后"), help="有限期限股息与到期分配的口径，默认税前")
     add("--flows", nargs="+", help="有限期限逐年年末股息，零股息年份也需填入")

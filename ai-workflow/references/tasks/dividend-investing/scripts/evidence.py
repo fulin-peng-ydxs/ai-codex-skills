@@ -7,7 +7,7 @@
 import argparse
 import json
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -93,30 +93,6 @@ def filled(value):
     return isinstance(value, str) and value.strip() not in ("", "-", "未查", "待填", "待核实", "未核实", "未复核", "未知")
 
 
-def search_times(rows, start, cutoff, now):
-    """交付复查覆盖整轮操作。未检索的空行不影响独立计算。"""
-    times = {}
-    complete = True
-    for key, row in rows.items():
-        if not isinstance(row, dict):
-            continue
-        raw = row.get("检索时间")
-        if raw in (None, "") and row.get("状态") == "未查":
-            continue
-        try:
-            checked = timestamp(raw)
-        except (TypeError, ValueError, OverflowError):
-            complete = False
-            continue
-        if start <= checked <= now:
-            times[key] = checked
-        else:
-            complete = False
-    final = times.get(FINAL)
-    latest = max([start, cutoff] + [value for key, value in times.items() if key != FINAL])
-    return times, complete and final is not None and latest < final and now - final <= timedelta(minutes=30)
-
-
 def record_window(record, now):
     try:
         start = timestamp(record.get("本次开始"))
@@ -129,9 +105,9 @@ def record_window(record, now):
 
 
 def check_row(key, row, checked, cutoff, price_matches, as_of):
-    """核对单项记录，返回来源主机及失效时点。有效期取决于分析模式。"""
+    """核对单项记录并返回失效时点。来源独立性须结合原件及复核依据判断。"""
     allowed = tuple(GOVERNANCE) if key in CHANNELS else ("已核实",)
-    if not checked or row.get("状态") not in allowed or not all(
+    if row.get("状态") not in allowed or not all(
             filled(row.get(k)) for k in ("范围及查询", "结果及复核", "链接")):
         raise ValueError("记录不完整")
     url = urlsplit(row["链接"])
@@ -159,7 +135,7 @@ def check_row(key, row, checked, cutoff, price_matches, as_of):
         # 休市可沿用最近收盘价，但报价日期与底稿内的交易日相符不能单独证明跨日有效。
         if expiry == "" and published.date() != as_of.astimezone(published.tzinfo).date():
             raise ValueError("跨日行情缺少失效时点")
-    return host.removeprefix("www."), timestamp(expiry) if expiry != "" else None
+    return timestamp(expiry) if expiry != "" else None
 
 
 def governance(states, supplied, gaps):
@@ -214,36 +190,36 @@ def check(record, security, supplied, business, price_matches, now=None):
         return result("待核实", [str(exc)])
 
     gaps = []
-    if not now - timedelta(hours=24) <= start <= now:
+    if start > now:
         gaps.append("本次开始时间失效")
     for field, keys, reason in (("对象", SUBJECTS, "治理对象未覆盖"), ("治理检索", SEARCHES, "治理检索不完整")):
         values = record.get(field)
         if not isinstance(values, dict) or not all(filled(values.get(k)) for k in keys):
             gaps.append(reason)
 
-    times, final_valid = search_times(rows, start, cutoff, now)
     as_of = cutoff if historical else now
     states = []
     # 新底稿单项漏填不能触发旧格式推断。
     legacy = not any(isinstance(row, dict) and "首次确认时间" in row for row in rows.values())
     legacy_review = None
-    official = set()
     for key in (FINAL, *CHANNELS, *business):
         row = rows.get(key)
         if not isinstance(row, dict):
             gaps.append(key)
             continue
         state = row.get("状态")
-        checked = times.get(key)
         try:
-            host, expires = check_row(key, row, checked, cutoff, price_matches, as_of)
+            checked = timestamp(row.get("检索时间"))
+            if not start <= checked <= now:
+                raise ValueError("检索时间不在本轮范围内")
+            expires = check_row(key, row, checked, cutoff, price_matches, as_of)
             if key == "新闻线索" and state in ADVERSE:
                 raise ValueError("新闻线索不能独立确认风险")
             if key == FINAL:
-                if legacy and checked > cutoff and (expires is None or checked < expires):
-                    legacy_review = checked
-                if not final_valid:
+                if checked <= cutoff:
                     raise ValueError("交付复查时间无效")
+                if legacy and (expires is None or checked < expires):
+                    legacy_review = checked
             expired = expires is not None and expires <= as_of
             if not historical and key in SOURCES and state in ADVERSE:
                 # 重查会更新检索时间，首次确认的下界始终是原件公开时间。
@@ -267,10 +243,6 @@ def check(record, security, supplied, business, price_matches, now=None):
             continue
         if key in CHANNELS:
             states.append(state)
-            if key in CHANNELS[:3]:
-                official.add(host)
-    if len(official) < 2:
-        gaps.append("官方来源不足")
     return result(governance(states, supplied, gaps), gaps)
 
 

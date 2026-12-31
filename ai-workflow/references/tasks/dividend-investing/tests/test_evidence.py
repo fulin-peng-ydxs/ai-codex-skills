@@ -51,27 +51,37 @@ class EvidenceTest(unittest.TestCase):
         record = sample_evidence()
         for key in ev.CHANNELS[:3]:
             record["核查"][key]["链接"] = "https://website.test/" + key
-        self.assertIn("官方来源不足", self.check(record)[1])
+        self.assertEqual(self.check(record), ("正常", []))
+        for key in ev.CHANNELS[:3]:
+            with self.subTest(channel=key):
+                row = record["核查"][key]
+                with patch.dict(row, {"结果及复核": "未核实"}):
+                    self.assertEqual(self.check(record), ("待核实", [key]))
         with self.assertRaises(ValueError):
             ev.unique_fields([("监管", "否决"), ("监管", "正常")])
         with self.assertRaises(ValueError):
             ev.template("单一代码", START)
         self.assertTrue(self.check(ev.template(SECURITY, START))[1])
 
-    def test_times_and_last_check(self):
+    def test_validity_depends_on_expiry_instead_of_elapsed_time(self):
         record = sample_evidence()
-        record["本次开始"] = record["分析截止"] = (START - timedelta(days=1)).isoformat()
-        self.assertIn("本次开始时间失效", self.check(record)[1])
-        for checked in (START - timedelta(seconds=1), self.now + timedelta(seconds=1),
-                        START.replace(tzinfo=None), self.now):
-            with self.subTest(checked=checked):
-                record = sample_evidence()
-                record["核查"]["监管"]["检索时间"] = checked.isoformat()
-                self.assertTrue(self.check(record)[1])
-        self.now = START + timedelta(minutes=30, seconds=2)
-        self.assertEqual(self.check(sample_evidence())[1], [])
-        self.now += timedelta(seconds=1)
-        self.assertEqual(self.check(sample_evidence())[1], [ev.FINAL])
+        record["本次开始"] = (START - timedelta(days=2)).isoformat()
+        self.now = START + timedelta(minutes=45)
+        self.assertEqual(self.check(record), ("正常", []))
+        self.now = START + timedelta(hours=1)
+        self.assertEqual(self.check(record), ("正常", ["行情"]))
+        self.args.price = None
+        record["核查"][ev.FINAL]["失效时点"] = self.now.isoformat()
+        self.assertEqual(self.check(record), ("待核实", [ev.FINAL]))
+
+    def test_required_searches_stay_in_current_round(self):
+        for key in ("监管", ev.FINAL, "税费"):
+            for checked in (START - timedelta(seconds=1), self.now + timedelta(seconds=1),
+                            START.replace(tzinfo=None)):
+                with self.subTest(key=key, checked=checked):
+                    record = sample_evidence()
+                    record["核查"][key]["检索时间"] = checked.isoformat()
+                    self.assertEqual(self.check(record), ("正常" if key == "税费" else "待核实", [key]))
 
     def test_expiry_applies_to_required_evidence_at_the_relevant_time(self):
         record = sample_evidence()
@@ -269,7 +279,7 @@ class EvidenceTest(unittest.TestCase):
         rows["司法"]["检索时间"] = ""
         state, gaps = self.check(record)
         self.assertEqual(state, "否决")
-        self.assertIn(ev.FINAL, gaps)
+        self.assertEqual(gaps, ["监管", "司法"])
         rows["司法"]["检索时间"] = rows["监管"]["检索时间"]
         rows["监管"]["失效时点"] = rows[ev.FINAL]["检索时间"]
         self.assertEqual(self.check(record)[0], "待核实")
@@ -279,7 +289,7 @@ class EvidenceTest(unittest.TestCase):
         rows["司法"]["状态"] = "高风险"
         self.assertEqual(self.check(record)[0], "高风险")
 
-    def test_final_review_includes_all_searches_but_not_unused_facts(self):
+    def test_later_searches_do_not_invalidate_review_without_material_changes(self):
         self.args.deduction = None
         record = sample_evidence()
         tax = record["核查"]["税费"]
@@ -288,12 +298,13 @@ class EvidenceTest(unittest.TestCase):
         tax["状态"] = "冲突"
         for value in ("", "无时区", (START + timedelta(seconds=2)).isoformat(), self.now.isoformat()):
             tax["检索时间"] = value
-            self.assertIn(ev.FINAL, self.check(record)[1])
-        tax["检索时间"] = (START + timedelta(seconds=3)).isoformat()
-        record["核查"][ev.FINAL]["检索时间"] = self.now.isoformat()
-        self.assertEqual(self.check(record)[1], [])
+            self.assertEqual(self.check(record), ("正常", []))
         self.args.deduction = "0"
         self.assertEqual(self.check(record)[1], ["税费"])
+        tax["状态"] = "已核实"
+        self.assertEqual(self.check(record), ("正常", []))
+        record["核查"]["监管"].update({"检索时间": self.now.isoformat(), "状态": "高风险"})
+        self.assertEqual(self.check(record), ("高风险", []))
 
     def test_common_cutoff_requires_final_recheck(self):
         record = sample_evidence()
