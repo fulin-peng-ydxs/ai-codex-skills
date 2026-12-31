@@ -35,9 +35,55 @@ function occurrence(text, counts) {
   return (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36) + '.' + index;
 }
 
+// 只识别模板中的限制说明和连续的材料段，避免把粘贴的原始任务当作模板。
+function linkReviewMaterials(groups, sources) {
+  let notice, label;
+  for (const [i, source] of sources.entries()) {
+    if (!source) continue;
+    const lines = groups[i];
+    if (/^以下为原始任务.*[：:]$/.test(source)) {
+      notice = lines[0];
+      label = null;
+    } else if (notice && /^(原始任务|(?:此前)?审查意见|处理反馈)[：:]$/.test(source)) {
+      label = lines[0];
+    } else if (notice && /^\{\{\s*(background|error|result)\s*\}\}$/.test(source)) {
+      const items = lines.filter(line => line.selectable);
+      notice.children ??= [];
+      if (label) {
+        label.children = items;
+        notice.children.push(label);
+      } else {
+        for (const item of items) notice.children.push(item);
+      }
+      label = null;
+    } else {
+      notice = null;
+    }
+  }
+  syncHeadings(groups);
+}
+
+// 由实际选中的材料反推小标题和总说明，兼容原来分开保存的勾选状态。
+function syncHeadings(groups) {
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const heading = groups[i][0];
+    if (heading.children) heading.excluded = heading.children.every(line => line.excluded);
+  }
+}
+
+export function setPreviewSelection(groups, line, checked) {
+  function select(item) {
+    item.excluded = !checked;
+    item.children?.forEach(select);
+  }
+  select(line);
+  syncHeadings(groups);
+}
+
 export function previewRows(content, valueOf, previous = [], saved) {
   if (!content) return [];
   const groups = [];
+  const sources = [];
   const templates = new Map();
   let template = '';
   let display = '';
@@ -56,6 +102,7 @@ export function previewRows(content, valueOf, previous = [], saved) {
     });
     retainSelection(lines, previous[groups.length]);
     groups.push(lines);
+    sources.push(template.trim());
     template = '';
     display = '';
     output = '';
@@ -91,6 +138,7 @@ export function previewRows(content, valueOf, previous = [], saved) {
   }
   appendLiteral(content.slice(offset));
   finishRow();
+  linkReviewMaterials(groups, sources);
   return groups;
 }
 

@@ -121,6 +121,8 @@ python3 scripts/watch_pr.py PR_URL --expected-head VERIFIED_SOURCE_SHA --expecte
 
 第一轮开始前核对用户硬期限、仓库 CI job 限时及已有资源预算限制。未指定硬期限时，用 `--ci-timeout-seconds` 提供已核实的 CI 限时，无可靠限时则省略该参数。预算由[等待预算规则](../scripts/pr_state.py)确定。调整资源上限使用 `--max-wait-seconds`，不得超出授权预算
 
+未保存等待记录时，恢复等待前根据原定期限及实际已用时间核实剩余预算，不因重新启动而重新获得完整等待时间
+
 同一 `--state` 持久保存预算、源身份和结果。恢复或改变等待安排时，按具体情况处理：
 
 | 情况 | 预算与状态怎样处理 |

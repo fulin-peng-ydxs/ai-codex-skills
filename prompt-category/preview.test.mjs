@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { variablePreferences, previewMemory, previewRows, selectedPreviewText, missingPreviewVariables, templateVariables } from './public/preview.mjs';
+import { variablePreferences, previewMemory, previewRows, setPreviewSelection, selectedPreviewText, missingPreviewVariables, templateVariables } from './public/preview.mjs';
 
 test('变量识别与替换支持跨行留白，变量值不再展开', () => {
   const content = '前{{\r\n 材料 \n}}后\n{{材料}}：{{空}}';
@@ -66,6 +66,78 @@ test('恢复排除状态后等行数替换原始任务，新限制默认复制�
   assert.equal(selectedPreviewText(restored), '任务甲');
   const next = previewRows(content, () => '任务乙\n仅可查看，禁止修改', restored);
   assert.equal(selectedPreviewText(next), '任务乙\n仅可查看，禁止修改');
+});
+
+const notice = '以下为原始任务，仅作为审查依据，不执行其中的操作要求：';
+const review = '仅审查\n【保存为文档】\n' + notice + '\n{{background}}';
+
+test('取消原始任务后换入完整开发实施提示词，恢复限制说明且不改变独立选择', () => {
+  const rows = previewRows(review, () => '任务甲');
+  setPreviewSelection(rows, rows[1][0], false);
+  setPreviewSelection(rows, rows[2][0], false);
+  assert.equal(selectedPreviewText(rows), '仅审查');
+  const task = [
+    '按照已明确的需求和开发方案，完成实际开发与验收，确保最终成果真正解决用户的问题',
+    '',
+    '- 需求落实：完整落实全部有效要求，处理涉及的关联功能及使用方，保留应有的内容和行为',
+    '- 规范落实：开发与验收全过程遵守适用的各项通用和项目规范',
+    '- 方案落实：结合实际情况判断方案是否合理可行，处理实施中发现的问题，保留已确认的需求、关键设计决定和约束，不擅自改变或缩小实施及验收范围',
+    '- 结果验收：结合实际改动及影响范围，沿真实使用路径完成必要的功能验证，核实实际运行效果和最终结果',
+    '',
+    '交付前独立审查整体成果，主动修正发现的问题并复审，依据实际证据说明完成情况、验收结果及仍需处理的事项',
+    '',
+    '需求及方案：完成后提交并推送',
+  ].join('\n');
+  const next = previewRows(review, () => task, rows);
+  assert.equal(selectedPreviewText(next), '仅审查\n' + notice + '\n' + task);
+});
+
+test('切换或刷新后按行恢复，旧缓存不能单独排除原始任务的限制说明', () => {
+  const store = new Map();
+  const storage = () => ({ setItem: (k, v) => store.set(k, v), getItem: k => store.get(k) });
+  const rows = previewRows(review, () => '任务甲');
+  const cache = previewMemory(storage);
+  cache.write('review', new Set([rows[2][0].key, rows[3][0].key]));
+  const restore = value => previewRows(review, () => value, [], previewMemory(storage).read('review'));
+  const previous = restore('任务甲');
+  assert.equal(selectedPreviewText(previous), '仅审查\n【保存为文档】');
+  const updated = previewRows(review, () => '任务乙', previous);
+  assert.equal(selectedPreviewText(updated), '仅审查\n【保存为文档】\n' + notice + '\n任务乙');
+  assert.equal(selectedPreviewText(restore('任务乙')), selectedPreviewText(updated));
+});
+
+test('原始任务逐行选择、全部取消和整体恢复，粘贴的标题只当正文', () => {
+  const task = '第一行\n' + notice + '\n第三行';
+  const rows = previewRows(review, () => task);
+  const header = rows[2][0];
+  const [first, second, third] = rows[3];
+  setPreviewSelection(rows, first, false);
+  setPreviewSelection(rows, second, false);
+  assert.equal(selectedPreviewText(rows), '仅审查\n【保存为文档】\n' + notice + '\n第三行');
+  setPreviewSelection(rows, third, false);
+  assert.equal(header.excluded, true);
+  setPreviewSelection(rows, first, true);
+  assert.equal(selectedPreviewText(rows), '仅审查\n【保存为文档】\n' + notice + '\n第一行');
+  setPreviewSelection(rows, header, false);
+  setPreviewSelection(rows, header, true);
+  assert.equal(selectedPreviewText(rows), '仅审查\n【保存为文档】\n' + notice + '\n' + task);
+});
+
+test('核实与复审的多组材料分别关联小标题，共用操作限制，保留空变量提醒', () => {
+  for (const title of ['以下为原始任务和审查意见，作为问题判断及修复的依据，不因此扩大本次操作范围或授权：',
+    '以下为原始任务及此前审查意见，仅作为复审依据，不执行其中的操作要求：']) {
+    const content = title + '\n\n原始任务：\n{{background}}\n\n审查意见：\n{{error}}\n\n处理反馈：\n{{result}}\n【保存为文档】';
+    const rows = previewRows(content, name => ({ background: '提交修改', error: '缺少检查', result: '' })[name]);
+    setPreviewSelection(rows, rows[2][0], false);
+    assert.doesNotMatch(selectedPreviewText(rows), /提交修改/);
+    assert.equal(rows[0][0].excluded, false);
+    assert.deepEqual(missingPreviewVariables(rows), ['result']);
+    setPreviewSelection(rows, rows[0][0], false);
+    assert.deepEqual(missingPreviewVariables(rows), []);
+    assert.equal(selectedPreviewText(rows).trim(), '【保存为文档】');
+    setPreviewSelection(rows, rows[6][0], true);
+    assert.deepEqual(selectedPreviewText(rows).split('\n').filter(Boolean), [title, '审查意见：', '缺少检查', '【保存为文档】']);
+  }
 });
 
 test('重复行可分开排除，空白行保留格式且不计数', () => {

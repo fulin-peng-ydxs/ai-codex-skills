@@ -1,6 +1,6 @@
 import { initDisplayScale } from '/display-scale.mjs';
 import { validateStore, migrateStore, projectData, projectPrompt } from '/schema.mjs';
-import { previewMemory, variablePreferences, previewRows, selectedPreviewText, missingPreviewVariables, templateVariables } from '/preview.mjs';
+import { previewMemory, variablePreferences, previewRows, setPreviewSelection, selectedPreviewText, missingPreviewVariables, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory, moveCategoryInto } from '/category-store.mjs';
 import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
@@ -832,10 +832,13 @@ function renderPreview() {
     button.innerHTML = icon('copy') + (excluded ? '复制选中行' : '复制完整提示词');
   };
   preview.onchange = ({ target }) => {
-    const line = lines[target.dataset.line];
-    line.excluded = !target.checked;
-    if (line.excluded) keys.add(line.key);
-    else keys.delete(line.key);
+    setPreviewSelection(previewGroups, lines[target.dataset.line], target.checked);
+    for (const [index, line] of lines.entries()) {
+      if (!line.selectable || keys.has(line.key) === line.excluded) continue;
+      preview.children[index].querySelector('input').checked = !line.excluded;
+      if (line.excluded) keys.add(line.key);
+      else keys.delete(line.key);
+    }
     persist();
     updateSelection();
   };
