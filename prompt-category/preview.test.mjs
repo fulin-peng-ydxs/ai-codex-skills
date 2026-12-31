@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { variablePreferences, previewMemory, previewRows, selectedPreviewText, templateVariables } from './public/preview.mjs';
+import { variablePreferences, previewMemory, previewRows, selectedPreviewText, missingPreviewVariables, templateVariables } from './public/preview.mjs';
 
 test('变量识别与替换支持跨行留白，变量值不再展开', () => {
   const content = '前{{\r\n 材料 \n}}后\n{{材料}}：{{空}}';
@@ -13,8 +13,31 @@ test('变量识别与替换支持跨行留白，变量值不再展开', () => {
 test('未填跨行标记只占一行，勾选与复制位置一致', () => {
   const rows = previewRows('甲{{\n材料\n}}乙\n尾', () => '');
   assert.equal(rows[0][0].text, '甲{{材料}}乙');
+  assert.deepEqual(missingPreviewVariables(rows), ['材料']);
   rows[1][0].excluded = true;
   assert.equal(selectedPreviewText(rows), '甲乙');
+});
+
+test('仅提醒选中行的空变量，重复名称合并，补齐后不再提醒', () => {
+  const content = '{{甲}}、{{ 乙 }}、{{甲}}\n{{乙}}\n{{丙}}';
+  const rows = previewRows(content, () => ' \t');
+  assert.deepEqual(missingPreviewVariables(rows), ['甲', '乙', '丙']);
+  rows[0][0].excluded = true;
+  assert.deepEqual(missingPreviewVariables(rows), ['乙', '丙']);
+  const next = previewRows(content, key => key === '甲' ? '' : '已填', rows);
+  assert.deepEqual(missingPreviewVariables(next), []);
+  assert.equal(selectedPreviewText(next), '已填\n已填');
+});
+
+test('多行变量前后的空变量按所在行提醒，填入的占位符按原文复制', () => {
+  const content = '{{前}}{{正文}}{{中}}{{正文}}{{后}}\n{{尾}}';
+  const value = key => key === '正文' ? '{{原文}}\r\n二\n三' : '';
+  const rows = previewRows(content, value);
+  assert.deepEqual(missingPreviewVariables(rows), ['前', '中', '后', '尾']);
+  const saved = new Set([rows[0][2].key, rows[1][0].key]);
+  const restored = previewRows(content, value, [], saved);
+  assert.deepEqual(missingPreviewVariables(restored), ['前', '后']);
+  assert.equal(selectedPreviewText(restored), '{{原文}}\n二\n二\n三');
 });
 
 test('排除的行随变量前后插入、删除和重排保留，其他模板行相互独立', () => {

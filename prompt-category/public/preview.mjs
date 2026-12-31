@@ -47,6 +47,8 @@ export function previewRows(content, valueOf, previous = [], saved) {
   let template = '';
   let display = '';
   let output = '';
+  let expandedLine = 0;
+  const missing = new Map();
   function finishRow() {
     const templateId = occurrence(template, templates);
     const repeats = new Map();
@@ -55,13 +57,15 @@ export function previewRows(content, valueOf, previous = [], saved) {
       const selectable = Boolean(text.trim());
       const key = selectable ? templateId + ':' + occurrence(text, repeats) : null;
       const excluded = selectable && Boolean(saved?.has(key));
-      return { key, text, output: copies[i], selectable, excluded };
+      return { key, text, output: copies[i], selectable, excluded, missing: missing.get(i) };
     });
     retainSelection(lines, previous[groups.length]);
     groups.push(lines);
     template = '';
     display = '';
     output = '';
+    expandedLine = 0;
+    missing.clear();
   }
   function appendLiteral(literal) {
     const parts = literal.split(newline);
@@ -81,7 +85,11 @@ export function previewRows(content, valueOf, previous = [], saved) {
     if (value.trim()) {
       display += value;
       output += value;
+      if (newline.test(value)) expandedLine += value.split(newline).length - 1;
     } else {
+      // 按展开后的行记录空变量，避免把已填内容里的双花括号当成变量。
+      if (!missing.has(expandedLine)) missing.set(expandedLine, []);
+      missing.get(expandedLine).push(match[1]);
       display += newline.test(match[0]) ? `{{${match[1]}}}` : match[0];
     }
     offset = match.index + match[0].length;
@@ -93,6 +101,10 @@ export function previewRows(content, valueOf, previous = [], saved) {
 
 export function selectedPreviewText(groups) {
   return groups.flat().filter(line => !line.excluded).map(line => line.output).join('\n');
+}
+
+export function missingPreviewVariables(groups) {
+  return [...new Set(groups.flat().flatMap(line => line.excluded ? [] : line.missing || []))];
 }
 
 // 按提示词单独保存。存储被禁用或写满时，仍在当前页面内记住选择。

@@ -1,8 +1,8 @@
 import { initDisplayScale } from '/display-scale.mjs';
 import { validateStore, migrateStore, projectData } from '/schema.mjs';
-import { previewMemory, variablePreferences, previewRows, selectedPreviewText, templateVariables } from '/preview.mjs';
+import { previewMemory, variablePreferences, previewRows, selectedPreviewText, missingPreviewVariables, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
-import { categoryName, categoryNames, renameCategory, removeCategory } from '/category-store.mjs';
+import { categoryName, categoryNames, renameCategory, removeCategory, moveCategoryInto } from '/category-store.mjs';
 import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
 
 const $ = (selector) => document.querySelector(selector);
@@ -14,6 +14,7 @@ const paths = {
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>',
   minus: '<path d="M5 12h14"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  move: '<path d="M3 8V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2M2 13h12m-4-4 4 4-4 4"/>',
   copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
   left: '<path d="m14 6-6 6 6 6"/>',
@@ -313,6 +314,7 @@ function renderSidebar() {
     const closed = !search && collapsedCategories.has(name);
     const title = escape(name || '未分类');
     const actions = iconButton('category-new-node', `新建提示词：${title}`, 'plus')
+      + (name && entries.length && namedCategories.length > 1 ? iconButton('move-category', `移入其他分类：${title}`, 'move') : '')
       + (name ? iconButton('rename-category', `重命名分类：${title}`, 'edit')
         + iconButton('remove-category', `删除分类：${title}`, 'trash') : '');
     const items = entries.map(row => renderPromptRow(row, search, hiddenIds.has(row.entry.id))).join('');
@@ -354,6 +356,7 @@ function renderSidebar() {
   list.querySelectorAll('.category-actions button').forEach((button) => button.addEventListener('click', () => {
     const group = button.closest('.category-group');
     if (button.dataset.action === 'category-new-node') createNode(group.dataset.category);
+    else if (button.dataset.action === 'move-category') moveGroup(group.dataset.category);
     else if (button.dataset.action === 'remove-category') deleteGroup(group.dataset.category);
     else renameGroup(group);
   }));
@@ -387,6 +390,7 @@ function renderSidebar() {
   if (search) return;
   cleanupCategoryDrag = initSortableList(list, {
     selector: '.category-group', handle: '.category-heading', key: 'category', axis: 'y', restore: renderSidebar,
+    dropInside: moveGroup,
     commit: (names) => {
       if (names.some((name, index) => name !== categoryGroups()[index])) {
         data.categoryOrder = names;
@@ -461,6 +465,33 @@ function renameGroup(group) {
     saveCollapsedCategories();
     sidebarNameChanged(group.querySelector('.category-heading'), previous, next);
   });
+}
+
+function moveGroup(source, destination) {
+  let moved;
+  const options = categoryGroups().filter(name => name && name !== source).map(name =>
+    `<option value="${escape(name)}" ${name === destination ? 'selected' : ''}>${escape(name)}</option>`
+  ).join('');
+  openModal(`<h2>移入其他分类</h2>
+    <label>目标分类<select name="destination" required autofocus>
+      <option value="" disabled ${destination ? '' : 'selected'}>请选择分类</option>${options}
+    </select></label>
+    <p>“${escape(source)}”将成为目标分类下的首个分组，全部内容及原有层级一同移入。</p>`, form => {
+    moved = moveCategoryInto(data, source, form.get('destination'), id());
+    collapsedCategories.delete(source);
+    revealNode(moved.id);
+    $('#search').value = '';
+    changed();
+  }, '确认移入');
+  // 窄屏下原生对话框会收起侧栏，关闭后回到本次操作的分组或原分类。
+  $('#dialog').addEventListener('close', () => {
+    openSidebar();
+    const button = moved
+      ? $(`.node-select[data-node-id="${moved.id}"]`)
+      : $(`.category-group[data-category="${CSS.escape(source)}"] .category-heading`);
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: 'nearest' });
+  }, { once: true });
 }
 
 function deleteGroup(name) {
@@ -638,6 +669,7 @@ function renderPromptBody() {
     if (previewOwner !== p) {
       previewOwner = p;
       excludedKeys = lineMemory.read(p.id);
+      reusedVariables = new Set(Object.keys(activeValues(p)));
     }
     $('.editor-bottom').innerHTML = '<span id="line-count" aria-live="polite"></span><button class="quiet quiet-inline" id="restore-lines">全部选中</button>';
     $('#restore-lines').onclick = () => {
@@ -681,16 +713,26 @@ function syncVariableActions(owner, name) {
   if (!restore) return;
   const overrides = activeValues(owner);
   restore.disabled = !Object.keys(overrides).length;
-  for (const button of $('#variables').querySelectorAll('[data-restore-variable]')) {
-    const key = button.dataset.restoreVariable;
-    if (name === undefined || name === key) button.disabled = !Object.hasOwn(overrides, key);
+  for (const field of $('#variables').querySelectorAll('textarea')) {
+    const key = field.dataset.variable;
+    if (name !== undefined && name !== key) continue;
+    const variable = field.closest('.variable');
+    const button = variable.querySelector('[data-restore-variable]');
+    const custom = Object.hasOwn(overrides, key);
+    if (button) button.disabled = !custom;
+    const source = variable.querySelector('.variable-source');
+    const label = custom && !overrides[key].trim() ? '自定义空值' : '自定义值';
+    source.textContent = custom ? (reusedVariables.has(key) ? '沿用上次' + label : label) : '';
   }
 }
 
 // 单项填写和批量操作都原地刷新，保留输入焦点、滚动位置和文本框高度。
 function updateVariables(owner, values, name) {
-  if (view === 'preview') savePreference(owner, 'previewVariableValues', values);
-  else {
+  if (view === 'preview') {
+    savePreference(owner, 'previewVariableValues', values);
+    if (name === undefined) reusedVariables.clear();
+    else reusedVariables.delete(name);
+  } else {
     owner.variableValues = values;
     changed(false);
   }
@@ -723,7 +765,7 @@ function renderVariables() {
   variableResizeObserver?.disconnect();
   const names = variableNames();
   const showSingleRestore = view === 'preview' && names.length > 1;
-  $('#variables').innerHTML = names.length ? names.map((name, index) => `<div class="variable"><div class="variable-heading"><label for="variable-${index}">{{${escape(name)}}}</label><div class="variable-actions"><button type="button" class="quiet quiet-field" data-pick-variable="${escape(name)}" aria-label="为变量 ${escape(name)} 选择常用内容">选择常用内容</button>${showSingleRestore ? `<button type="button" class="quiet quiet-field" data-restore-variable="${escape(name)}" aria-label="恢复变量 ${escape(name)} 的默认值">恢复默认值</button>` : ''}</div></div><textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="variable-${index}" rows="4" maxlength="100000" data-variable="${escape(name)}" aria-label="变量 ${escape(name)}" placeholder="输入${escape(name)}">${escape(variableValue(name))}</textarea></div>`).join('') : '<p>正文中的 <code>{{变量名}}</code> 会自动显示在这里。</p>';
+  $('#variables').innerHTML = names.length ? names.map((name, index) => `<div class="variable"><div class="variable-heading"><label for="variable-${index}">{{${escape(name)}}}<span class="variable-source"></span></label><div class="variable-actions"><button type="button" class="quiet quiet-field" data-pick-variable="${escape(name)}" aria-label="为变量 ${escape(name)} 选择常用内容">选择常用内容</button>${showSingleRestore ? `<button type="button" class="quiet quiet-field" data-restore-variable="${escape(name)}" aria-label="恢复变量 ${escape(name)} 的默认值">恢复默认值</button>` : ''}</div></div><textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="variable-${index}" rows="4" maxlength="100000" data-variable="${escape(name)}" aria-label="变量 ${escape(name)}" placeholder="输入${escape(name)}">${escape(variableValue(name))}</textarea></div>`).join('') : '<p>正文中的 <code>{{变量名}}</code> 会自动显示在这里。</p>';
   const owner = prompt();
   syncVariableActions(owner);
   const heights = new WeakMap();
@@ -749,6 +791,7 @@ function renderVariables() {
 }
 
 const lineMemory = previewMemory();
+let reusedVariables = new Set();
 let excludedKeys = new Set();
 let previewOwner;
 let previewGroups = [];
@@ -1315,6 +1358,27 @@ async function copy(text) {
   }
 }
 
+function copyPrompt() {
+  if (view === 'json') return copy(JSON.stringify(prompt(), null, 2));
+  if (view !== 'preview') return copy(prompt().content);
+  const text = selectedPreviewText(previewGroups);
+  const missing = missingPreviewVariables(previewGroups);
+  if (!missing.length) return copy(text);
+
+  const names = missing.map(name => `{{${escape(name)}}}`).join('、');
+  let confirmed = false;
+  openModal(`<h2>选中行中有未填写的变量</h2><p>${names}</p><p>继续复制会省略这些变量的占位符。</p>`, () => {
+    confirmed = true;
+    return copy(text);
+  }, '继续复制');
+  $('#dialog-form [data-action="cancel"]').textContent = '返回补充';
+  $('#dialog').addEventListener('close', () => {
+    if (confirmed) return;
+    const fields = $('#variables').querySelectorAll('textarea');
+    [...fields].find(field => field.dataset.variable === missing[0])?.focus();
+  }, { once: true });
+}
+
 const actions = {
   'open-library': () => { closeSidebar(); workspaceView = 'library'; render(); },
   'open-principles': () => { closeSidebar(); workspaceView = 'principles'; render(); },
@@ -1339,7 +1403,7 @@ const actions = {
   'view-edit': () => selectPromptView('edit'),
   'view-json': () => { view = 'json'; render({ keepSidebar: true }); },
   cancel: cancelModal,
-  copy: () => copy(view === 'json' ? JSON.stringify(prompt(), null, 2) : view === 'preview' ? selectedPreviewText(previewGroups) : prompt().content),
+  copy: copyPrompt,
   preview: () => selectPromptView('preview'),
   export: exportData,
   import: () => $('#import-file').click(),
@@ -1601,7 +1665,27 @@ function initToolOrder(nav) {
   });
 }
 
-function initSortableList(strip, { selector, handle, key, axis, commit, restore }) {
+// 分类拖动时固定列表位置，标题中部用于移入，上下边缘用于同级排序。
+function categoryPlacement(strip, drag) {
+  const bounds = strip.getBoundingClientRect();
+  if (drag.clientX < bounds.left || drag.clientX > bounds.right || drag.x < bounds.top || drag.x > bounds.bottom) return;
+  const canMove = drag.tab.dataset.category && drag.tab.querySelector('.node-item');
+  const groups = [...strip.querySelectorAll('.category-group')];
+  for (const group of groups) {
+    const header = group.querySelector('.category-header').getBoundingClientRect();
+    const fraction = (drag.x - header.top) / header.height;
+    if (fraction < 0.25) return { group, position: 'before' };
+    if (fraction <= 0.75 && canMove && group.dataset.category && group !== drag.tab) {
+      return { group, position: 'inside' };
+    }
+    if (drag.x <= group.getBoundingClientRect().bottom) {
+      return { group, position: fraction < 0.5 ? 'before' : 'after' };
+    }
+  }
+  return { group: groups.at(-1), position: 'after' };
+}
+
+function initSortableList(strip, { selector, handle, key, axis, commit, restore, dropInside }) {
   const coordinate = axis === 'x' ? 'clientX' : 'clientY';
   const start = axis === 'x' ? 'left' : 'top';
   const end = axis === 'x' ? 'right' : 'bottom';
@@ -1611,6 +1695,14 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore 
   const controller = new AbortController();
   const options = { signal: controller.signal };
   const reorder = () => {
+    if (dropInside) {
+      const target = categoryPlacement(strip, drag);
+      if (target?.group === drag.target?.group && target?.position === drag.target?.position) return;
+      if (drag.target) delete drag.target.group.dataset.drop;
+      drag.target = target;
+      if (target && target.group !== drag.tab) target.group.dataset.drop = target.position;
+      return;
+    }
     const before = [...strip.querySelectorAll(selector)].find((tab) => {
       const bounds = tab.getBoundingClientRect();
       return tab !== drag.tab && drag.x < bounds[start] + bounds[size] / 2;
@@ -1627,7 +1719,8 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore 
   };
   const finish = (shouldCommit) => {
     if (!drag) return;
-    const { active, pointerId, tab } = drag;
+    const { active, pointerId, tab, target } = drag;
+    if (target) delete target.group.dataset.drop;
     drag = null;
     cancelAnimationFrame(frame);
     tab.classList.remove('dragging');
@@ -1638,6 +1731,16 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore 
     document.addEventListener('click', suppressClick, { capture: true, once: true });
     setTimeout(() => document.removeEventListener('click', suppressClick, true), 0);
     if (!shouldCommit) return restore();
+    if (dropInside) {
+      if (!target || target.group === tab) return;
+      if (target.position === 'inside') {
+        // 等本次松手产生的点击结束，避免原生弹窗把它当作点击遮罩。
+        setTimeout(() => dropInside(tab.dataset[key], target.group.dataset[key]), 0);
+        return;
+      }
+      if (target.position === 'before') target.group.before(tab);
+      else target.group.after(tab);
+    }
     commit([...strip.querySelectorAll(selector)].map(item => item.dataset[key]));
   };
   strip.addEventListener('pointerdown', (event) => {
@@ -1649,6 +1752,7 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore 
   strip.addEventListener('pointermove', (event) => {
     if (!drag || event.pointerId !== drag.pointerId) return;
     drag.x = event[coordinate];
+    drag.clientX = event.clientX;
     if (!drag.active) {
       if (Math.abs(drag.x - drag.startX) < 5) return;
       drag.active = true;
@@ -1661,6 +1765,11 @@ function initSortableList(strip, { selector, handle, key, axis, commit, restore 
   }, options);
   strip.addEventListener('pointerup', (event) => {
     if (drag?.pointerId !== event.pointerId) return;
+    if (drag.active && dropInside) {
+      drag.x = event[coordinate];
+      drag.clientX = event.clientX;
+      reorder();
+    }
     finish(true);
   }, options);
   strip.addEventListener('pointercancel', (event) => {

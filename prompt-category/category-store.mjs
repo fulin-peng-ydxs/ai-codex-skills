@@ -19,3 +19,28 @@ export function removeCategory(store, name) {
   if (store.categoryOrder) store.categoryOrder = store.categoryOrder.filter((entry) => entry !== name);
   for (const node of store.prompts) if (categoryName(node) === name) delete node.category;
 }
+
+// 分类转为目标分类下的首个分组。只重挂原顶层节点，保留下级关系和提示词标识。
+export function moveCategoryInto(store, source, destination, groupId) {
+  const names = categoryNames(store);
+  if (!source || !destination || !names.includes(source) || !names.includes(destination)) throw new Error('请选择已有分类');
+  if (source === destination) throw new Error('分类不能移入自身');
+  const members = store.prompts.filter(node => categoryName(node) === source);
+  if (!members.length) throw new Error('空分类无法转为分组');
+  if (store.prompts.length >= 10000) throw new Error('新增分组后将超过 10000 条提示词上限');
+  if (!groupId || store.prompts.some(node => node.id === groupId)) throw new Error('分组标识无效或重复');
+  if (store.prompts.some(node => !node.parentId && categoryName(node) === destination && node.name === source)) {
+    throw new Error('目标分类下已有同名项，请先重命名');
+  }
+
+  const group = { id: groupId, name: source, description: '', category: destination, isPrompt: false, content: '' };
+  const first = store.prompts.findIndex(node => !node.parentId && [source, destination].includes(categoryName(node)));
+  store.prompts.splice(first, 0, group);
+  for (const node of members) {
+    node.category = destination;
+    if (!node.parentId) node.parentId = groupId;
+  }
+  store.categories = names.filter(name => name !== source);
+  if (store.categoryOrder) store.categoryOrder = store.categoryOrder.filter(name => name !== source);
+  return group;
+}

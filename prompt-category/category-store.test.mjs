@@ -1,6 +1,47 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renameCategory, removeCategory } from './category-store.mjs';
+import { renameCategory, removeCategory, moveCategoryInto } from './category-store.mjs';
+import { nodeRows } from './node-store.mjs';
+import { validateStore, projectData } from './schema.mjs';
+
+test('分类整体移入后成为首个分组，保留子树、同级顺序、正文和变量', () => {
+  const store = { version: 3, categories: ['目标', '来源', '其他'], categoryOrder: ['其他', '来源', '目标'], prompts: [
+    { id: 'a', name: '原提示词', category: '目标', description: '', content: '原内容' },
+    { id: 'b', name: '下级', category: '来源', parentId: 'c', description: '', content: '{{x}}', variableValues: { x: '值' } },
+    { id: 'c', name: '分组', category: '来源', isPrompt: false, description: '', content: '' },
+    { id: 'd', name: '同级', category: '来源', description: '', content: '正文' },
+  ] };
+  moveCategoryInto(store, '来源', '目标', 'group');
+  const saved = validateStore(JSON.parse(JSON.stringify(projectData(store))));
+  assert.deepEqual(saved.categories, ['目标', '其他']);
+  assert.deepEqual(saved.categoryOrder, ['其他', '目标']);
+  const { rows } = nodeRows(saved.prompts);
+  assert.deepEqual(rows.map(({ entry, depth }) => [entry.id, depth]), [['group', 0], ['c', 1], ['b', 2], ['d', 1], ['a', 0]]);
+  assert.equal(rows[0].entry.name, '来源');
+  assert.equal(rows[0].entry.isPrompt, false);
+  assert.ok(rows.every(({ entry }) => entry.category === '目标'));
+  assert.equal(rows[2].entry.content, '{{x}}');
+  assert.deepEqual(rows[2].entry.variableValues, { x: '值' });
+  assert.equal(rows[3].entry.content, '正文');
+});
+
+test('支持从隐式分类移入空分类，拒绝无效目标或同名冲突时不改动原数据', () => {
+  const store = { categories: ['空', '目标'], prompts: [
+    { id: 'a', name: '说明', category: '来源' },
+    { id: 'b', name: '来源', category: '目标' },
+  ] };
+  const original = structuredClone(store);
+  for (const [source, destination] of [['空', '目标'], ['来源', '来源'], ['', '目标'], ['来源', ''], ['来源', '无'], ['来源', '目标']]) {
+    assert.throws(() => moveCategoryInto(store, source, destination, 'group'));
+    assert.deepEqual(store, original);
+  }
+  assert.throws(() => moveCategoryInto(store, '来源', '空', 'a'));
+  assert.deepEqual(store, original);
+  moveCategoryInto(store, '来源', '空', 'group');
+  assert.equal(store.prompts[1].parentId, 'group');
+  assert.equal(store.prompts[1].category, '空');
+  assert.deepEqual(store.categories, ['空', '目标']);
+});
 
 test('rename and delete categories preserve nodes, prompts and their order', () => {
   const store = { categories: ['开发', '内容'], categoryOrder: ['内容', '', '开发'], prompts: [
