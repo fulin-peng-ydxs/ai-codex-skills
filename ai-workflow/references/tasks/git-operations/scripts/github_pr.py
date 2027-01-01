@@ -262,96 +262,136 @@ def checks_snapshot(pr_url, head, query, *, run_ids=(), diagnose=True):
     """Keep same-name events/attempts separate; never treat a new run as replacing an old one."""
     host, repository, _ = parse_pr_url(pr_url)
     required = check_rows(query(["pr", "checks", pr_url, "--required", "--json", "name,bucket,link"]))
-    all_checks = check_rows(query(["pr", "checks", pr_url, "--json", "name,bucket,link"]))
-    required_keys = {(item["name"], item.get("link")) for item in required}
-    checks = [dict(item, required=(item["name"], item.get("link")) in required_keys)
-              for item in all_checks]
-    for item in required:
-        if not any((row["name"], row.get("link")) == (item["name"], item.get("link")) for row in checks):
-            checks.append(dict(item, required=True))
-    runs = {}
-    if diagnose and (checks or run_ids):
-        raw = query([
-            "api", f"repos/{repository}/commits/{head}/check-runs?filter=all&per_page=100",
-            "--hostname", host, "--paginate", "--slurp",
-        ])
-        indexed = {}
-        for row in pages(raw, "check_runs"):
-            indexed.setdefault((row.get("details_url"), row.get("name")), []).append(row)
-        unmatched = [item for item in checks if (item.get("link"), item["name"]) not in indexed]
-        statuses = []
-        if unmatched:
-            status = api(query, host, f"repos/{repository}/commits/{head}/status")
-            if not isinstance(status, dict) or status.get("sha") != head:
-                raise QueryFailure("status_source_sha_mismatch")
-            statuses = status.get("statuses", [])
-            if not isinstance(statuses, list) or any(not isinstance(row, dict) for row in statuses):
-                raise QueryFailure("invalid_commit_statuses")
-        for item in checks:
-            candidates = indexed.get((item.get("link"), item["name"]), [])
-            # Shared external dashboards, apps or repeated check names are not a
-            # unique identity. Preserve the reported failure instead of picking a winner.
-            row = candidates[0] if len(candidates) == 1 and item.get("link") else {}
-            if len(candidates) > 1:
-                item["identity_note"] = "ambiguous_check_identity"
-            if row and row.get("head_sha") != head:
-                raise QueryFailure("check_source_sha_mismatch")
-            item.update(check_id=row.get("id"), head_sha=row.get("head_sha"),
-                        app_id=(row.get("app") or {}).get("id"))
-            if row:
-                bucket = check_bucket(row)
-                if item["bucket"] != bucket:
-                    item["reported_bucket"] = item["bucket"]
-                    item["bucket"] = bucket
-            matches = [status for status in statuses if status.get("context") == item["name"]
-                       and status.get("target_url") == item.get("link")]
-            if not candidates and len(matches) == 1:
-                bucket = {"success": "pass", "failure": "fail", "error": "fail", "pending": "pending"}.get(matches[0].get("state"))
-                if bucket:
-                    item.update(head_sha=head, bucket=bucket)
-            link = urlparse(item.get("link") or "")
-            match = re.fullmatch(
-                rf"/{re.escape(repository)}/actions/runs/(\d+)(?:/job/(\d+))?", link.path,
-            ) if link.hostname == host else None
-            if match:
-                item["run_id"] = int(match[1])
-        needed = set(run_ids) | {item["run_id"] for item in checks if "run_id" in item
-                                and (item["required"] or item["bucket"] != "pass")}
-        for run_id in sorted(needed):
-            run = workflow_run(query, host, repository, run_id, head)
-            attempt = run.get("run_attempt")
-            if not isinstance(attempt, int) or isinstance(attempt, bool) or attempt <= 0:
-                raise QueryFailure("missing_run_attempt")
-            detail = {key: run.get(key) for key in (
-                "id", "head_sha", "event", "head_branch", "run_attempt", "status", "conclusion", "html_url"
-            )}
-            detail["id"] = run_id
-            jobs = query([
-                "api", f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
-                "--hostname", host, "--paginate", "--slurp",
-            ])
-            jobs = pages(jobs, "jobs")
-            detail["jobs"] = [job_stage(job) for job in jobs
-                              if job.get("conclusion") not in {"success", "skipped"}]
-            detail["current_job_ids"] = [job.get("id") for job in jobs]
-            runs[run_id] = detail
-        for item in checks:
-            run = runs.get(item.get("run_id"), {})
-            match = re.search(r"/job/(\d+)$", item.get("link") or "")
-            current_attempt = not match or int(match[1]) in run.get("current_job_ids", [])
-            item.update(event=run.get("event"), attempt=run.get("run_attempt") if current_attempt else None)
-            if run and not current_attempt:
-                item["attempt_note"] = "check_is_not_in_current_run_attempt"
-        for run in runs.values():
-            run.pop("current_job_ids", None)
+    checks = [dict(item, required=True) for item in required]
+    runs, diagnostic = {}, {}
+    try:
+        all_checks = check_rows(query(["pr", "checks", pr_url, "--json", "name,bucket,link"]))
+        required_keys = {(item["name"], item.get("link")) for item in required}
+        checks = [dict(item, required=(item["name"], item.get("link")) in required_keys)
+                  for item in all_checks]
+        for item in required:
+            if not any((row["name"], row.get("link")) == (item["name"], item.get("link")) for row in checks):
+                checks.append(dict(item, required=True))
+        if diagnose and (checks or run_ids):
+            diagnose_checks(query, host, repository, head, checks, runs, run_ids, diagnostic)
+    except (QueryFailure, OSError) as error:
+        # A later diagnostic failure cannot erase a failure already reported by the PR.
+        diagnostic.update(status="unverified", diagnostic_error=error_reason(error))
     duplicates = {name for name, count in Counter(row["name"] for row in checks).items() if count > 1}
     return {
+        **diagnostic,
         "required": [row for row in checks if row["required"]],
         "additional": [row for row in checks if not row["required"]],
         "checks": checks, "runs": list(runs.values()), "ambiguous_check_names": sorted(duplicates),
         "rerun_guidance": "verify_event_sha_attempt_and_failure_stage" if duplicates or
         any(row["bucket"] in {"fail", "cancel"} for row in checks) else None,
     }
+
+
+def error_reason(error):
+    return "gh_not_installed" if isinstance(error, FileNotFoundError) else str(error)
+
+
+def diagnose_checks(query, host, repository, head, checks, runs, run_ids, diagnostic):
+    raw = query([
+        "api", f"repos/{repository}/commits/{head}/check-runs?filter=all&per_page=100",
+        "--hostname", host, "--paginate", "--slurp",
+    ])
+    indexed = {}
+    for row in pages(raw, "check_runs"):
+        indexed.setdefault((row.get("details_url"), row.get("name")), []).append(row)
+    unmatched = []
+    for item in checks:
+        candidates = indexed.get((item.get("link"), item["name"]), [])
+        # Shared external dashboards, apps or repeated check names are not a
+        # unique identity. Preserve the reported failure instead of picking a winner.
+        row = candidates[0] if len(candidates) == 1 and item.get("link") else {}
+        if len(candidates) > 1:
+            item["identity_note"] = "ambiguous_check_identity"
+        if row and row.get("head_sha") != head:
+            raise QueryFailure("check_source_sha_mismatch")
+        item.update(check_id=row.get("id"), head_sha=row.get("head_sha"),
+                    app_id=(row.get("app") or {}).get("id"))
+        if row:
+            bucket = check_bucket(row)
+            if item["bucket"] != bucket:
+                item["reported_bucket"] = item["bucket"]
+                item["bucket"] = bucket
+        if not candidates:
+            unmatched.append(item)
+        link = urlparse(item.get("link") or "")
+        match = re.fullmatch(
+            rf"/{re.escape(repository)}/actions/runs/(\d+)(?:/job/(\d+))?", link.path,
+        ) if link.hostname == host else None
+        if match:
+            item["run_id"] = int(match[1])
+    statuses = []
+    if unmatched:
+        status = api(query, host, f"repos/{repository}/commits/{head}/status")
+        if not isinstance(status, dict) or status.get("sha") != head:
+            raise QueryFailure("status_source_sha_mismatch")
+        statuses = status.get("statuses", [])
+        if not isinstance(statuses, list) or any(not isinstance(row, dict) for row in statuses):
+            raise QueryFailure("invalid_commit_statuses")
+    for item in unmatched:
+        matches = [status for status in statuses if status.get("context") == item["name"]
+                   and status.get("target_url") == item.get("link")]
+        if len(matches) == 1:
+            bucket = {"success": "pass", "failure": "fail", "error": "fail", "pending": "pending"}.get(matches[0].get("state"))
+            if bucket:
+                item.update(head_sha=head, bucket=bucket)
+    needed = set(run_ids) | {item["run_id"] for item in checks if "run_id" in item}
+    for run_id in sorted(needed):
+        items = [item for item in checks if item.get("run_id") == run_id]
+        try:
+            run = workflow_run(query, host, repository, run_id, head)
+            attempt = run.get("run_attempt")
+            if type(attempt) is not int or attempt <= 0:
+                raise QueryFailure("missing_run_attempt")
+            detail = {key: run.get(key) for key in (
+                "id", "head_sha", "event", "head_branch", "run_attempt", "status", "conclusion", "html_url"
+            )}
+            runs[run_id] = detail
+            jobs = pages(query([
+                "api", f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
+                "--hostname", host, "--paginate", "--slurp",
+            ]), "jobs")
+            detail["jobs"] = [job_stage(job) for job in jobs
+                              if job.get("conclusion") not in {"success", "skipped"}]
+            for item in items:
+                reconcile_attempt(item, run, jobs)
+        except (QueryFailure, OSError) as error:
+            diagnostic.update(status="unverified", diagnostic_error=error_reason(error))
+            for item in items:
+                item["diagnostic_error"] = error_reason(error)
+
+
+def reconcile_attempt(item, run, jobs):
+    """An older job URL cannot prove that the current attempt passed."""
+    match = re.search(r"/job/(\d+)$", item.get("link") or "")
+    current = [job for job in jobs if job.get("id") == int(match[1])] if match else []
+    item.update(event=run.get("event"), workflow_id=run.get("workflow_id"),
+                head_branch=run.get("head_branch"), run_number=run.get("run_number"), attempt=run["run_attempt"])
+    if not current:
+        item.update(attempt=None, attempt_note="check_is_not_in_current_run_attempt")
+        current = [job for job in jobs if job.get("name") == item["name"]]
+    if item["bucket"] in {"fail", "cancel"}:
+        return
+    if len(current) != 1:
+        item["identity_note"] = "unverified_current_job"
+        return
+    job = current[0]
+    if not job.get("id") or (not match and not item.get("check_id")):
+        item["identity_note"] = "unverified_current_job"
+        return
+    if item.get("attempt_note"):
+        item.update(current_job_id=job["id"], current_attempt=run["run_attempt"])
+    bucket = check_bucket(job)
+    # Never promote an old job's success on the strength of a matching name alone.
+    if item.get("attempt_note") and bucket == "pass":
+        item["identity_note"] = "unverified_current_job"
+    elif bucket != "pass" and item["bucket"] != bucket:
+        item.update(previous_bucket=item["bucket"], bucket=bucket)
 
 
 def main():

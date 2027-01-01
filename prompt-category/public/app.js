@@ -174,22 +174,76 @@ function changed(renderAll = true) {
   if (renderAll) render();
 }
 
+function installStore(result) {
+  data = validateStore(result.data);
+  storeDraft.revision = result.revision;
+  storeDraft.dirty = false;
+  storeDraft.conflict = false;
+  storeDraft.failure = '';
+  storeDraft.loaded = true;
+  // 旧项目首次打开时先迁入浏览器，再通过原有版本校验清理文件。
+  const migration = preferences.migrate(data.prompts);
+  if (migration.found && migration.saved) changed(false);
+  if (!migration.saved) notify('浏览器无法保存旧偏好，暂未自动清理项目文件');
+}
+
+// 轮询提示可能已经过期，复制时也直接核实文件。请求返回后再次检查草稿和版本。
+async function refreshStore() {
+  const { revision } = storeDraft;
+  const result = await request();
+  if (result.revision === storeDraft.revision) return true;
+  if (revision !== storeDraft.revision || storeDraft.loading || storeDraft.saving) return false;
+  if (storeDraft.dirty || storeDraft.conflict) {
+    storeDraft.conflict = true;
+    storeDraft.failure = '文件已在别处修改。请先导出当前草稿，再重新加载并合并修改。';
+    updateSaveFeedback();
+    return false;
+  }
+  if ($('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) return false;
+  const current = prompt();
+  const next = result.data.prompts.find(item => item.id === nodeId);
+  const same = current && next && JSON.stringify(current) === JSON.stringify(next);
+  if (same) result.data.prompts[result.data.prompts.indexOf(next)] = current;
+  const libraryChanged = JSON.stringify(data.commonContents) !== JSON.stringify(result.data.commonContents);
+  installStore(result);
+  updateSaveFeedback();
+  if (workspaceView !== 'prompts' || same) {
+    // 无关更新不重建当前输入区，保留选区、滚动位置和输入焦点。
+    renderSidebar();
+    if (workspaceView === 'prompts') updateBreadcrumb();
+    if (workspaceView === 'library' && libraryChanged) renderCommonList();
+    return true;
+  }
+  if (next && current && rememberEditorPosition) {
+    rememberEditorPosition();
+    positions.set(next, positions.get(current));
+  }
+  render();
+  notify('提示词已在别处更新，请核对后再复制');
+  return false;
+}
+
+let refreshing = false;
+window.addEventListener('prompt-store-version', async ({ detail }) => {
+  if (!storeDraft.loaded || detail === storeDraft.revision || refreshing || storeDraft.loading ||
+      storeDraft.saving || storeDraft.conflict) return;
+  refreshing = true;
+  try {
+    await refreshStore();
+  } catch {
+    // 文件可能正在替换，下次轮询重试。复制时单独反馈读取失败。
+  } finally {
+    refreshing = false;
+  }
+});
+
 async function load() {
   if (storeDraft.loading || storeDraft.saving) return;
   storeDraft.loading = true;
   updateSaveFeedback();
   try {
     const result = await request();
-    data = validateStore(result.data);
-    storeDraft.revision = result.revision;
-    storeDraft.dirty = false;
-    storeDraft.conflict = false;
-    storeDraft.failure = '';
-    storeDraft.loaded = true;
-    // 旧项目首次打开时先迁入浏览器，再通过原有版本校验清理文件。
-    const migration = preferences.migrate(data.prompts);
-    if (migration.found && migration.saved) changed(false);
-    if (!migration.saved) notify('浏览器无法保存旧偏好，暂未自动清理项目文件');
+    installStore(result);
   } catch (failure) {
     storeDraft.failure = failure.message;
   } finally {
@@ -731,7 +785,7 @@ function syncVariableActions(owner, name) {
 }
 
 // 单项填写和批量操作都原地刷新，保留输入焦点、滚动位置和文本框高度。
-function updateVariables(owner, values, name) {
+function updateVariables(owner, values, name, replace = true) {
   if (view === 'preview') {
     savePreference(owner, 'previewVariableValues', values);
     if (name === undefined) reusedVariables.clear();
@@ -747,7 +801,7 @@ function updateVariables(owner, values, name) {
       if (field.value !== value) field.value = value;
     }
     syncVariableActions(owner, name);
-    if (view === 'preview') renderPreview();
+    if (view === 'preview') renderPreview(replace ? new Set(name === undefined ? variableNames() : [name]) : undefined);
     if (view === 'json') $('#resolved-preview').textContent = promptJson(owner);
   }
 }
@@ -761,8 +815,8 @@ function restoreVariables(name) {
   updateVariables(current, values, name);
 }
 
-function fillVariable(owner, name, value) {
-  updateVariables(owner, { ...activeValues(owner), [name]: value }, name);
+function fillVariable(owner, name, value, replace = true) {
+  updateVariables(owner, { ...activeValues(owner), [name]: value }, name, replace);
 }
 
 function renderVariables() {
@@ -800,12 +854,12 @@ let excludedKeys = new Set();
 let previewOwner;
 let previewGroups = [];
 
-function renderPreview() {
+function renderPreview(replaced) {
   const preview = $('#resolved-preview');
   const owner = prompt();
   // 进入预览时按指纹恢复；在预览内修改变量时沿用实时逐行匹配。
   const saved = previewGroups.length ? undefined : excludedKeys;
-  previewGroups = previewRows(owner.content, name => variableValue(name, owner), previewGroups, saved);
+  previewGroups = previewRows(owner.content, name => variableValue(name, owner), previewGroups, saved, replaced);
   const lines = previewGroups.flat();
   let total = 0;
   const keys = new Set();
@@ -1366,17 +1420,33 @@ async function copy(text) {
 }
 
 function copyPrompt() {
-  if (view === 'json') return copy(promptJson(prompt()));
-  if (view !== 'preview') return copy(prompt().content);
-  const text = selectedPreviewText(previewGroups);
-  const missing = missingPreviewVariables(previewGroups);
-  if (!missing.length) return copy(text);
+  const owner = prompt();
+  const mode = view;
+  const text = mode === 'json' ? promptJson(owner)
+    : mode === 'preview' ? selectedPreviewText(previewGroups) : owner.content;
+  const groups = previewGroups;
+  const missing = mode === 'preview' ? missingPreviewVariables(groups) : [];
+
+  async function copyCurrent() {
+    try {
+      if (!await refreshStore() || workspaceView !== 'prompts' || prompt()?.id !== owner.id ||
+          mode !== view || (mode === 'preview' && (groups !== previewGroups || text !== selectedPreviewText(groups))) ||
+          (mode === 'edit' && text !== prompt().content) || (mode === 'json' && text !== promptJson(prompt()))) {
+        notify('内容已变化，请核对当前内容后再复制');
+        return;
+      }
+      await copy(text);
+    } catch {
+      notify('无法核实提示词版本，请检查本地服务后重试');
+    }
+  }
+  if (!missing.length) return copyCurrent();
 
   const names = missing.map(name => `{{${escape(name)}}}`).join('、');
   let confirmed = false;
   openModal(`<h2>选中行中有未填写的变量</h2><p>${names}</p><p>继续复制会省略这些变量的占位符。</p>`, () => {
     confirmed = true;
-    return copy(text);
+    return copyCurrent();
   }, '继续复制');
   $('#dialog-form [data-action="cancel"]').textContent = '返回补充';
   $('#dialog').addEventListener('close', () => {
@@ -1454,6 +1524,15 @@ document.addEventListener('click', (event) => {
   }
 });
 
+// 输入完成后选区已经消失，在覆盖前区分全选替换和局部修改。
+const wholeField = new WeakMap();
+function rememberReplacement({ target }) {
+  if (!target.dataset.variable) return;
+  wholeField.set(target, target.selectionStart === 0 && target.selectionEnd === target.value.length);
+}
+document.addEventListener('paste', rememberReplacement);
+document.addEventListener('beforeinput', rememberReplacement);
+
 document.addEventListener('input', (event) => {
   if (event.target.id === 'common-search') { commonSearch = event.target.value; renderCommonList(); }
   if (event.target.id === 'search' && data) {
@@ -1468,7 +1547,11 @@ document.addEventListener('input', (event) => {
     changed(false);
   }
   if (event.target.dataset.variable) {
-    fillVariable(prompt(), event.target.dataset.variable, event.target.value);
+    const field = event.target;
+    // 部分输入方式只派发 input，整段写入时不能套用前一份材料的选择。
+    const replace = wholeField.get(field) ?? (!event.inputType || event.data === field.value);
+    wholeField.delete(field);
+    fillVariable(prompt(), field.dataset.variable, field.value, replace);
   }
 });
 

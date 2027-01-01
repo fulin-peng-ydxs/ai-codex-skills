@@ -268,3 +268,90 @@ test('缩放配置独立保存，校验范围并拒绝过期版本和损坏文�
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('外部更新只变更数据版本，预览与复制核实最新内容并保护冲突草稿', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'prompt-version-'));
+  const dataFile = join(directory, 'categories.json');
+  const store = { version: 3, prompts: [
+    { id: 'p', name: '验收', description: '', content: '核实{{范围}}', variableValues: { 范围: '甲' } },
+  ] };
+  const publish = () => writeFile(dataFile, JSON.stringify(store));
+  await publish();
+  const server = createApp({ dataFile });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const version = async () => (await fetch(url + '/api/code-version')).json();
+  const first = await version();
+  const copied = [], events = {}, inputs = {};
+  const control = { addEventListener() {}, files: [] };
+  // 使用真实编辑器的版本通知、加载、预览取值和复制逻辑，仅替代页面绘制与剪贴板。
+  const vm = await import('node:vm');
+  const context = vm.createContext({
+    ...await import('./public/preview.mjs'), validateStore, AbortSignal,
+    fetch: path => fetch(url + path), setTimeout, clearTimeout, history: {},
+    document: { addEventListener(key, listener) { inputs[key] = listener; }, querySelector: s => ['.inline-name', '.dragging'].includes(s) ? null : control },
+    window: { addEventListener: (key, listener) => { events[key] = listener; } },
+    navigator: { clipboard: { writeText: text => copied.push(text) } },
+  });
+  const script = await readFile(new URL('./public/app.js', import.meta.url), 'utf8');
+  const run = source => vm.runInContext(source, context);
+  run(script.replace(/^import .*$/gm, '').replace(/^const resizeSidebar = initSidebarResize\(\);[\s\S]*?^load\(\);/m, ''));
+  run(`
+    nodeId = 'p';
+    notify = renderSidebar = updateBreadcrumb = () => {};
+    render = () => { previewGroups = previewRows(prompt().content, key => variableValue(key)); };
+  `);
+  await run('load()');
+  assert.equal(first.storeRevision, run('storeDraft.revision'));
+  store.prompts[0].variableValues.范围 = '乙';
+  await publish();
+  const next = await version();
+  assert.equal(first.version, next.version);
+  assert.notEqual(first.storeRevision, next.storeRevision);
+  await run('copyPrompt()');
+  assert.deepEqual(copied, []);
+  assert.equal(run('selectedPreviewText(previewGroups)'), '核实乙');
+  await run('copyPrompt()');
+  assert.deepEqual(copied, ['核实乙']);
+  store.prompts[0].content = '检查{{范围}}';
+  await publish();
+  await events['prompt-store-version']({ detail: (await version()).storeRevision });
+  assert.equal(run('selectedPreviewText(previewGroups)'), '检查乙');
+  const active = run('previewGroups');
+  store.commonContents = [{ id: 'c', name: '范围', content: ['整个项目'] }];
+  await publish();
+  await run('copyPrompt()');
+  assert.equal(run('commonContents()[0].content[0]'), '整个项目');
+  assert.equal(run('previewGroups'), active);
+  assert.deepEqual(copied, ['核实乙', '检查乙']);
+  run("storeDraft.dirty = true; prompt().content = '正在编辑'");
+  store.prompts[0].content = '其他窗口的更新';
+  await publish();
+  await events['prompt-store-version']({ detail: (await version()).storeRevision });
+  assert.equal(run('prompt().content'), '正在编辑');
+  assert.ok(run('storeDraft.conflict && storeDraft.dirty'));
+  await run('copyPrompt()');
+  assert.equal(copied.length, 2);
+  assert.equal(JSON.parse(await readFile(dataFile, 'utf8')).prompts[0].content, '其他窗口的更新');
+
+  // 全量输入可能只有 input 事件。普通局部输入仍应保留未改动行的选择。
+  const selections = [];
+  context.recordInput = (...args) => selections.push(args);
+  run('fillVariable = (_, name, text, replaced) => recordInput(name, text, replaced)');
+  const target = { dataset: { variable: 'background' }, value: '甲', selectionStart: 0, selectionEnd: 1 };
+  inputs.paste({ target });
+  target.value = '乙';
+  inputs.input({ target, inputType: 'insertFromPaste' });
+  target.value = '丙';
+  inputs.input({ target });
+  target.selectionStart = 1;
+  inputs.beforeinput({ target });
+  target.value = '丙丁';
+  inputs.input({ target, inputType: 'insertText', data: '丁' });
+  assert.deepEqual(selections, [['background', '乙', true], ['background', '丙', true], ['background', '丙丁', false]]);
+});

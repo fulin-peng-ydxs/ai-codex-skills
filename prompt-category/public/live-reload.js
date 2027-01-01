@@ -6,7 +6,8 @@ async function checkVersion() {
   try {
     const response = await fetch('/api/code-version', { signal: AbortSignal.timeout(5000) });
     if (response.ok) {
-      const { version } = await response.json();
+      const { version, storeRevision } = await response.json();
+      if (storeRevision) window.dispatchEvent(new CustomEvent('prompt-store-version', { detail: storeRevision }));
       // 合并连续写入。编辑器可在草稿尚未保存时取消本次刷新。
       const stable = previous === version;
       previous = version;

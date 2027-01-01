@@ -82,7 +82,9 @@ export function createApp({
     const path = new URL(req.url, `http://${host}`).pathname;
     try {
       if (path === '/api/code-version' && req.method === 'GET') {
-        return send(res, 200, { version: await codeVersion() });
+        // 工作空间变动只通知编辑器，不触发页面重载。
+        const storeRevision = await readFile(dataFile).then(revision, () => null);
+        return send(res, 200, { version: await codeVersion(), storeRevision });
       }
       if (path === '/api/health' && req.method === 'GET') {
         await read();

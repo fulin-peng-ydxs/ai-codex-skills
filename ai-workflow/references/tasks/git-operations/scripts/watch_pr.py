@@ -36,9 +36,47 @@ MAX_SLEEP_SECONDS = 60
 def verified_outcome(checks, expected_head):
     """Retain observed failures, but require source identity before claiming success."""
     status = outcome(checks)
-    if status == "passed" and any(row.get("head_sha") != expected_head for row in checks):
+    if status == "passed" and any(
+        row.get("head_sha") != expected_head or row.get("identity_note") or row.get("diagnostic_error")
+        for row in checks
+    ):
         return "unverified"
     return status
+
+
+def replaces_failure(old, row):
+    """Only accept a fresh result for the same check or a verified successor."""
+    if old["name"] != row["name"] or not row.get("head_sha"):
+        return False
+    if any(old.get(k) is not None and old[k] != row.get(k)
+           for k in ("head_sha", "app_id", "event", "head_branch", "workflow_id")):
+        return False
+    if old.get("run_id") and old["run_id"] == row.get("run_id"):
+        if old.get("link") == row.get("link"):
+            return (row.get("attempt") or 0) >= (old.get("attempt") or 0)
+        if old.get("current_job_id") and (row.get("link") or "").endswith(f"/job/{old['current_job_id']}"):
+            return row.get("attempt") == old.get("current_attempt")
+        return bool(old.get("attempt") and (row.get("attempt") or 0) > old["attempt"])
+    if old.get("run_id"):
+        return bool(old.get("workflow_id") and old.get("event") and old.get("head_branch")
+                    and old.get("run_number") and (row.get("run_number") or 0) > old["run_number"])
+    if old.get("check_id"):
+        return old["check_id"] == row.get("check_id")
+    return bool(old.get("link") and old["link"] == row.get("link") and not old.get("identity_note"))
+
+
+def retain_failures(checks, previous, head):
+    for old in previous:
+        candidates = [row for row in checks["checks"] if replaces_failure(old, row)]
+        if len(candidates) == 1 and verified_outcome(candidates, head) == "passed":
+            continue
+        if any(row["bucket"] in {"fail", "cancel"} and row["name"] == old["name"]
+               and row.get("link") == old.get("link") and row["required"] == old["required"]
+               for row in checks["checks"]):
+            continue
+        retained = dict(old, retained=True)
+        checks["checks"].append(retained)
+        checks["required" if old["required"] else "additional"].append(retained)
 
 
 def auto_merge_status(pr):
@@ -62,7 +100,7 @@ def unverified_snapshot():
 
 
 def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="required",
-               run_ids=(), wait_for_review=False):
+               run_ids=(), wait_for_review=False, previous_failures=(), required_names=None):
     """A platform merge, successful checks and local cleanup are independent facts."""
     pr = query(["pr", "view", pr_url, "--json", PR_FIELDS])
     if not isinstance(pr, dict) or pr.get("state") not in {"OPEN", "CLOSED", "MERGED"}:
@@ -106,7 +144,19 @@ def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="requi
     except (QueryFailure, OSError) as error:
         details["diagnostic_error"] = "gh_not_installed" if isinstance(error, FileNotFoundError) else str(error)
         return ("merged" if details["cleanup_allowed"] else "pending"), details
+    if "diagnostic_error" in checks:
+        details["diagnostic_error"] = checks["diagnostic_error"]
+    # Names only detect omissions. Passing still requires verified individual checks.
+    reported = Counter(item["name"] for item in checks["required"])
+    missing = Counter(required_names or {}) - reported
+    if missing:
+        details["missing_required_checks"] = sorted(missing.elements())
+    if required_names is not None:
+        required_names |= reported
+    retain_failures(checks, previous_failures, expected_head)
     required_status = verified_outcome(checks["required"], expected_head)
+    if missing and required_status == "passed":
+        required_status = "unverified"
     selected = checks["checks"] if scope == "all" else checks["required"]
     tracked = checks["runs"] if run_ids else []
     tracked = [run for run in tracked if run["id"] in run_ids]
@@ -116,6 +166,11 @@ def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="requi
                    "skipping" if run["conclusion"] == "skipped" else "fail"}
                   for run in tracked]
     selected_status = verified_outcome([*selected, *run_checks], expected_head)
+    if selected_status != "failed":
+        if missing or "diagnostic_error" in checks or len(tracked) != len(set(run_ids)):
+            selected_status = "unverified"
+        elif not selected:
+            selected_status = "not_reported"
     details.update(
         required_checks_status=required_status, validation_status=selected_status,
         additional_checks_status=verified_outcome(checks["additional"], expected_head),
@@ -253,6 +308,12 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
     deadline = start_wait(state, {"url": pr_url, "head": expected_head}, budget, basis,
                           wall(), started, new_round=new_round, extend=extend)
     record = state["watch"]
+    # Older checkpoints keep their last valid CI snapshot separately during an outage.
+    prior = record.get("latest", {})
+    if "runs" not in prior:
+        prior = record.get("last_checks", {}).get("latest", {})
+    unresolved = record.get("unresolved_failures", prior.get("failed_checks", []))
+    required_names = Counter(record.get("required_names", {}))
     saved_base = record.get("base_branch") or original_base
     if expected_base and saved_base and expected_base != saved_base:
         raise ValueError("target branch changed in the saved watch")
@@ -273,6 +334,8 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
         latest = record.get("latest", {})
         if "runs" not in details and "runs" in latest and not latest.get("reason"):
             record["last_checks"] = {"scope": record.get("scope"), "latest": latest}
+        record["required_names"] = dict(required_names)
+        record["unresolved_failures"] = unresolved
         record["scope"] = selected_scope
         record["latest"] = details
         checkpoint_wait(state, deadline, now())
@@ -311,7 +374,12 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
             status, current = inspect_pr(
                 pr_url, expected_head, bounded_query, expected_base=expected_base,
                 scope=scope, run_ids=run_ids, wait_for_review=wait_for_review,
+                previous_failures=unresolved, required_names=required_names,
             )
+            if "failed_checks" in current:
+                unresolved = current["failed_checks"]
+            elif unresolved:
+                current["unresolved_failures"] = unresolved
             details = current
             failures = failures + 1 if current.get("diagnostic_error") else 0
             if status not in {"head_changed", "target_changed"}:

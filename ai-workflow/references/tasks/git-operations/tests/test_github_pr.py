@@ -113,6 +113,29 @@ class PreflightTests(unittest.TestCase):
 
 
 class StepTests(unittest.TestCase):
+    def test_failure_is_not_discarded_when_later_lookup_fails(self):
+        url = 'https://github.com/example/project/pull/1'
+        for fail_at in (2, 3):
+            calls = []
+
+            def query(args):
+                calls.append(args)
+                if len(calls) == fail_at:
+                    raise github.QueryFailure('offline')
+                return [{'name': 'gate', 'bucket': 'fail', 'link': 'https://ci.example.test/job'}]
+
+            snapshot = github.checks_snapshot(url, 'a' * 40, query)
+            self.assertEqual(snapshot['required'][0]['bucket'], 'fail')
+            self.assertEqual(snapshot['diagnostic_error'], 'offline')
+
+    def test_missing_or_ambiguous_current_attempt_cannot_confirm_old_job(self):
+        run = {'run_attempt': 2}
+        for jobs in ([], [{'name': 'gate', 'id': 20}, {'name': 'gate', 'id': 30}]):
+            item = {'name': 'gate', 'bucket': 'pass', 'link': 'https://github.com/a/b/actions/runs/1/job/10'}
+            github.reconcile_attempt(item, run, jobs)
+            self.assertIsNone(item['attempt'])
+            self.assertEqual(item['identity_note'], 'unverified_current_job')
+
     def test_long_dependency_install_is_not_described_as_a_running_test(self):
         result = github.job_stage({'id': 10, 'name': 'browser', 'status': 'in_progress', 'steps': [
             {'name': 'Run python -m pip install --require-hashes -r requirements.lock', 'status': 'in_progress'},

@@ -84,9 +84,15 @@ class GitHub:
             return [{'check_runs': rows}]
         if '/attempts/' in path:
             run = int(path.split('/runs/')[1].split('/')[0])
-            return [{'jobs': data.get('jobs', [{'id': run * 10, 'name': 'backend',
-                     'status': 'in_progress', 'steps': [
-                         {'name': 'Run registered suite', 'status': 'in_progress'}]}])}]
+            if data.get('jobs_error'):
+                raise data['jobs_error']
+            case = next((row for row in data['checks'] if f'/runs/{run}/' in row['link']), check())
+            pending = case['bucket'] == 'pending'
+            job = {'id': run * 10, 'name': case['name'],
+                   'status': 'in_progress' if pending else 'completed',
+                   'conclusion': {'pass': 'success', 'fail': 'failure', 'cancel': 'cancelled',
+                                  'skipping': 'skipped', 'pending': None}[case['bucket']]}
+            return [{'jobs': data.get('jobs', [job])}]
         if '/actions/runs/' in path:
             run = int(path.rsplit('/', 1)[1])
             rows = [row for row in data['checks'] if f'/runs/{run}/' in row['link']]
@@ -258,6 +264,78 @@ class WatchTests(unittest.TestCase):
                                  'failed' if extra in required else 'passed')
                 self.assertEqual(result['additional_checks_status'],
                                  'not_reported' if extra in required else 'failed')
+
+    def test_old_success_cannot_prove_current_rerun_passed(self):
+        for status, conclusion, expected in (
+            ('in_progress', None, 'pending'), ('completed', 'failure', 'failed'),
+            ('completed', 'success', 'unverified'),
+        ):
+            for required in (True, False):
+                with self.subTest(status=status, conclusion=conclusion, required=required):
+                    old = check()
+                    job = {'id': 99, 'name': 'gate', 'status': status, 'conclusion': conclusion}
+                    case = frame(merged(), [old], [old] if required else [], jobs=[job], attempt=2)
+                    code, result, _, _ = self.run_watch(
+                        [case], scope='all', completion='validation', timeout=5)
+                    self.assertNotEqual(code, 0)
+                    self.assertEqual(result['validation_status'], expected)
+                    self.assertTrue(result['cleanup_allowed'])
+                    self.assertFalse(result['acceptance_complete'])
+
+    def test_missing_failed_check_survives_resume_and_unrelated_success(self):
+        state, gate = {}, check()
+        for extra in ([check('fail', 2, 'browser')], [], [check('pass', 3, 'browser')]):
+            state = json.loads(json.dumps(state))
+            code, result, _, _ = self.run_watch(
+                [frame(merged(), [gate, *extra], [gate])], scope='all',
+                completion='validation', state=state)
+            self.assertEqual((code, result['validation_status']), (1, 'failed'))
+            self.assertEqual(result['failed_checks'][0]['run_id'], 2)
+        rerun = dict(check('pass', 2, 'browser'), link=check(run=2)['link'][:-2] + '99')
+        jobs = [{'id': i, 'name': name, 'status': 'completed', 'conclusion': 'success'}
+                for i, name in [(10, 'gate'), (99, 'browser')]]
+        code, result, _, _ = self.run_watch(
+            [frame(merged(), [gate, rerun], [gate], attempt=2, jobs=jobs)],
+            scope='all', completion='validation', state=state)
+        self.assertEqual((code, result['failed_checks']), (0, []))
+        self.assertEqual(state['watch']['unresolved_failures'], [])
+
+    def test_replacement_requires_a_newer_run_of_the_same_workflow(self):
+        old = dict(check('fail'), head_sha=HEAD, run_id=1, app_id=12, event='push',
+                   head_branch='task', workflow_id=7, run_number=4)
+        new = dict(old, **check('pass', 2), run_id=2, run_number=5)
+        self.assertTrue(watcher.replaces_failure(old, new))
+        for key, value in [('workflow_id', 8), ('app_id', 13), ('event', 'pull_request'),
+                           ('run_number', 3), ('head_sha', MERGE), ('head_branch', 'other')]:
+            self.assertFalse(watcher.replaces_failure(old, {**new, key: value}))
+
+    def test_jobs_query_failure_preserves_confirmed_failure_and_merge(self):
+        case = frame(merged(), [check('fail')], jobs_error=watcher.QueryFailure('jobs_unavailable'))
+        code, result, _, _ = self.run_watch([case], completion='validation')
+        self.assertEqual((code, result['validation_status']), (1, 'failed'))
+        self.assertEqual(result['failed_checks'][0]['head_sha'], HEAD)
+        self.assertEqual(result['diagnostic_error'], 'jobs_unavailable')
+        self.assertTrue(result['cleanup_allowed'])
+        code, result, _, _ = self.run_watch([case], completion='merge')
+        self.assertEqual(code, 0)
+        self.assertFalse(result['acceptance_complete'])
+
+    def test_tracked_success_cannot_mask_a_disappearing_required_check(self):
+        gate, browser = check(), check('pending', 2, 'browser')
+        for scope in ('required', 'all'):
+            code, result, _, _ = self.run_watch(
+                [frame(checks=[gate, browser]), frame(merged(), [gate])],
+                scope=scope, completion='validation', run_ids=(42,), timeout=65)
+            self.assertEqual((code, result['validation_status']), (8, 'unverified'))
+            self.assertEqual(result['missing_required_checks'], ['browser'])
+            self.assertFalse(result['acceptance_complete'])
+
+    def test_tracked_success_does_not_replace_unreported_checks(self):
+        for scope in ('all', 'required'):
+            code, result, _, _ = self.run_watch(
+                [frame(merged(), [])], timeout=5, scope=scope, run_ids=(42,), completion='validation')
+            self.assertEqual((code, result['validation_status']), (8, 'not_reported'))
+            self.assertFalse(result['acceptance_complete'])
 
     def test_old_attempt_is_not_relabelled_with_the_current_attempt_number(self):
         code, result, _, _ = self.run_watch([frame(
