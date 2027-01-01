@@ -39,9 +39,10 @@ function occurrence(text, counts) {
 }
 
 const reviewLabels = { background: /^原始任务[：:]$/, error: /^(?:此前)?审查意见[：:]$/, result: /^处理反馈[：:]$/ };
+const scopeOf = key => key.split(':', 1)[0];
 
 // 只识别模板中的限制说明和连续的材料段，避免把粘贴的原始任务当作模板。
-function linkReviewMaterials(groups, sources) {
+function linkReviewMaterials(groups, sources, scopes) {
   // 以独立的材料变量为锚点，向前关联可选的小标题和共用说明。
   const rows = sources.flatMap((source, i) => source ? [{ source, lines: groups[i] }] : []);
   let notice, last = -1;
@@ -56,8 +57,11 @@ function linkReviewMaterials(groups, sources) {
       notice = heading.lines[0];
       notice.children = [];
     }
+    // 标题的选择由材料决定，跨窗口保存时也随材料一起判断冲突。
+    scopes?.get(scopeOf(notice.key)).push(name);
     const items = row.lines.filter(line => line.selectable);
     if (label) {
+      scopes?.get(scopeOf(label.key)).push(name);
       label.children = items;
       notice.children.push(label);
     } else {
@@ -147,7 +151,7 @@ export function previewRows(content, valueOf, previous = [], saved, replaced = n
   }
   appendLiteral(content.slice(offset));
   finishRow();
-  linkReviewMaterials(groups, sources);
+  linkReviewMaterials(groups, sources, scopes);
   return groups;
 }
 
@@ -281,11 +285,30 @@ export function createPreviewDraft(id, preferences, lines, locks = globalThis.na
     // 先核对整组材料，再决定哪些变量可以写入，避免字段顺序影响冲突判定。
     const foreign = new Set([...keys].filter(key =>
       stored.get(key) !== base.get(key) && stored.get(key) !== local.get(key)));
-    const materialConflict = Object.keys(reviewLabels).some(key => foreign.has(key));
+    // 审查对象与原始任务共同确定审查依据。按当前模板判断，避免已删除的变量干扰合并。
+    const fields = scopes.size ? new Set([...scopes.values()].flat()) : keys;
+    const materials = Object.keys(reviewLabels).filter(key => fields.has(key));
+    if (fields.has('background') && fields.has('target')) materials.push('target');
+    const latest = lines.readStored(id);
+    const lineKeys = new Set([...baseLines, ...excluded, ...latest]);
+    const pending = materials.filter(key => local.get(key) !== base.get(key) && local.get(key) !== stored.get(key));
+    let materialConflict = materials.some(key => foreign.has(key));
+    // 写入新材料前核对沿用的关联行。被替换材料自身的旧选择仍按原规则清理。
+    if (pending.length && !materialConflict) {
+      for (const key of lineKeys) {
+        if (latest.has(key) === baseLines.has(key) || latest.has(key) === excluded.has(key)) continue;
+        const names = scopes.get(scopeOf(key));
+        if (names?.some(name => materials.includes(name) && !pending.includes(name))) {
+          materialConflict = true;
+          break;
+        }
+      }
+    }
+    const conflictsWithStored = key => foreign.has(key) || (materialConflict && materials.includes(key));
     for (const key of keys) {
       const next = local.get(key);
       if (base.get(key) === next) continue;
-      if (stored.get(key) !== next && (foreign.has(key) || (materialConflict && Object.hasOwn(reviewLabels, key)))) {
+      if (stored.get(key) !== next && conflictsWithStored(key)) {
         conflicts.push(key);
         continue;
       }
@@ -307,19 +330,14 @@ export function createPreviewDraft(id, preferences, lines, locks = globalThis.na
     for (const [scope, names] of scopes) {
       if (names.some(name => changed.has(name))) invalidated.add(scope);
     }
-    const scopeOf = key => key.split(':', 1)[0];
     const blocked = new Set();
     for (const [scope, names] of scopes) {
-      if (names.some(name => local.get(name) !== stored.get(name) ||
-          (Object.hasOwn(reviewLabels, name) && local.get('background') !== stored.get('background')))) {
-        blocked.add(scope);
-      }
+      if (names.some(conflictsWithStored)) blocked.add(scope);
     }
-    const latest = lines.readStored(id);
     const nextBase = new Set(baseLines);
     let writeLines = false;
     let lineConflict = false;
-    for (const key of new Set([...baseLines, ...excluded, ...latest])) {
+    for (const key of lineKeys) {
       const scope = scopeOf(key);
       if (!invalidated.has(scope) && baseLines.has(key) === excluded.has(key)) continue;
       if (blocked.has(scope) || (!scopes.size && foreign.size)) {
