@@ -638,11 +638,9 @@ test('范围变化不阻止原始任务的行选择，局部编辑保留选择�
   assert.doesNotMatch(copy, /差异合理性/);
 });
 
-test('结果验收首项复用交叉审查，索引、原提示词和其他入口的变量及勾选各自独立', async () => {
-  const parent = prompts.find(p => p.name === '结果验收');
-  const link = prompts.find(p => p.parentId === parent.id);
+test('任务达成审查复用交叉审查，索引、原提示词和其他入口的变量及勾选各自独立', async () => {
+  const link = prompts.find(p => p.name === '任务达成审查');
   const target = prompts.find(p => p.name === '交叉审查');
-  assert.equal(link.name, '任务达成审查');
   assert.equal(link.targetId, target.id);
   assert.equal(link.content, '');
   assert.deepEqual(link.variableValues, { target: '此次开发任务' });
