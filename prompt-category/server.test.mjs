@@ -269,6 +269,39 @@ test('缩放配置独立保存，校验范围并拒绝过期版本和损坏文�
   }
 });
 
+async function editor(request, initial = 'p') {
+  const copied = [], events = {}, inputs = {};
+  const controls = new Map();
+  const control = selector => {
+    if (['.inline-name', '.dragging'].includes(selector)) return null;
+    if (!controls.has(selector)) controls.set(selector, {
+      addEventListener() {}, files: [], children: [], value: '', querySelectorAll: () => [],
+      querySelector: key => key === 'input:checked' ? null : control(key),
+      classList: { remove() {} }, showModal() { this.open = true; }, close() { this.open = false; },
+    });
+    return controls.get(selector);
+  };
+  // 使用真实编辑器的版本通知、加载、预览取值和复制逻辑，仅替代页面绘制与剪贴板。
+  const vm = await import('node:vm');
+  const context = vm.createContext({
+    initial, ...await import('./public/preview.mjs'), ...await import('./common-content-store.mjs'), validateStore, AbortSignal,
+    fetch: request, setTimeout, clearTimeout, history: {},
+    document: { addEventListener(key, listener) { inputs[key] = listener; }, querySelector: control },
+    window: { addEventListener: (key, listener) => { events[key] = listener; } },
+    navigator: { clipboard: { writeText: text => copied.push(text) } },
+  });
+  const script = await readFile(new URL('./public/app.js', import.meta.url), 'utf8');
+  const run = source => vm.runInContext(source, context);
+  run(script.replace(/^import .*$/gm, '').replace(/^const resizeSidebar = initSidebarResize\(\);[\s\S]*?^load\(\);/m, ''));
+  run(`
+    nodeId = initial;
+    notify = renderSidebar = updateBreadcrumb = () => {};
+    render = () => { previewGroups = previewRows(prompt().content, key => variableValue(key)); };
+  `);
+  await run('load()');
+  return { run, context, copied, inputs, events, control };
+}
+
 test('外部更新只变更数据版本，预览与复制核实最新内容并保护冲突草稿', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'prompt-version-'));
   const dataFile = join(directory, 'categories.json');
@@ -287,26 +320,7 @@ test('外部更新只变更数据版本，预览与复制核实最新内容并�
   const url = 'http://127.0.0.1:' + server.address().port;
   const version = async () => (await fetch(url + '/api/code-version')).json();
   const first = await version();
-  const copied = [], events = {}, inputs = {};
-  const control = { addEventListener() {}, files: [] };
-  // 使用真实编辑器的版本通知、加载、预览取值和复制逻辑，仅替代页面绘制与剪贴板。
-  const vm = await import('node:vm');
-  const context = vm.createContext({
-    ...await import('./public/preview.mjs'), validateStore, AbortSignal,
-    fetch: path => fetch(url + path), setTimeout, clearTimeout, history: {},
-    document: { addEventListener(key, listener) { inputs[key] = listener; }, querySelector: s => ['.inline-name', '.dragging'].includes(s) ? null : control },
-    window: { addEventListener: (key, listener) => { events[key] = listener; } },
-    navigator: { clipboard: { writeText: text => copied.push(text) } },
-  });
-  const script = await readFile(new URL('./public/app.js', import.meta.url), 'utf8');
-  const run = source => vm.runInContext(source, context);
-  run(script.replace(/^import .*$/gm, '').replace(/^const resizeSidebar = initSidebarResize\(\);[\s\S]*?^load\(\);/m, ''));
-  run(`
-    nodeId = 'p';
-    notify = renderSidebar = updateBreadcrumb = () => {};
-    render = () => { previewGroups = previewRows(prompt().content, key => variableValue(key)); };
-  `);
-  await run('load()');
+  const { run, context, copied, inputs, events } = await editor(path => fetch(url + path));
   assert.equal(first.storeRevision, run('storeDraft.revision'));
   store.prompts[0].variableValues.范围 = '乙';
   await publish();
@@ -354,4 +368,75 @@ test('外部更新只变更数据版本，预览与复制核实最新内容并�
   target.value = '丙丁';
   inputs.input({ target, inputType: 'insertText', data: '丁' });
   assert.deepEqual(selections, [['background', '乙', true], ['background', '丙', true], ['background', '丙丁', false]]);
+});
+
+test('单项和批量恢复仅重选内容变化的变量，复制保留独立材料及正文的选择', async () => {
+  const data = JSON.parse(await readFile(new URL('./data/categories.json', import.meta.url), 'utf8'));
+  for (const single of [true, false]) {
+    const prompt = data.prompts.find(p => p.name === '修复结果复审');
+    const { run, copied } = await editor(async () => Response.json({ data, revision: '1' }), prompt.id);
+    run(`
+      fillVariable(prompt(), 'background', '导出模块');
+      fillVariable(prompt(), 'error', variableValue('error'));
+      const exclude = text => setPreviewSelection(previewGroups, previewGroups.flat().find(line => line.text.includes(text)), false);
+      exclude('处理完整性');
+      exclude('导出模块');
+      exclude('此前审查意见：');
+      exclude('处理反馈：');
+    `);
+    if (single) {
+      run("restoreVariables('error')");
+      assert.doesNotMatch(run('selectedPreviewText(previewGroups)'), /此前审查意见：|导出模块/);
+      run("restoreVariables('background')");
+    } else {
+      run('restoreVariables()');
+    }
+    await run('copyPrompt()');
+    assert.equal(copied.length, 1);
+    assert.match(copied[0], /以下材料仅作为复审依据/);
+    assert.ok(copied[0].includes(prompt.variableValues.background));
+    assert.doesNotMatch(copied[0], /处理完整性|此前审查意见：|处理反馈：|导出模块/);
+    assert.equal(run('Object.keys(activeValues(prompt())).length'), 0);
+  }
+});
+
+async function commonPicker() {
+  const data = { version: 3, prompts: [
+    { id: 'p', name: '验收', description: '', content: '审查{{target}}', variableValues: { target: '原值' } },
+  ], commonContents: [{ id: 'range', name: '操作范围', content: ['当前改动', '项目整体'] }] };
+  const page = await editor(async () => Response.json({ data, revision: JSON.stringify(data) }));
+  page.run("pickCommonContent('target')");
+  const fill = () => page.run("modalSubmit(new Map([['entry', 'range'], ['part', '0']]))");
+  return { ...page, data, fill };
+}
+
+test('常用内容确认前检查外部修改和删除，旧内容不得填入，重新选择使用新数据', async () => {
+  for (const remove of [false, true]) {
+    const { run, data, fill, control } = await commonPicker();
+    if (remove) data.commonContents = [];
+    else data.commonContents[0].content[0] = '全部提交';
+    await fill();
+    assert.equal(run("variableValue('target')"), '原值');
+    assert.match(control('#dialog-error').textContent, /重新选择/);
+    assert.equal(run('commonContents().length'), data.commonContents.length);
+    if (!remove) {
+      await fill();
+      assert.equal(run("variableValue('target')"), '全部提交');
+    }
+  }
+});
+
+test('常用内容重排和无关更新保留有效选择，后续更新不覆盖已经填入的文本', async () => {
+  for (const reorder of [true, false]) {
+    const { run, data, fill, copied, control } = await commonPicker();
+    if (reorder) data.commonContents[0].content.reverse();
+    else data.commonContents.push({ id: 'other', name: '文档', content: 'README.md' });
+    await fill();
+    control('#dialog').close();
+    assert.equal(run('commonContents().length'), data.commonContents.length);
+    assert.equal(run("variableValue('target')"), '当前改动');
+    data.commonContents[0].content = '新范围';
+    await run('copyPrompt()');
+    assert.deepEqual(copied, ['审查当前改动']);
+  }
 });

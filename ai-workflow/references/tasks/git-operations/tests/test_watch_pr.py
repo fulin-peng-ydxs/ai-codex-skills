@@ -84,7 +84,7 @@ class GitHub:
             return [{'check_runs': rows}]
         if '/attempts/' in path:
             run = int(path.split('/runs/')[1].split('/')[0])
-            if data.get('jobs_error'):
+            if data.get('jobs_error') and data.get('error_run', run) == run:
                 raise data['jobs_error']
             case = next((row for row in data['checks'] if f'/runs/{run}/' in row['link']), check())
             pending = case['bucket'] == 'pending'
@@ -319,6 +319,136 @@ class WatchTests(unittest.TestCase):
         code, result, _, _ = self.run_watch([case], completion='merge')
         self.assertEqual(code, 0)
         self.assertFalse(result['acceptance_complete'])
+
+    def test_resumed_failure_keeps_actual_job_and_attempt_through_stale_results(self):
+        job = {'id': 99, 'name': 'gate', 'status': 'completed', 'conclusion': 'failure'}
+        state = {}
+        for case in (frame(merged(), attempt=2, jobs=[job]), frame(merged(), attempt=1),
+                     frame(merged(), [check('fail')], jobs_error=watcher.QueryFailure('offline')),
+                     frame(merged(), attempt=1)):
+            state = json.loads(json.dumps(state))
+            code, result, _, _ = self.run_watch([case], state=state, completion='validation')
+            self.assertEqual((code, result['validation_status']), (1, 'failed'))
+            failure = result['failed_checks'][0]
+            self.assertEqual((failure['current_attempt'], failure['current_job_id']), (2, 99))
+        rerun = dict(check(), link=check()['link'][:-2] + '100')
+        code, result, _, _ = self.run_watch(
+            [frame(merged(), [rerun], attempt=3, jobs=[dict(job, id=100, conclusion='success')])],
+            state=state, completion='validation')
+        self.assertEqual((code, result['failed_checks']), (0, []))
+
+    def test_failed_attempt_is_not_downgraded_by_missing_jobs_or_older_failure(self):
+        state = {}
+        for case in (frame(merged(), [check('fail')], attempt=3),
+                     frame(merged(), [check('fail')], jobs_error=watcher.QueryFailure('offline')),
+                     frame(merged(), [check('fail')], attempt=2), frame(merged(), attempt=1)):
+            code, result, _, _ = self.run_watch([case], state=state, completion='validation')
+            self.assertEqual((code, result['validation_status']), (1, 'failed'))
+            self.assertEqual(result['failed_checks'][0]['attempt'], 3)
+
+    def test_pending_identity_survives_disappearance_and_unrelated_same_name(self):
+        gate, browser = check(run=3), check('pending', 2, 'browser')
+        unrelated = check('pass', 1, 'browser')
+        for required, scope in ((False, 'all'), (True, 'required'), (True, 'all')):
+            with self.subTest(required=required, scope=scope):
+                state = {}
+                first = frame(checks=[gate, browser], required=None if required else [gate])
+                missing = frame(merged(), [gate])
+                other = frame(merged(), [gate, unrelated], None if required else [gate])
+                for rows in ([first, missing], [other]):
+                    state = json.loads(json.dumps(state))
+                    code, result, _, _ = self.run_watch(
+                        rows, scope=scope, completion='validation', state=state, timeout=65,
+                        extend=60 if state else 0)
+                    self.assertGreater(result['polls'], 0)
+                    self.assertFalse(result['acceptance_complete'])
+                    self.assertEqual(result['validation_status'], 'unverified')
+                    self.assertNotEqual(code, 0)
+
+    def test_missing_additional_check_recovers_or_leaves_scope_by_explicit_change(self):
+        gate, browser = check(), check('pending', 2, 'browser')
+        for narrow in (False, True):
+            state = {}
+            code, _, _, _ = self.run_watch(
+                [frame(checks=[gate, browser], required=[gate]), frame(merged(), [gate])],
+                state=state, scope='all', completion='validation', timeout=65)
+            self.assertEqual(code, 8)
+            latest = [gate] if narrow else [gate, check('pass', 2, 'browser')]
+            code, result, _, _ = self.run_watch(
+                [frame(merged(), latest, [gate])], state=json.loads(json.dumps(state)), extend=60,
+                scope='required' if narrow else 'all', allow_goal_change=narrow, completion='validation')
+            self.assertEqual((code, result['acceptance_complete']), (0, True))
+
+    def test_diagnostic_errors_only_block_their_verification_scope(self):
+        gate, extra = check(), check('pass', 2, 'browser')
+        for scope, tracked, affected, expected in (
+            ('required', (), 2, 0), ('all', (), 2, 2), ('required', (2,), 2, 2),
+            ('required', (), 1, 2), ('required', (9,), 9, 2),
+        ):
+            with self.subTest(scope=scope, tracked=tracked, affected=affected):
+                case = frame(merged(), [gate, extra], [gate], error_run=affected,
+                             jobs_error=watcher.QueryFailure('offline'))
+                code, result, _, _ = self.run_watch(
+                    [case], scope=scope, run_ids=tracked, completion='validation')
+                self.assertEqual(code, expected)
+                self.assertEqual(result['acceptance_complete'], expected == 0)
+                if affected == 2:
+                    self.assertEqual(result['additional_checks_status'], 'unverified')
+                    self.assertEqual(result['required_checks_status'], 'passed')
+                self.assertIn('offline', json.dumps(result))
+
+    def test_additional_outage_does_not_stop_waiting_for_merge(self):
+        gate, extra = check(), check('pass', 2, 'browser')
+        case = frame(checks=[gate, extra], required=[gate], error_run=2,
+                     jobs_error=watcher.QueryFailure('offline'))
+        code, result, _, _ = self.run_watch([case] * 3 + [dict(case, pr=merged())])
+        self.assertEqual((code, result['polls']), (0, 4))
+
+    def test_commit_status_outage_is_scoped_but_check_index_outage_is_global(self):
+        gate = check()
+        extra = dict(check(name='external'), link='https://ci.example.test/build')
+        for scope, global_error, expected in (('required', False, 0), ('all', False, 2),
+                                             ('required', True, 2)):
+            gh = GitHub([frame(merged(), [gate, extra], [gate])])
+            clock = FakeClock()
+
+            def query(args, timeout):
+                if args[1].endswith('/status'):
+                    raise watcher.QueryFailure('status offline')
+                if '/check-runs?' in args[1]:
+                    if global_error:
+                        raise watcher.QueryFailure('index offline')
+                    return [{'check_runs': gh.query(args, timeout)[0]['check_runs'][:1]}]
+                return gh.query(args, timeout)
+
+            code, result = watcher.watch_pr(
+                PR_URL, HEAD, 180, scope=scope, completion='validation',
+                query=query, now=clock.now, wall=clock.wall, sleep=clock.sleep)
+            self.assertEqual(code, expected)
+            self.assertEqual(result['acceptance_complete'], expected == 0)
+
+    def test_wrong_source_is_not_saved_as_the_expected_check_identity(self):
+        code, result, _, _ = self.run_watch(
+            [frame(merged(), check_sha=MERGE), frame(merged())], completion='validation', timeout=65)
+        self.assertEqual((code, result['polls'], result['validation_status']), (0, 2, 'passed'))
+
+    def test_tracked_run_without_rollup_cannot_revert_to_an_older_success(self):
+        state = {}
+        for attempt, conclusion, expected in ((3, 'failure', 1), (1, 'success', 1), (4, 'success', 0)):
+            gh, clock = GitHub([frame(merged())]), FakeClock()
+
+            def query(args, timeout):
+                data = gh.query(args, timeout)
+                if args[1].endswith('/actions/runs/9'):
+                    return dict(data, run_attempt=attempt, conclusion=conclusion)
+                return data
+
+            state = json.loads(json.dumps(state))
+            code, result = watcher.watch_pr(
+                PR_URL, HEAD, 180, run_ids=(9,), completion='validation', state=state,
+                query=query, now=clock.now, wall=clock.wall, sleep=clock.sleep)
+            self.assertEqual(code, expected)
+            self.assertEqual(result['acceptance_complete'], expected == 0)
 
     def test_tracked_success_cannot_mask_a_disappearing_required_check(self):
         gate, browser = check(), check('pending', 2, 'browser')

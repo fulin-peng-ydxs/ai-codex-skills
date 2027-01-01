@@ -52,11 +52,14 @@ def replaces_failure(old, row):
            for k in ("head_sha", "app_id", "event", "head_branch", "workflow_id")):
         return False
     if old.get("run_id") and old["run_id"] == row.get("run_id"):
-        if old.get("link") == row.get("link"):
-            return (row.get("attempt") or 0) >= (old.get("attempt") or 0)
-        if old.get("current_job_id") and (row.get("link") or "").endswith(f"/job/{old['current_job_id']}"):
-            return row.get("attempt") == old.get("current_attempt")
-        return bool(old.get("attempt") and (row.get("attempt") or 0) > old["attempt"])
+        attempt = row.get("current_attempt") or row.get("attempt") or 0
+        previous = old.get("current_attempt") or old.get("attempt") or 0
+        if attempt != previous:
+            return attempt > previous and bool(previous or old.get("link") == row.get("link"))
+        if old.get("current_job_id"):
+            return (row.get("current_job_id") == old["current_job_id"] or
+                    (row.get("link") or "").endswith(f"/job/{old['current_job_id']}"))
+        return old.get("link") == row.get("link")
     if old.get("run_id"):
         return bool(old.get("workflow_id") and old.get("event") and old.get("head_branch")
                     and old.get("run_number") and (row.get("run_number") or 0) > old["run_number"])
@@ -70,13 +73,56 @@ def retain_failures(checks, previous, head):
         candidates = [row for row in checks["checks"] if replaces_failure(old, row)]
         if len(candidates) == 1 and verified_outcome(candidates, head) == "passed":
             continue
-        if any(row["bucket"] in {"fail", "cancel"} and row["name"] == old["name"]
-               and row.get("link") == old.get("link") and row["required"] == old["required"]
-               for row in checks["checks"]):
+        same = next((row for row in checks["checks"] if row["bucket"] in {"fail", "cancel"}
+                     and row["name"] == old["name"] and row.get("link") == old.get("link")
+                     and row["required"] == old["required"]), None)
+        if same is not None:
+            if not replaces_failure(old, same):
+                # An older or incomplete repeat must not overwrite the checkpoint's evidence.
+                same.clear()
+                same.update(old, retained=True)
             continue
         retained = dict(old, retained=True)
         checks["checks"].append(retained)
         checks["required" if old["required"] else "additional"].append(retained)
+
+
+def track_unfinished(previous, selected, head):
+    """Carry unresolved identities across polls even when the PR rollup omits them."""
+    missing = []
+    for old in previous:
+        candidates = [row for row in selected if (not old["required"] or row["required"])
+                      and replaces_failure(old, row)]
+        if len(candidates) != 1:
+            missing.append(old)
+    unfinished = [row for row in selected if row["bucket"] not in {"fail", "cancel"}
+                  and verified_outcome([row], head) != "passed"]
+    for old in missing:
+        if old not in unfinished:
+            unfinished.append(old)
+    previous[:] = unfinished
+    return missing
+
+
+def tracked_results(runs, failures, errors):
+    """Explicitly tracked runs may have no corresponding PR check row."""
+    results = []
+    for run in runs:
+        key = str(run["id"])
+        old = failures.get(key)
+        bucket = ("pending" if run["status"] != "completed" else
+                  "pass" if run["conclusion"] == "success" else
+                  "skipping" if run["conclusion"] == "skipped" else "fail")
+        if bucket == "fail":
+            if not old or run["run_attempt"] > old["run_attempt"]:
+                failures[key] = run
+        elif old and bucket == "pass":
+            if run["run_attempt"] >= old["run_attempt"] and run["id"] not in errors:
+                del failures[key]
+            else:
+                bucket = "fail"
+        results.append({"head_sha": run["head_sha"], "bucket": bucket})
+    return results
 
 
 def auto_merge_status(pr):
@@ -100,7 +146,8 @@ def unverified_snapshot():
 
 
 def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="required",
-               run_ids=(), wait_for_review=False, previous_failures=(), required_names=None):
+               run_ids=(), wait_for_review=False, previous_failures=(), required_names=None,
+               unfinished=None, run_failures=None):
     """A platform merge, successful checks and local cleanup are independent facts."""
     pr = query(["pr", "view", pr_url, "--json", PR_FIELDS])
     if not isinstance(pr, dict) or pr.get("state") not in {"OPEN", "CLOSED", "MERGED"}:
@@ -144,36 +191,50 @@ def inspect_pr(pr_url, expected_head, query, *, expected_base=None, scope="requi
     except (QueryFailure, OSError) as error:
         details["diagnostic_error"] = "gh_not_installed" if isinstance(error, FileNotFoundError) else str(error)
         return ("merged" if details["cleanup_allowed"] else "pending"), details
-    if "diagnostic_error" in checks:
+    errors = checks.get("check_errors", [])
+    if errors:
+        details["check_errors"] = errors
+        for error in errors:
+            if scope == "all" or error["required"] or error["run_id"] in run_ids or not error["checks"]:
+                details["diagnostic_error"] = error["error"]
+                break
+    elif "diagnostic_error" in checks:
         details["diagnostic_error"] = checks["diagnostic_error"]
     # Names only detect omissions. Passing still requires verified individual checks.
     reported = Counter(item["name"] for item in checks["required"])
     missing = Counter(required_names or {}) - reported
+    selected = checks["checks"] if scope == "all" else checks["required"]
+    absent = track_unfinished(unfinished, selected, expected_head) if unfinished is not None else []
+    missing |= Counter(item["name"] for item in absent if item["required"])
+    missing_extra = [item["name"] for item in absent if not item["required"]]
+    if missing_extra:
+        details["missing_additional_checks"] = sorted(missing_extra)
     if missing:
         details["missing_required_checks"] = sorted(missing.elements())
     if required_names is not None:
         required_names |= reported
     retain_failures(checks, previous_failures, expected_head)
     required_status = verified_outcome(checks["required"], expected_head)
-    if missing and required_status == "passed":
+    if missing and required_status in {"passed", "not_reported"}:
         required_status = "unverified"
-    selected = checks["checks"] if scope == "all" else checks["required"]
-    tracked = checks["runs"] if run_ids else []
-    tracked = [run for run in tracked if run["id"] in run_ids]
-    run_checks = [{"head_sha": run["head_sha"],
-                   "bucket": "pending" if run["status"] != "completed" else
-                   "pass" if run["conclusion"] == "success" else
-                   "skipping" if run["conclusion"] == "skipped" else "fail"}
-                  for run in tracked]
+    additional_status = verified_outcome(checks["additional"], expected_head)
+    if missing_extra and additional_status in {"passed", "not_reported"}:
+        additional_status = "unverified"
+    tracked = [run for run in checks["runs"] if run["id"] in run_ids]
+    if run_failures is None:
+        run_failures = {}
+    run_checks = tracked_results(tracked, run_failures, {error["run_id"] for error in errors})
+    if run_failures:
+        details["unresolved_runs"] = list(run_failures.values())
     selected_status = verified_outcome([*selected, *run_checks], expected_head)
     if selected_status != "failed":
-        if missing or "diagnostic_error" in checks or len(tracked) != len(set(run_ids)):
+        if missing or absent or "diagnostic_error" in details or len(tracked) != len(set(run_ids)):
             selected_status = "unverified"
         elif not selected:
             selected_status = "not_reported"
     details.update(
         required_checks_status=required_status, validation_status=selected_status,
-        additional_checks_status=verified_outcome(checks["additional"], expected_head),
+        additional_checks_status=additional_status,
         check_counts={bucket: sum(row["bucket"] == bucket for row in checks["checks"])
                       for bucket in ("pass", "pending", "fail", "cancel", "skipping")},
         failed_checks=[row for row in checks["checks"] if row["bucket"] in {"fail", "cancel"}],
@@ -313,6 +374,11 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
     if "runs" not in prior:
         prior = record.get("last_checks", {}).get("latest", {})
     unresolved = record.get("unresolved_failures", prior.get("failed_checks", []))
+    unfinished = [row for row in record.get("unfinished_checks", prior.get("pending_checks", []))
+                  if row["required"] or scope == "all"]
+    run_failures = {str(run["id"]): run for run in record.get("unresolved_runs", prior.get("runs", []))
+                    if run["id"] in run_ids and run["status"] == "completed"
+                    and run["conclusion"] not in {"success", "skipped"}}
     required_names = Counter(record.get("required_names", {}))
     saved_base = record.get("base_branch") or original_base
     if expected_base and saved_base and expected_base != saved_base:
@@ -336,6 +402,8 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
             record["last_checks"] = {"scope": record.get("scope"), "latest": latest}
         record["required_names"] = dict(required_names)
         record["unresolved_failures"] = unresolved
+        record["unfinished_checks"] = unfinished
+        record["unresolved_runs"] = list(run_failures.values())
         record["scope"] = selected_scope
         record["latest"] = details
         checkpoint_wait(state, deadline, now())
@@ -375,6 +443,7 @@ def watch_pr(pr_url, expected_head, timeout_seconds=None, interval_seconds=DEFAU
                 pr_url, expected_head, bounded_query, expected_base=expected_base,
                 scope=scope, run_ids=run_ids, wait_for_review=wait_for_review,
                 previous_failures=unresolved, required_names=required_names,
+                unfinished=unfinished, run_failures=run_failures,
             )
             if "failed_checks" in current:
                 unresolved = current["failed_checks"]

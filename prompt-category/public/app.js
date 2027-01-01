@@ -188,9 +188,10 @@ function installStore(result) {
 }
 
 // 轮询提示可能已经过期，复制时也直接核实文件。请求返回后再次检查草稿和版本。
-async function refreshStore() {
+async function refreshStore(picker) {
   const { revision } = storeDraft;
   const result = await request();
+  if (picker && (picker !== modalSubmit || !$('#dialog').open)) return false;
   if (result.revision === storeDraft.revision) return true;
   if (revision !== storeDraft.revision || storeDraft.loading || storeDraft.saving) return false;
   if (storeDraft.dirty || storeDraft.conflict) {
@@ -199,7 +200,7 @@ async function refreshStore() {
     updateSaveFeedback();
     return false;
   }
-  if ($('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) return false;
+  if ($('.inline-name') || ($('#dialog').open && !picker) || $('#import-file').files.length || $('.dragging')) return false;
   const current = prompt();
   const next = result.data.prompts.find(item => item.id === nodeId);
   const same = current && next && JSON.stringify(current) === JSON.stringify(next);
@@ -785,7 +786,7 @@ function syncVariableActions(owner, name) {
 }
 
 // 单项填写和批量操作都原地刷新，保留输入焦点、滚动位置和文本框高度。
-function updateVariables(owner, values, name, replace = true) {
+function updateVariables(owner, values, name, replaced) {
   if (view === 'preview') {
     savePreference(owner, 'previewVariableValues', values);
     if (name === undefined) reusedVariables.clear();
@@ -801,7 +802,7 @@ function updateVariables(owner, values, name, replace = true) {
       if (field.value !== value) field.value = value;
     }
     syncVariableActions(owner, name);
-    if (view === 'preview') renderPreview(replace ? new Set(name === undefined ? variableNames() : [name]) : undefined);
+    if (view === 'preview') renderPreview(replaced);
     if (view === 'json') $('#resolved-preview').textContent = promptJson(owner);
   }
 }
@@ -810,13 +811,16 @@ function updateVariables(owner, values, name, replace = true) {
 function restoreVariables(name) {
   const current = prompt();
   if (view !== 'preview' || !current) return;
-  const values = name === undefined ? {} : { ...activeValues(current) };
+  const overrides = activeValues(current);
+  const values = name === undefined ? {} : { ...overrides };
   if (name !== undefined) delete values[name];
-  updateVariables(current, values, name);
+  const restored = Object.keys(overrides).filter(key => !Object.hasOwn(values, key) &&
+    overrides[key] !== (current.variableValues?.[key] ?? ''));
+  updateVariables(current, values, name, new Set(restored));
 }
 
 function fillVariable(owner, name, value, replace = true) {
-  updateVariables(owner, { ...activeValues(owner), [name]: value }, name, replace);
+  updateVariables(owner, { ...activeValues(owner), [name]: value }, name, replace ? new Set([name]) : undefined);
 }
 
 function renderVariables() {
@@ -925,6 +929,7 @@ $('#discard-dialog').addEventListener('close', event => {
 
 function openModal(html, submit, label = '保存', danger = false) {
   $('#dialog').classList.remove('content-preview-dialog');
+  $('#dialog-content').inert = false;
   $('#dialog-content').innerHTML = html;
   $('#dialog-error').textContent = '';
   $('#dialog-submit').textContent = label;
@@ -1195,15 +1200,43 @@ function lastCommonSelection() {
 function pickCommonContent(name) {
   const owner = prompt();
   if (!owner || !variableNames().includes(name)) return;
-  openModal(`<h2>选择常用内容</h2><p>填入变量 {{${escape(name)}}}，替换当前填写值。</p>${commonContents().length ? `<label>搜索<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-picker-search" type="search" placeholder="搜索名称或正文" autofocus></label><div id="common-picker" class="common-picker-options" role="radiogroup" aria-label="选择常用内容"></div><div id="picker-items"></div>` : '<p>内容库为空。请先在左侧“常用内容库”中新增内容，再回到变量中选择。</p>'}`, (form) => {
+  openModal(`<h2>选择常用内容</h2><p>填入变量 {{${escape(name)}}}，替换当前填写值。</p>${commonContents().length ? `<label>搜索<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="common-picker-search" type="search" placeholder="搜索名称或正文" autofocus></label><div id="common-picker" class="common-picker-options" role="radiogroup" aria-label="选择常用内容"></div><div id="picker-items"></div>` : '<p>内容库为空。请先在左侧“常用内容库”中新增内容，再回到变量中选择。</p>'}`, async function confirmSelection(form) {
     const entry = commonContents().find((item) => item.id === form.get('entry'));
     if (!entry) throw new Error('请选择一条常用内容');
     const items = contentItems(entry.content);
     const index = items.length === 1 ? 0 : Number.parseInt(form.get('part'), 10);
     if (!Object.hasOwn(items, index)) throw new Error('请选择一项内容');
-    fillVariable(owner, name, items[index]);
+    // 弹窗打开时轮询不会替换数据。确认时按条目和原文核对，避免重排后误用旧下标。
+    $('#dialog-content').inert = true;
+    let ready;
     try {
-      localStorage.setItem(pickerKey, JSON.stringify({ id: entry.id, index, fingerprint: itemFingerprint(items) }));
+      ready = await refreshStore(confirmSelection);
+    } catch {
+      throw new Error('无法核实常用内容，请检查本地服务后重试');
+    } finally {
+      if (modalSubmit === confirmSelection) $('#dialog-content').inert = false;
+    }
+    if (modalSubmit !== confirmSelection || !$('#dialog').open) return;
+    if (prompt() !== owner) {
+      notify('提示词已在别处更新，请核对后重新选择常用内容');
+      return;
+    }
+    if (!ready) throw new Error(storeDraft.failure || '无法核实常用内容，请稍后重试');
+    const latest = commonContents().find(item => item.id === entry.id);
+    const currentItems = latest ? contentItems(latest.content) : [];
+    const value = items[index];
+    const position = currentItems.indexOf(value);
+    const unchanged = JSON.stringify(currentItems) === JSON.stringify(items);
+    if (!unchanged && (position < 0 || position !== currentItems.lastIndexOf(value))) {
+      pickCommonContent(name);
+      $('#dialog-error').textContent = '所选常用内容已变化，请重新选择';
+      return;
+    }
+    fillVariable(owner, name, value);
+    try {
+      localStorage.setItem(pickerKey, JSON.stringify({
+        id: entry.id, index: unchanged ? index : position, fingerprint: itemFingerprint(currentItems),
+      }));
     } catch {
       notify('已填入变量，浏览器无法记住本次选择');
     }
@@ -1471,7 +1504,7 @@ const actions = {
       const values = preview
         ? Object.fromEntries([...Object.keys(current.variableValues || {}), ...Object.keys(activeValues(current))].map(name => [name, '']))
         : {};
-      updateVariables(current, values);
+      updateVariables(current, values, undefined, new Set(variableNames()));
     }, '确认清空', true);
   },
   'toggle-all': () => setAllClosed(!hasCollapsedBranch()),
@@ -1558,14 +1591,16 @@ document.addEventListener('input', (event) => {
 $('#dialog-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = $('#dialog-submit');
+  const submit = modalSubmit;
+  if (button.disabled) return;
   button.disabled = true;
   try {
-    await modalSubmit?.(new FormData(event.target));
-    $('#dialog').close();
+    await submit?.(new FormData(event.target));
+    if (submit === modalSubmit) $('#dialog').close();
   } catch (failure) {
-    $('#dialog-error').textContent = failure.message;
+    if (submit === modalSubmit) $('#dialog-error').textContent = failure.message;
   } finally {
-    button.disabled = false;
+    if (submit === modalSubmit) button.disabled = false;
   }
 });
 

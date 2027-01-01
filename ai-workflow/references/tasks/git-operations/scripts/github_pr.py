@@ -292,6 +292,17 @@ def error_reason(error):
     return "gh_not_installed" if isinstance(error, FileNotFoundError) else str(error)
 
 
+def record_check_error(diagnostic, error, items, run_id=None):
+    reason = error_reason(error)
+    diagnostic.update(status="unverified", diagnostic_error=reason)
+    diagnostic.setdefault("check_errors", []).append({
+        "run_id": run_id, "error": reason, "required": any(item["required"] for item in items),
+        "checks": [item["name"] for item in items],
+    })
+    for item in items:
+        item["diagnostic_error"] = reason
+
+
 def diagnose_checks(query, host, repository, head, checks, runs, run_ids, diagnostic):
     raw = query([
         "api", f"repos/{repository}/commits/{head}/check-runs?filter=all&per_page=100",
@@ -308,31 +319,41 @@ def diagnose_checks(query, host, repository, head, checks, runs, run_ids, diagno
         row = candidates[0] if len(candidates) == 1 and item.get("link") else {}
         if len(candidates) > 1:
             item["identity_note"] = "ambiguous_check_identity"
-        if row and row.get("head_sha") != head:
-            raise QueryFailure("check_source_sha_mismatch")
-        item.update(check_id=row.get("id"), head_sha=row.get("head_sha"),
-                    app_id=(row.get("app") or {}).get("id"))
-        if row:
-            bucket = check_bucket(row)
-            if item["bucket"] != bucket:
-                item["reported_bucket"] = item["bucket"]
-                item["bucket"] = bucket
-        if not candidates:
-            unmatched.append(item)
         link = urlparse(item.get("link") or "")
         match = re.fullmatch(
             rf"/{re.escape(repository)}/actions/runs/(\d+)(?:/job/(\d+))?", link.path,
         ) if link.hostname == host else None
         if match:
             item["run_id"] = int(match[1])
+        if row and row.get("head_sha") != head:
+            record_check_error(diagnostic, QueryFailure("check_source_sha_mismatch"), [item], item.get("run_id"))
+            continue
+        item.update(check_id=row.get("id"), head_sha=row.get("head_sha"),
+                    app_id=(row.get("app") or {}).get("id"))
+        if row:
+            try:
+                bucket = check_bucket(row)
+            except QueryFailure as error:
+                record_check_error(diagnostic, error, [item], item.get("run_id"))
+                continue
+            if item["bucket"] != bucket:
+                item["reported_bucket"] = item["bucket"]
+                item["bucket"] = bucket
+        if not candidates:
+            unmatched.append(item)
     statuses = []
     if unmatched:
-        status = api(query, host, f"repos/{repository}/commits/{head}/status")
-        if not isinstance(status, dict) or status.get("sha") != head:
-            raise QueryFailure("status_source_sha_mismatch")
-        statuses = status.get("statuses", [])
-        if not isinstance(statuses, list) or any(not isinstance(row, dict) for row in statuses):
-            raise QueryFailure("invalid_commit_statuses")
+        try:
+            status = api(query, host, f"repos/{repository}/commits/{head}/status")
+            if not isinstance(status, dict) or status.get("sha") != head:
+                raise QueryFailure("status_source_sha_mismatch")
+            statuses = status.get("statuses", [])
+            if not isinstance(statuses, list) or any(not isinstance(row, dict) for row in statuses):
+                raise QueryFailure("invalid_commit_statuses")
+        except (QueryFailure, OSError) as error:
+            for item in unmatched:
+                record_check_error(diagnostic, error, [item], item.get("run_id"))
+            unmatched = []
     for item in unmatched:
         matches = [status for status in statuses if status.get("context") == item["name"]
                    and status.get("target_url") == item.get("link")]
@@ -361,9 +382,7 @@ def diagnose_checks(query, host, repository, head, checks, runs, run_ids, diagno
             for item in items:
                 reconcile_attempt(item, run, jobs)
         except (QueryFailure, OSError) as error:
-            diagnostic.update(status="unverified", diagnostic_error=error_reason(error))
-            for item in items:
-                item["diagnostic_error"] = error_reason(error)
+            record_check_error(diagnostic, error, items, run_id)
 
 
 def reconcile_attempt(item, run, jobs):
@@ -375,8 +394,6 @@ def reconcile_attempt(item, run, jobs):
     if not current:
         item.update(attempt=None, attempt_note="check_is_not_in_current_run_attempt")
         current = [job for job in jobs if job.get("name") == item["name"]]
-    if item["bucket"] in {"fail", "cancel"}:
-        return
     if len(current) != 1:
         item["identity_note"] = "unverified_current_job"
         return
@@ -384,9 +401,13 @@ def reconcile_attempt(item, run, jobs):
     if not job.get("id") or (not match and not item.get("check_id")):
         item["identity_note"] = "unverified_current_job"
         return
-    if item.get("attempt_note"):
-        item.update(current_job_id=job["id"], current_attempt=run["run_attempt"])
     bucket = check_bucket(job)
+    if item.get("attempt_note"):
+        # Keep the PR link as reported, but bind a newer adverse result to its actual job.
+        if item["bucket"] not in {"fail", "cancel"} or bucket in {"fail", "cancel"}:
+            item.update(current_job_id=job["id"], current_attempt=run["run_attempt"])
+    if item["bucket"] in {"fail", "cancel"}:
+        return
     # Never promote an old job's success on the strength of a matching name alone.
     if item.get("attempt_note") and bucket == "pass":
         item["identity_note"] = "unverified_current_job"
