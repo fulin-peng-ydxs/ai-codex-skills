@@ -440,3 +440,56 @@ test('常用内容重排和无关更新保留有效选择，后续更新不覆�
     assert.deepEqual(copied, ['审查当前改动']);
   }
 });
+
+test('切换提示词和工作区域后，保存状态与手动离开、自动刷新保护一致，恢复后解除', async () => {
+  const data = { version: 3, prompts: ['甲', '乙'].map(id => ({ id, name: id + '审查', description: '', content: '原始任务：{{background}}' })) };
+  const { run, events, control, context } = await editor(async () => Response.json({ data, revision: '1' }), '甲');
+  context.history.replaceState = () => {};
+  const blocked = name => {
+    let canceled = false;
+    events[name]({ preventDefault() { canceled = true; } });
+    return canceled;
+  };
+  function check(expected) {
+    assert.equal(blocked('beforeunload'), expected);
+    assert.equal(blocked('prompt-studio-reload'), expected);
+    assert.equal(control('#save-status').textContent === '所有更改已保存', !expected);
+  }
+  check(false);
+  run(`
+    const store = new Map();
+    const storage = () => ({
+      getItem: key => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+      removeItem: key => store.delete(key),
+    });
+    const locks = { request: (_, write) => Promise.resolve().then(write) };
+    const open = () => createPreviewDraft('甲', variablePreferences(storage), previewMemory(storage), locks);
+    const draft = open(), other = open();
+    previewDrafts.set('甲', draft);
+    other.values = { background: '订单导出' };
+  `);
+  await run('other.save()');
+  const saving = run("draft.values = { background: '库存统计' }; persistPreview(draft, new Set())");
+  check(true);
+  await saving;
+  assert.match(control('#error-banner').innerHTML, /background/);
+  run("nodeId = '乙'; updateSaveFeedback()");
+  check(true);
+  for (const area of ['prompts', 'library', 'principles']) {
+    run("workspaceView = '" + area + "'; updateSaveFeedback()");
+    assert.match(control('#error-banner').innerHTML, /甲审查/);
+    assert.match(control('#error-banner').innerHTML, /返回预览/);
+    check(true);
+  }
+  run("showPreviewDraft('甲'); updateSaveFeedback()");
+  assert.equal(run('nodeId'), '甲');
+  assert.equal(run('view'), 'preview');
+  assert.match(control('#error-banner').innerHTML, /放弃本页修改/);
+  assert.equal(run("variableValue('background')"), '库存统计');
+  run("discardPreviewDraft('甲'); modalSubmit(); updateSaveFeedback()");
+  assert.equal(run("variableValue('background')"), '订单导出');
+  control('#dialog').close();
+  check(false);
+  assert.equal(control('#error-banner').hidden, true);
+});

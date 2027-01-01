@@ -38,16 +38,17 @@ function occurrence(text, counts) {
   return (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36) + '.' + index;
 }
 
+const reviewLabels = { background: /^原始任务[：:]$/, error: /^(?:此前)?审查意见[：:]$/, result: /^处理反馈[：:]$/ };
+
 // 只识别模板中的限制说明和连续的材料段，避免把粘贴的原始任务当作模板。
 function linkReviewMaterials(groups, sources) {
   // 以独立的材料变量为锚点，向前关联可选的小标题和共用说明。
-  const labels = { background: /^原始任务[：:]$/, error: /^(?:此前)?审查意见[：:]$/, result: /^处理反馈[：:]$/ };
   const rows = sources.flatMap((source, i) => source ? [{ source, lines: groups[i] }] : []);
   let notice, last = -1;
   for (const [i, row] of rows.entries()) {
-    const name = /^\{\{\s*(background|error|result)\s*\}\}$/.exec(row.source)?.[1];
-    if (!name || !i) continue;
-    const label = labels[name].test(rows[i - 1].source) ? rows[i - 1].lines[0] : null;
+    const name = /^\{\{\s*(\w+)\s*\}\}$/.exec(row.source)?.[1];
+    if (!i || !Object.hasOwn(reviewLabels, name)) continue;
+    const label = reviewLabels[name].test(rows[i - 1].source) ? rows[i - 1].lines[0] : null;
     const before = i - (label ? 2 : 1);
     if (!notice || last !== before) {
       const heading = rows[before];
@@ -84,7 +85,7 @@ export function setPreviewSelection(groups, line, checked) {
   syncHeadings(groups);
 }
 
-export function previewRows(content, valueOf, previous = [], saved, replaced = new Set()) {
+export function previewRows(content, valueOf, previous = [], saved, replaced = new Set(), scopes) {
   if (!content) return [];
   const groups = [];
   const sources = [];
@@ -97,7 +98,9 @@ export function previewRows(content, valueOf, previous = [], saved, replaced = n
   const missing = new Map();
   function finishRow() {
     // 缓存只复用内容相同的变量展开结果。局部编辑的选择由实时逐行匹配保留。
-    const templateId = occurrence(template, templates) +
+    const scope = occurrence(template, templates);
+    scopes?.set(scope, [...variables]);
+    const templateId = scope +
       (variables.size ? ':' + occurrence(display, new Map()) : '');
     const repeats = new Map();
     const copies = output.split(newline);
@@ -256,24 +259,42 @@ export function createPreviewDraft(id, preferences, lines, locks = globalThis.na
   const initial = preferences.read(id, field);
   const base = new Map(Object.entries(initial));
   let baseLines = lines.read(id);
-  const draft = { values: initial, excluded: new Set(baseLines), warning: '', pending: 0, save };
+  const draft = { values: initial, excluded: new Set(baseLines), warning: '', pending: 0, save, restore };
+  const invalidated = new Set();
 
-  function merge(values, excluded) {
+  function restore() {
+    if (draft.pending) throw new Error('预览正在保存，请稍后重试');
+    const values = preferences.readStored(id, field);
+    const excluded = lines.readStored(id);
+    base.clear();
+    for (const [key, value] of Object.entries(values)) base.set(key, value);
+    baseLines = excluded;
+    invalidated.clear();
+    draft.values = values;
+    draft.excluded = new Set(excluded);
+    draft.warning = '';
+  }
+
+  function merge(values, excluded, scopes, replaced) {
     const stored = new Map(Object.entries(preferences.readStored(id, field)));
     const local = new Map(Object.entries(values));
+    const keys = new Set([...base.keys(), ...local.keys(), ...stored.keys()]);
     const conflicts = [];
     const accepted = [];
-    let sameTask = true;
-    for (const key of new Set([...base.keys(), ...local.keys(), ...stored.keys()])) {
-      const before = base.get(key), next = local.get(key), other = stored.get(key);
-      if (before !== next && (other === before || other === next)) {
-        if (next === undefined) stored.delete(key);
-        else stored.set(key, next);
-        accepted.push(key);
-      } else if (other !== next) {
-        sameTask = false;
-        if (before !== next) conflicts.push(key);
+    // 先核对整组材料，再决定哪些变量可以写入，避免字段顺序影响冲突判定。
+    const foreign = new Set([...keys].filter(key =>
+      stored.get(key) !== base.get(key) && stored.get(key) !== local.get(key)));
+    const materialConflict = Object.keys(reviewLabels).some(key => foreign.has(key));
+    for (const key of keys) {
+      const next = local.get(key);
+      if (base.get(key) === next) continue;
+      if (stored.get(key) !== next && (foreign.has(key) || (materialConflict && Object.hasOwn(reviewLabels, key)))) {
+        conflicts.push(key);
+        continue;
       }
+      if (next === undefined) stored.delete(key);
+      else stored.set(key, next);
+      accepted.push(key);
     }
     if (accepted.length) {
       if (!preferences.write(id, field, Object.fromEntries(stored))) return false;
@@ -283,31 +304,55 @@ export function createPreviewDraft(id, preferences, lines, locks = globalThis.na
       }
     }
 
-    const changed = [...new Set([...baseLines, ...excluded])].filter(key => baseLines.has(key) !== excluded.has(key));
-    if (changed.length && !sameTask) {
-      conflicts.push('行选择');
-    } else if (changed.length) {
-      const latest = lines.readStored(id);
-      for (const key of changed) {
-        if (excluded.has(key)) latest.add(key);
-        else latest.delete(key);
-      }
-      if (!lines.write(id, latest)) return false;
-      baseLines = excluded;
+    // 按模板行清理共享存储中的旧指纹，包括本窗口从未见过的排除项。
+    // 当前展开结果已由 previewRows 保留局部编辑后仍有效的选择。
+    const changed = new Set([...accepted, ...replaced]);
+    for (const [scope, names] of scopes) {
+      if (names.some(name => changed.has(name))) invalidated.add(scope);
     }
+    const scopeOf = key => key.split(':', 1)[0];
+    const blocked = new Set();
+    for (const [scope, names] of scopes) {
+      if (names.some(name => local.get(name) !== stored.get(name) ||
+          (Object.hasOwn(reviewLabels, name) && local.get('background') !== stored.get('background')))) {
+        blocked.add(scope);
+      }
+    }
+    const latest = lines.readStored(id);
+    const nextBase = new Set(baseLines);
+    let writeLines = false;
+    let lineConflict = false;
+    for (const key of new Set([...baseLines, ...excluded, ...latest])) {
+      const scope = scopeOf(key);
+      if (!invalidated.has(scope) && baseLines.has(key) === excluded.has(key)) continue;
+      if (blocked.has(scope) || (!scopes.size && foreign.size)) {
+        if (baseLines.has(key) !== excluded.has(key)) lineConflict = true;
+        continue;
+      }
+      const omit = excluded.has(key);
+      if (latest.has(key) !== omit) writeLines = true;
+      for (const selection of [latest, nextBase]) {
+        if (omit) selection.add(key);
+        else selection.delete(key);
+      }
+    }
+    if (writeLines && !lines.write(id, latest)) return false;
+    baseLines = nextBase;
+    invalidated.clear();
+    if (lineConflict) conflicts.push('行选择');
     draft.warning = conflicts.length
-      ? '其他窗口已更新预览，以下修改仅保留在本页（' + conflicts.join('、') + '）。请先复制需要的内容，再刷新页面核对。'
+      ? '其他窗口已更新预览，以下修改仅保留在本页（' + conflicts.join('、') + '）。请先复制需要保留的内容。'
       : '';
     return true;
   }
 
-  async function save(keys = draft.excluded) {
+  async function save(keys = draft.excluded, scopes = new Map(), replaced = new Set()) {
     const values = draft.values;
     const excluded = new Set(keys);
     draft.excluded = excluded;
     draft.pending++;
     try {
-      if (await locks.request('prompt-category-preview:' + id, () => merge(values, excluded))) return;
+      if (await locks.request('prompt-category-preview:' + id, () => merge(values, excluded, scopes, replaced))) return;
     } catch {
       // 存储或跨窗口锁不可用时不执行无保护的写入。
     } finally {

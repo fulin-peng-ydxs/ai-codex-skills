@@ -120,6 +120,30 @@ function notify(message) {
   toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 2800);
 }
 
+function unsavedState() {
+  const previews = [...previewDrafts].filter(([, draft]) => draft.pending || draft.warning);
+  const unsaved = previews.length > 0 || storeDraft.dirty || storeDraft.saving ||
+    storeDraft.conflict || principlesEditor?.dirty || principlesEditor?.saving;
+  return { previews, unsaved };
+}
+
+function showPreviewDraft(id) {
+  nodeId = id;
+  workspaceView = 'prompts';
+  view = 'preview';
+  render();
+}
+
+function discardPreviewDraft(id) {
+  const draft = previewDrafts.get(id);
+  const name = data.prompts.find(p => p.id === id)?.name || id;
+  openModal(`<h2>放弃“${escape(name)}”的本页预览修改？</h2><p>将重新读取已保存的变量和行选择。其他提示词不受影响。</p>`, () => {
+    draft.restore();
+    previewOwner = null;
+    render({ keepSidebar: true });
+  }, '放弃本页修改', true);
+}
+
 function updateSaveFeedback() {
   const { failure, saving, dirty, loading, loaded, conflict } = storeDraft;
   $('#save-status').textContent = failure ? (loaded ? '保存失败' : '加载失败') : saving ? '正在保存…' : dirty ? '等待保存…' : loading ? '正在加载…' : '所有更改已保存';
@@ -128,13 +152,24 @@ function updateSaveFeedback() {
     $('#save-status').textContent = principlesEditor.saving ? '正在保存工作台理念…' : '工作台理念未保存';
     $('#save-status').className = '';
   }
-  const warning = workspaceView === 'prompts' && view === 'preview' && previewDrafts.get(nodeId)?.warning;
-  if (warning && !failure) {
-    $('#save-status').textContent = '预览修改仅在本页有效';
-    $('#save-status').className = 'failed';
+  const { previews } = unsavedState();
+  const warnings = previews.filter(([, draft]) => draft.warning);
+  if (previews.length && !failure) {
+    $('#save-status').textContent = warnings.length ? '预览修改未保存' : '正在保存预览…';
+    $('#save-status').className = warnings.length ? 'failed' : '';
   }
-  $('#error-banner').textContent = failure || warning || '';
-  $('#error-banner').hidden = !failure && !warning;
+  const messages = failure ? [escape(failure)] : [];
+  for (const [id, draft] of warnings) {
+    const name = data.prompts.find(item => item.id === id)?.name || id;
+    const current = workspaceView === 'prompts' && view === 'preview' && nodeId === id;
+    const action = (type, label) => `<button class="quiet quiet-inline" data-preview-${type}="${escape(id)}">${label}</button>`;
+    const controls = current
+      ? action('retry', '重试保存') + ' ' + action('discard', '放弃本页修改')
+      : action('open', '返回预览');
+    messages.push(`<div>「${escape(name)}」${escape(draft.warning)} ${draft.pending ? '' : controls}</div>`);
+  }
+  $('#error-banner').innerHTML = messages.join('');
+  $('#error-banner').hidden = !messages.length;
   $('#retry-save').textContent = loaded ? '重试保存' : '重试加载';
   $('#retry-save').hidden = !failure || conflict || (loaded && !dirty);
   $('#reload-data').hidden = !conflict;
@@ -871,13 +906,20 @@ let reusedVariables = new Set();
 let previewOwner;
 let previewGroups = [];
 
+function persistPreview(draft, keys, scopes, replaced) {
+  const saving = draft.save(keys, scopes, replaced);
+  updateSaveFeedback();
+  return saving.then(updateSaveFeedback);
+}
+
 function renderPreview(replaced, valuesChanged = false) {
   const preview = $('#resolved-preview');
   const owner = prompt();
   // 进入预览时按指纹恢复；在预览内修改变量时沿用实时逐行匹配。
   const draft = previewDraft(owner.id);
   const saved = previewGroups.length ? undefined : draft.excluded;
-  previewGroups = previewRows(owner.content, name => variableValue(name, owner), previewGroups, saved, replaced);
+  const scopes = new Map();
+  previewGroups = previewRows(owner.content, name => variableValue(name, owner), previewGroups, saved, replaced, scopes);
   const lines = previewGroups.flat();
   let total = 0;
   const keys = new Set();
@@ -888,10 +930,9 @@ function renderPreview(replaced, valuesChanged = false) {
     return `<label class="preview-line"><input type="checkbox" data-line="${index}" aria-label="复制第 ${total} 行" ${line.excluded ? '' : 'checked'}><span>${escape(line.text)}</span></label>`;
   }).join('');
 
-  const persist = () => {
-    draft.save(keys).then(updateSaveFeedback);
-  };
-  if (valuesChanged || keys.size !== draft.excluded.size || [...keys].some(key => !draft.excluded.has(key))) persist();
+  if (valuesChanged || keys.size !== draft.excluded.size || [...keys].some(key => !draft.excluded.has(key))) {
+    persistPreview(draft, keys, scopes, replaced);
+  }
 
   const updateSelection = () => {
     const excluded = keys.size;
@@ -910,7 +951,7 @@ function renderPreview(replaced, valuesChanged = false) {
       if (line.excluded) keys.add(line.key);
       else keys.delete(line.key);
     }
-    persist();
+    persistPreview(draft, keys, scopes);
     updateSelection();
   };
   updateSelection();
@@ -1539,6 +1580,9 @@ const actions = {
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
+  if (button.dataset.previewOpen) return showPreviewDraft(button.dataset.previewOpen);
+  if (button.dataset.previewDiscard) return discardPreviewDraft(button.dataset.previewDiscard);
+  if (button.dataset.previewRetry) return renderPreview(undefined, true);
   if (button.dataset.previewContent) {
     const entry = commonContents().find((item) => item.id === button.dataset.previewContent);
     if (entry) previewCommonContent(entry);
@@ -1669,7 +1713,10 @@ document.addEventListener('keydown', (event) => {
   }
 });
 window.addEventListener('beforeunload', (event) => {
-  if (($('#dialog').open && hasModalChanges()) || storeDraft.dirty || storeDraft.saving || principlesEditor?.dirty) { event.preventDefault(); event.returnValue = ''; }
+  if (unsavedState().unsaved || ($('#dialog').open && hasModalChanges())) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
 });
 // 仅在自动更新时临时记录当前位置，不保存正文，也不改变手动刷新时的启动页。
 const resume = history.state?.workspaceReload;
@@ -1682,9 +1729,7 @@ if (resume) {
 
 // 保存失败、弹窗填写或拖拽时暂缓更新。下次版本检查会再次询问。
 window.addEventListener('prompt-studio-reload', event => {
-  const busy = storeDraft.dirty || storeDraft.saving || storeDraft.loading || storeDraft.conflict;
-  const unsavedPreview = [...previewDrafts.values()].some(draft => draft.pending || draft.warning);
-  if (busy || unsavedPreview || principlesEditor?.dirty || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
+  if (unsavedState().unsaved || storeDraft.loading || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
     event.preventDefault();
     return;
   }

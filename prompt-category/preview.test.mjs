@@ -372,3 +372,98 @@ test('行选择保存失败后重试，以其他窗口最新保存的选择为�
   assert.equal(a.warning, '');
   assert.deepEqual(open().excluded, new Set(['a', 'b', 'c']));
 });
+
+for (const name of ['问题核实与修复', '修复结果复审']) {
+  test(name + '发生原始任务冲突后，关联材料保留在当前窗口，不拼接到另一任务', async () => {
+    const open = sharedWindows();
+    const a = open(), b = open();
+    a.values = { background: '订单导出' };
+    await a.save();
+    b.values = { background: '库存统计' };
+    await b.save();
+    b.values = { ...b.values, error: '库存遗漏退货' };
+    await b.save();
+    if (name === '修复结果复审') {
+      b.values = { ...b.values, result: '已计入退货' };
+      await b.save();
+      assert.match(b.warning, /result/);
+    }
+    assert.match(b.warning, /background.*error/);
+    const copy = selectedPreviewText(expand(name, b.values));
+    assert.match(copy, /库存统计[\s\S]*库存遗漏退货/);
+    assert.doesNotMatch(copy, /订单导出/);
+    assert.deepEqual(open().values, a.values);
+    b.restore();
+    assert.deepEqual(b.values, a.values);
+    assert.equal(b.warning, '');
+  });
+}
+
+test('另一窗口已修改关联材料时，分别填写其他材料仍受保护，独立范围可保存', async () => {
+  const open = sharedWindows();
+  const a = open(), b = open();
+  a.values = { error: '订单审查' };
+  await a.save();
+  b.values = { background: '商品库存', result: '库存反馈', range: '当前模块' };
+  await b.save();
+  assert.match(b.warning, /background.*result/);
+  assert.deepEqual(open().values, { error: '订单审查', range: '当前模块' });
+  b.values = { ...b.values, error: '订单审查', background: '订单导出', result: '订单反馈' };
+  await b.save();
+  assert.equal(b.warning, '');
+  assert.deepEqual(open().values, b.values);
+});
+
+function renderDraft(draft, previous = [], replaced = new Set()) {
+  const p = prompts.find(item => item.name === '规范遵守审查');
+  const scopes = new Map();
+  const rows = previewRows(p.content, key => draft.values[key] ?? p.variableValues[key],
+    previous, previous.length ? undefined : draft.excluded, replaced, scopes);
+  const save = () => draft.save(new Set(rows.flat().filter(line => line.excluded).map(line => line.key)), scopes, replaced);
+  return { rows, save, copy: () => selectedPreviewText(rows) };
+}
+
+test('另一窗口排除限制后，整段换入其他任务再换回，重载不会重新排除限制', async () => {
+  const open = sharedWindows();
+  const a = open();
+  const first = '订单导出\n禁止提交';
+  a.values = { background: first };
+  await renderDraft(a).save();
+  const b = open();
+  const old = renderDraft(a);
+  setPreviewSelection(old.rows, old.rows.flat().at(-1), false);
+  await old.save();
+  let current = renderDraft(b);
+  for (const background of ['库存统计\n禁止提交', first]) {
+    b.values = { background };
+    current = renderDraft(b, current.rows, new Set(['background']));
+    await current.save();
+    assert.ok(current.copy().endsWith(background));
+  }
+  assert.equal(renderDraft(open()).copy(), current.copy());
+});
+
+test('范围变化不阻止原始任务的行选择，局部编辑保留选择，整段替换不影响正文', async () => {
+  const open = sharedWindows();
+  const a = open();
+  a.values = { background: '订单导出\n备注' };
+  await renderDraft(a).save();
+  const b = open();
+  a.values = { ...a.values, range: '订单模块' };
+  await renderDraft(a).save();
+  const current = renderDraft(b);
+  setPreviewSelection(current.rows, current.rows.flat().at(-1), false);
+  const fixed = current.rows.flat().find(l => l.text.includes('差异合理性'));
+  setPreviewSelection(current.rows, fixed, false);
+  await current.save();
+  assert.equal(b.warning, '');
+  assert.doesNotMatch(renderDraft(open()).copy(), /备注|差异合理性/);
+  b.values = { background: '订单导出\n备注\n仅限本地' };
+  const edited = renderDraft(b, current.rows);
+  await edited.save();
+  assert.doesNotMatch(renderDraft(open()).copy(), /备注|差异合理性/);
+  await renderDraft(b, edited.rows, new Set(['background'])).save();
+  const copy = renderDraft(open()).copy();
+  assert.match(copy, /备注/);
+  assert.doesNotMatch(copy, /差异合理性/);
+});
