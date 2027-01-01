@@ -163,14 +163,17 @@ export function missingPreviewVariables(groups) {
 export function previewMemory(storage = () => localStorage) {
   const fallback = new Map();
   const key = id => 'prompt-category-excluded-lines-v1:' + id;
+  function readStored(id) {
+    const raw = storage().getItem(key(id));
+    let saved;
+    try { saved = JSON.parse(raw); } catch { return new Set(); }
+    return new Set(Array.isArray(saved) && saved.every(value => typeof value === 'string') ? saved : []);
+  }
   return {
+    readStored,
     read(id) {
       if (fallback.has(id)) return fallback.get(id);
-      try {
-        const saved = JSON.parse(storage().getItem(key(id)));
-        if (Array.isArray(saved) && saved.every(value => typeof value === 'string')) return new Set(saved);
-      } catch {}
-      return new Set();
+      try { return readStored(id); } catch { return new Set(); }
     },
     write(id, excluded) {
       try {
@@ -192,19 +195,20 @@ export function variablePreferences(storage = () => localStorage) {
   const fields = ['previewVariableValues', 'variableHeights'];
   const key = (id, field) => 'prompt-category-' + field + ':' + id;
 
+  function readStored(id, field) {
+    const raw = storage().getItem(key(id, field));
+    let saved;
+    try { saved = JSON.parse(raw); } catch { return {}; }
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    return Object.fromEntries(Object.entries(saved).filter(([, value]) =>
+      field === 'variableHeights' ? Number.isInteger(value) && value >= 96 && value <= 10000
+        : typeof value === 'string' && value.length <= 100000));
+  }
+
   function read(id, field) {
     const name = key(id, field);
     if (!memory.has(name)) {
-      let values = {};
-      try {
-        const saved = JSON.parse(storage().getItem(name));
-        if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-          values = Object.fromEntries(Object.entries(saved).filter(([, value]) =>
-            field === 'variableHeights' ? Number.isInteger(value) && value >= 96 && value <= 10000
-              : typeof value === 'string' && value.length <= 100000));
-        }
-      } catch {}
-      memory.set(name, values);
+      try { memory.set(name, readStored(id, field)); } catch { memory.set(name, {}); }
     }
     return memory.get(name);
   }
@@ -243,5 +247,74 @@ export function variablePreferences(storage = () => localStorage) {
     }
   }
 
-  return { read, write, migrate, clear };
+  return { read, readStored, write, migrate, clear };
+}
+
+// 当前窗口按自己的草稿预览和复制。持锁后再读取共享状态，只合并本窗口相对上次保存的差异。
+export function createPreviewDraft(id, preferences, lines, locks = globalThis.navigator?.locks) {
+  const field = 'previewVariableValues';
+  const initial = preferences.read(id, field);
+  const base = new Map(Object.entries(initial));
+  let baseLines = lines.read(id);
+  const draft = { values: initial, excluded: new Set(baseLines), warning: '', pending: 0, save };
+
+  function merge(values, excluded) {
+    const stored = new Map(Object.entries(preferences.readStored(id, field)));
+    const local = new Map(Object.entries(values));
+    const conflicts = [];
+    const accepted = [];
+    let sameTask = true;
+    for (const key of new Set([...base.keys(), ...local.keys(), ...stored.keys()])) {
+      const before = base.get(key), next = local.get(key), other = stored.get(key);
+      if (before !== next && (other === before || other === next)) {
+        if (next === undefined) stored.delete(key);
+        else stored.set(key, next);
+        accepted.push(key);
+      } else if (other !== next) {
+        sameTask = false;
+        if (before !== next) conflicts.push(key);
+      }
+    }
+    if (accepted.length) {
+      if (!preferences.write(id, field, Object.fromEntries(stored))) return false;
+      for (const key of accepted) {
+        if (local.has(key)) base.set(key, local.get(key));
+        else base.delete(key);
+      }
+    }
+
+    const changed = [...new Set([...baseLines, ...excluded])].filter(key => baseLines.has(key) !== excluded.has(key));
+    if (changed.length && !sameTask) {
+      conflicts.push('行选择');
+    } else if (changed.length) {
+      const latest = lines.readStored(id);
+      for (const key of changed) {
+        if (excluded.has(key)) latest.add(key);
+        else latest.delete(key);
+      }
+      if (!lines.write(id, latest)) return false;
+      baseLines = excluded;
+    }
+    draft.warning = conflicts.length
+      ? '其他窗口已更新预览，以下修改仅保留在本页（' + conflicts.join('、') + '）。请先复制需要的内容，再刷新页面核对。'
+      : '';
+    return true;
+  }
+
+  async function save(keys = draft.excluded) {
+    const values = draft.values;
+    const excluded = new Set(keys);
+    draft.excluded = excluded;
+    draft.pending++;
+    try {
+      if (await locks.request('prompt-category-preview:' + id, () => merge(values, excluded))) return;
+    } catch {
+      // 存储或跨窗口锁不可用时不执行无保护的写入。
+    } finally {
+      draft.pending--;
+    }
+    draft.warning = '浏览器无法保存预览偏好，本次更改仅在当前页面有效。';
+  }
+
+  return draft;
 }

@@ -57,11 +57,22 @@ export function nodeAncestors(nodes, id, index = indexNodes(nodes)) {
   return result.reverse();
 }
 
-// Search keeps matching nodes and their ancestors visible, ignoring collapsed branches.
+// 命中纯分组时展示整个分支。仅为定位子项保留的祖先不展开其他分支。
 export function nodeRows(nodes, { search = '', collapsed = new Set() } = {}) {
   const index = indexNodes(nodes), visible = new Set(), matches = new Set();
   for (const node of nodes) {
-    if (!search || [node.name, categoryName(node), node.description, node.isPrompt === false ? '' : node.content].join(' ').toLocaleLowerCase().includes(search)) matches.add(node.id);
+    if (!search || [node.name, categoryName(node) || '未分类', node.description, node.isPrompt === false ? '' : node.content].join(' ').toLocaleLowerCase().includes(search)) matches.add(node.id);
+  }
+  if (search) {
+    const branchesSeen = new Set();
+    const branches = [...matches].filter(id => index.byId.get(id).isPrompt === false);
+    while (branches.length) {
+      const id = branches.pop();
+      if (branchesSeen.has(id)) continue;
+      branchesSeen.add(id);
+      matches.add(id);
+      for (const child of index.children.get(id) || []) branches.push(child.id);
+    }
   }
   for (const id of matches) {
     let current = index.byId.get(id);
@@ -74,7 +85,8 @@ export function nodeRows(nodes, { search = '', collapsed = new Set() } = {}) {
   while (pending.length) {
     const row = pending.pop();
     if (!visible.has(row.entry.id)) continue;
-    const children = index.children.get(row.entry.id) || [];
+    let children = index.children.get(row.entry.id) || [];
+    if (search) children = children.filter(child => visible.has(child.id));
     rows.push({ ...row, childCount: children.length, matched: matches.has(row.entry.id) });
     if (!search && collapsed.has(row.entry.id)) continue;
     for (let i = children.length - 1; i >= 0; i--) pending.push({ entry: children[i], depth: row.depth + 1 });

@@ -1,6 +1,6 @@
 import { initDisplayScale } from '/display-scale.mjs';
 import { validateStore, migrateStore, projectData, projectPrompt } from '/schema.mjs';
-import { previewMemory, variablePreferences, previewRows, setPreviewSelection, selectedPreviewText, missingPreviewVariables, templateVariables } from '/preview.mjs';
+import { createPreviewDraft, previewMemory, variablePreferences, previewRows, setPreviewSelection, selectedPreviewText, missingPreviewVariables, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory, moveCategoryInto } from '/category-store.mjs';
 import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
@@ -26,6 +26,14 @@ const iconButton = (action, label, glyph, disabled = false) => `<button class="i
 const id = () => crypto.randomUUID();
 let data = null;
 const preferences = variablePreferences();
+const lineMemory = previewMemory();
+const previewDrafts = new Map();
+
+function previewDraft(id) {
+  if (!previewDrafts.has(id)) previewDrafts.set(id, createPreviewDraft(id, preferences, lineMemory));
+  return previewDrafts.get(id);
+}
+
 const storeDraft = { revision: '', dirty: false, editVersion: 0, saving: false, conflict: false, failure: '', loaded: false, loading: false };
 let principlesEditor;
 let workspaceView = 'prompts';
@@ -120,8 +128,13 @@ function updateSaveFeedback() {
     $('#save-status').textContent = principlesEditor.saving ? '正在保存工作台理念…' : '工作台理念未保存';
     $('#save-status').className = '';
   }
-  $('#error-banner').textContent = failure;
-  $('#error-banner').hidden = !failure;
+  const warning = workspaceView === 'prompts' && view === 'preview' && previewDrafts.get(nodeId)?.warning;
+  if (warning && !failure) {
+    $('#save-status').textContent = '预览修改仅在本页有效';
+    $('#save-status').className = 'failed';
+  }
+  $('#error-banner').textContent = failure || warning || '';
+  $('#error-banner').hidden = !failure && !warning;
   $('#retry-save').textContent = loaded ? '重试保存' : '重试加载';
   $('#retry-save').hidden = !failure || conflict || (loaded && !dirty);
   $('#reload-data').hidden = !conflict;
@@ -254,18 +267,18 @@ async function load() {
   }
 }
 
-function setCategoryClosed(group, closed) {
+function setCategoryClosed(group, closed, folded = collapsedCategories) {
   const name = group.dataset.category;
-  if (closed) collapsedCategories.add(name);
-  else collapsedCategories.delete(name);
+  if (closed) folded.add(name);
+  else folded.delete(name);
   group.querySelector('.category-items').hidden = closed;
   group.querySelector('.category-heading').setAttribute('aria-expanded', String(!closed));
 }
 
-function setBranchClosed(button, row, closed) {
+function setBranchClosed(button, row, closed, folded = collapsedNodes) {
   const id = row.dataset.nodeId;
-  if (closed) collapsedNodes.add(id);
-  else collapsedNodes.delete(id);
+  if (closed) folded.add(id);
+  else folded.delete(id);
   button.setAttribute('aria-expanded', String(!closed));
   row.querySelector('.node-select[aria-expanded]')?.setAttribute('aria-expanded', String(!closed));
   button.setAttribute('aria-label', `${closed ? '展开' : '收起'}子提示词：${row.querySelector('strong').textContent}`);
@@ -345,6 +358,9 @@ function renderSidebar() {
   const list = $('#category-list'), scroll = list.scrollTop;
   const search = $('#search').value.trim().toLocaleLowerCase();
   const { rows } = nodeRows(data.prompts, { search });
+  // 搜索中的展开和折叠只影响本次结果，不写回原树。
+  const foldedCategories = search ? new Set() : collapsedCategories;
+  const foldedNodes = search ? new Set() : collapsedNodes;
   const rowGroups = new Map();
   const hiddenIds = new Set();
   for (const row of rows) {
@@ -364,8 +380,8 @@ function renderSidebar() {
   $('#category-count').textContent = matchedCategoryCount === namedCategories.length ? namedCategories.length : `${matchedCategoryCount} / ${namedCategories.length}`;
   list.innerHTML = visibleGroups.map((name, index) => {
     const entries = rowGroups.get(name) || [];
-    // 搜索时统计直接命中的各级提示词，排除仅为展示路径保留的上级。
-    const count = entries.filter(row => search ? row.matched : row.depth === 0).length;
+    // 搜索数量只计算可打开的结果，排除纯分组和路径上的祖先。
+    const count = entries.filter(row => search ? row.matched && row.entry.isPrompt !== false : row.depth === 0).length;
     const closed = !search && collapsedCategories.has(name);
     const title = escape(name || '未分类');
     const actions = iconButton('category-new-node', `新建提示词：${title}`, 'plus')
@@ -394,9 +410,9 @@ function renderSidebar() {
   list.querySelectorAll('.category-heading').forEach(button => {
     const group = button.closest('.category-group');
     button.addEventListener('click', () => {
-      if (search || group.querySelector('.inline-name')) return;
-      setCategoryClosed(group, !collapsedCategories.has(group.dataset.category));
-      saveCollapsedCategories();
+      if (group.querySelector('.inline-name')) return;
+      setCategoryClosed(group, !foldedCategories.has(group.dataset.category), foldedCategories);
+      if (!search) saveCollapsedCategories();
       syncTreeToggle();
     });
   });
@@ -422,10 +438,9 @@ function renderSidebar() {
     else editNode(item);
   }));
   list.querySelectorAll('.node-toggle, .node-select[aria-expanded]').forEach(button => button.addEventListener('click', () => {
-    if (search) return notify('清空搜索后可折叠提示词');
     const row = button.closest('.node-item');
-    const closing = !collapsedNodes.has(row.dataset.nodeId);
-    setBranchClosed(row.querySelector('.node-toggle'), row, closing);
+    const closing = !foldedNodes.has(row.dataset.nodeId);
+    setBranchClosed(row.querySelector('.node-toggle'), row, closing, foldedNodes);
     // 行按深度优先排列。遇到已折叠的下级，保留它自己的折叠状态。
     const depth = Number(row.dataset.depth);
     let hiddenBelow = closing ? depth : Infinity;
@@ -433,11 +448,11 @@ function renderSidebar() {
       if (!next.matches('.node-item')) continue;
       const level = Number(next.dataset.depth);
       if (level <= depth) break;
-      if (level <= hiddenBelow) hiddenBelow = collapsedNodes.has(next.dataset.nodeId) ? level : Infinity;
+      if (level <= hiddenBelow) hiddenBelow = foldedNodes.has(next.dataset.nodeId) ? level : Infinity;
       const hidden = level > hiddenBelow;
       if (next.hidden !== hidden) next.hidden = hidden;
     }
-    saveCollapsedNodes();
+    if (!search) saveCollapsedNodes();
     syncTreeToggle();
   }));
   initNodeDrag(list);
@@ -656,6 +671,7 @@ function render({ keepSidebar = false } = {}) {
   rememberEditorPosition?.();
   rememberEditorPosition = null;
   ensureSelection();
+  updateSaveFeedback();
   if (workspaceView !== 'prompts' || view !== 'preview' || previewOwner !== prompt()) {
     previewGroups = [];
     previewOwner = null;
@@ -723,7 +739,6 @@ function renderPromptBody() {
   if (view === 'preview') {
     if (previewOwner !== p) {
       previewOwner = p;
-      excludedKeys = lineMemory.read(p.id);
       reusedVariables = new Set(Object.keys(activeValues(p)));
     }
     $('.editor-bottom').innerHTML = '<span id="line-count" aria-live="polite"></span><button class="quiet quiet-inline" id="restore-lines">全部选中</button>';
@@ -746,7 +761,7 @@ function variableNames() {
 
 // JSON 视图沿用编辑值。预览只保存改过的变量，显式空串也要覆盖编辑值。
 function activeValues(owner) {
-  return view === 'preview' ? preferences.read(owner.id, 'previewVariableValues') : owner.variableValues || {};
+  return view === 'preview' ? previewDraft(owner.id).values : owner.variableValues || {};
 }
 
 function savePreference(owner, field, values) {
@@ -788,7 +803,7 @@ function syncVariableActions(owner, name) {
 // 单项填写和批量操作都原地刷新，保留输入焦点、滚动位置和文本框高度。
 function updateVariables(owner, values, name, replaced) {
   if (view === 'preview') {
-    savePreference(owner, 'previewVariableValues', values);
+    previewDraft(owner.id).values = values;
     if (name === undefined) reusedVariables.clear();
     else reusedVariables.delete(name);
   } else {
@@ -802,7 +817,7 @@ function updateVariables(owner, values, name, replaced) {
       if (field.value !== value) field.value = value;
     }
     syncVariableActions(owner, name);
-    if (view === 'preview') renderPreview(replaced);
+    if (view === 'preview') renderPreview(replaced, true);
     if (view === 'json') $('#resolved-preview').textContent = promptJson(owner);
   }
 }
@@ -852,17 +867,16 @@ function renderVariables() {
   });
 }
 
-const lineMemory = previewMemory();
 let reusedVariables = new Set();
-let excludedKeys = new Set();
 let previewOwner;
 let previewGroups = [];
 
-function renderPreview(replaced) {
+function renderPreview(replaced, valuesChanged = false) {
   const preview = $('#resolved-preview');
   const owner = prompt();
   // 进入预览时按指纹恢复；在预览内修改变量时沿用实时逐行匹配。
-  const saved = previewGroups.length ? undefined : excludedKeys;
+  const draft = previewDraft(owner.id);
+  const saved = previewGroups.length ? undefined : draft.excluded;
   previewGroups = previewRows(owner.content, name => variableValue(name, owner), previewGroups, saved, replaced);
   const lines = previewGroups.flat();
   let total = 0;
@@ -875,10 +889,9 @@ function renderPreview(replaced) {
   }).join('');
 
   const persist = () => {
-    excludedKeys = keys;
-    if (!lineMemory.write(owner.id, keys)) notify('浏览器无法保存行选择，本次更改仅在当前页面有效');
+    draft.save(keys).then(updateSaveFeedback);
   };
-  if (keys.size !== excludedKeys.size || [...keys].some(key => !excludedKeys.has(key))) persist();
+  if (valuesChanged || keys.size !== draft.excluded.size || [...keys].some(key => !draft.excluded.has(key))) persist();
 
   const updateSelection = () => {
     const excluded = keys.size;
@@ -1416,6 +1429,7 @@ function deletePrompt(item) {
     const removed = removeNode(data, item.id);
     for (const id of removed) {
       collapsedNodes.delete(id);
+      previewDrafts.delete(id);
       lineMemory.write(id, new Set());
       preferences.clear(id);
     }
@@ -1669,7 +1683,8 @@ if (resume) {
 // 保存失败、弹窗填写或拖拽时暂缓更新。下次版本检查会再次询问。
 window.addEventListener('prompt-studio-reload', event => {
   const busy = storeDraft.dirty || storeDraft.saving || storeDraft.loading || storeDraft.conflict;
-  if (busy || principlesEditor?.dirty || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
+  const unsavedPreview = [...previewDrafts.values()].some(draft => draft.pending || draft.warning);
+  if (busy || unsavedPreview || principlesEditor?.dirty || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
     event.preventDefault();
     return;
   }

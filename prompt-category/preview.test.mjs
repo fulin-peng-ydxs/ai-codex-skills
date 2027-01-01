@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { variablePreferences, previewMemory, previewRows, setPreviewSelection, selectedPreviewText, missingPreviewVariables, templateVariables } from './public/preview.mjs';
+import { createPreviewDraft, variablePreferences, previewMemory, previewRows, setPreviewSelection, selectedPreviewText, missingPreviewVariables, templateVariables } from './public/preview.mjs';
 
 test('变量识别与替换支持跨行留白，变量值不再展开', () => {
   const content = '前{{\r\n 材料 \n}}后\n{{材料}}：{{空}}';
@@ -278,4 +278,97 @@ test('真实审查模板按结构关联说明，单份材料独立替换，反�
   assert.ok(selectedPreviewText(next).includes('此前审查意见：\n新意见\n限制'));
   assert.ok(!selectedPreviewText(next).includes('原始任务：'));
   assert.equal(next.flat().at(-2).excluded, true);
+});
+
+function sharedWindows() {
+  const store = new Map();
+  const storage = () => ({
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key),
+  });
+  let queue = Promise.resolve();
+  const locks = { request: (key, write) => queue = queue.then(write) };
+  return () => createPreviewDraft('review', variablePreferences(storage), previewMemory(storage), locks);
+}
+
+test('两个窗口分别改原始任务和范围，重载合并两者，当前预览与复制不串入另一窗口的材料', async () => {
+  const open = sharedWindows();
+  const a = open(), b = open();
+  const background = '只审查订单导出，禁止提交。';
+  const range = '订单导出模块';
+  a.values = { background };
+  b.values = { range };
+  await Promise.all([a.save(), b.save()]);
+  assert.deepEqual(open().values, { background, range });
+  assert.deepEqual(a.values, { background });
+  assert.deepEqual(b.values, { range });
+  assert.ok(!selectedPreviewText(expand('规范遵守审查', b.values)).includes(background));
+  a.values = {};
+  await a.save();
+  assert.deepEqual(open().values, { range });
+});
+
+test('同一变量冲突时保留本页输入和已经保存的值，其他修改和显式空串可独立保存', async () => {
+  const open = sharedWindows();
+  const a = open(), b = open();
+  a.values = { background: '甲' };
+  await a.save();
+  b.values = { background: '乙', range: '' };
+  await b.save();
+  assert.match(b.warning, /其他窗口.*background/);
+  assert.equal(b.values.background, '乙');
+  b.values = { ...b.values, background: '乙修改' };
+  await b.save();
+  assert.deepEqual(open().values, { background: '甲', range: '' });
+  b.values = { ...b.values, background: '甲' };
+  await b.save();
+  assert.equal(b.warning, '');
+  const c = open();
+  b.values = { ...b.values, background: '丙' };
+  await b.save();
+  c.values = {};
+  await c.save();
+  assert.match(c.warning, /background/);
+  assert.deepEqual(open().values, { background: '丙' });
+});
+
+test('同份材料按行合并选择，切换任务后旧窗口不能覆盖新任务的选择', async () => {
+  const open = sharedWindows();
+  const a = open(), b = open();
+  const rows = expand('规范遵守审查', {});
+  const [first, second] = rows.flat().filter(l => l.selectable).map(l => l.key);
+  await Promise.all([a.save(new Set([first])), b.save(new Set([second]))]);
+  assert.deepEqual(open().excluded, new Set([first, second]));
+  assert.deepEqual(a.excluded, new Set([first]));
+  await b.save(new Set());
+  assert.deepEqual(open().excluded, new Set([first]));
+  a.values = { background: '另一份任务' };
+  await a.save();
+  await b.save(new Set([second]));
+  assert.match(b.warning, /行选择/);
+  assert.deepEqual(b.excluded, new Set([second]));
+  assert.deepEqual(open().excluded, new Set([first]));
+});
+
+test('行选择保存失败后重试，以其他窗口最新保存的选择为准合并', async () => {
+  const store = new Map();
+  let full = true;
+  const storage = () => ({
+    getItem: key => store.get(key) ?? null,
+    setItem(key, value) {
+      if (full) throw new Error('空间不足');
+      store.set(key, value);
+    },
+  });
+  const locks = { request: (_, write) => write() };
+  const open = () => createPreviewDraft('review', variablePreferences(storage), previewMemory(storage), locks);
+  const a = open(), b = open();
+  await a.save(new Set(['a']));
+  assert.match(a.warning, /无法保存/);
+  full = false;
+  await b.save(new Set(['b']));
+  await a.save(new Set(['a', 'c']));
+  assert.equal(a.warning, '');
+  assert.deepEqual(open().excluded, new Set(['a', 'b', 'c']));
 });

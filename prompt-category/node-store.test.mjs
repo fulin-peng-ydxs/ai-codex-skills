@@ -144,3 +144,24 @@ test('移动或删除最后一个子项才恢复提示词，移动分组保留�
   assert.equal(group.content, '保留的提示词');
   validateStore(store);
 });
+
+test('命中分组或分类展示下属整棵树，命中子项仅保留路径并按实际子项计数', () => {
+  const { prompts } = fixture();
+  Object.assign(prompts[0], { name: '结果验收', isPrompt: false });
+  Object.assign(prompts[1], { name: '前端处理', isPrompt: false });
+  prompts[2].name = '视觉审查';
+  prompts.push(node('布局审查', 'a'), node('交互审查', 'a'));
+  const collapsed = new Set(['root', 'a']);
+  const find = search => nodeRows(prompts, { search, collapsed }).rows;
+  assert.deepEqual(ids(find('前端处理')), ['root', 'a', 'a1', '布局审查', '交互审查']);
+  assert.deepEqual(find('前端处理').map(row => row.childCount), [1, 3, 0, 0, 0]);
+  assert.deepEqual(ids(find('结果验收')), ids(find('开发')));
+  assert.deepEqual(ids(find('视觉审查')), ['root', 'a', 'a1']);
+  assert.deepEqual(find('视觉审查').map(row => row.childCount), [1, 1, 0]);
+  assert.deepEqual(ids(find('')), ['root', 'other']);
+  prompts[1].isPrompt = true;
+  assert.deepEqual(ids(find('前端处理')), ['root', 'a']);
+  assert.equal(find('前端处理')[1].childCount, 0);
+  prompts.push(node('未归档', undefined, ''));
+  assert.deepEqual(ids(find('未分类')), ['未归档']);
+});
