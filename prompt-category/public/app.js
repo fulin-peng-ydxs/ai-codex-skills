@@ -1,9 +1,9 @@
 import { initDisplayScale } from '/display-scale.mjs';
-import { validateStore, migrateStore, projectData, projectPrompt } from '/schema.mjs';
+import { validateStore, migrateStore, projectData, projectPrompt, resolvePrompt } from '/schema.mjs';
 import { createPreviewDraft, previewMemory, variablePreferences, previewRows, setPreviewSelection, selectedPreviewText, missingPreviewVariables, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory, moveCategoryInto } from '/category-store.mjs';
-import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, copyImportedNodes } from '/node-store.mjs';
+import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, referencingIndexes, copyImportedNodes } from '/node-store.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -29,9 +29,19 @@ const preferences = variablePreferences();
 const lineMemory = previewMemory();
 const previewDrafts = new Map();
 
-function previewDraft(id) {
-  if (!previewDrafts.has(id)) previewDrafts.set(id, createPreviewDraft(id, preferences, lineMemory));
-  return previewDrafts.get(id);
+// 改指向后，同名变量和相同行也可能用于完全不同的任务。
+function previewKey({ id, targetId }) {
+  return targetId ? JSON.stringify([id, targetId]) : id;
+}
+
+function previewDraft(owner) {
+  let draft = previewDrafts.get(owner.id);
+  if (!draft || draft.targetId !== owner.targetId) {
+    draft = createPreviewDraft(previewKey(owner), preferences, lineMemory);
+    draft.targetId = owner.targetId;
+    previewDrafts.set(owner.id, draft);
+  }
+  return draft;
 }
 
 const storeDraft = { revision: '', dirty: false, editVersion: 0, saving: false, conflict: false, failure: '', loaded: false, loading: false };
@@ -96,19 +106,25 @@ let cleanupNodeDrag;
 let cleanupCategoryDrag;
 let modalSubmit = null;
 
-const prompt = () => data?.prompts.find((item) => item.id === nodeId);
+let indexPreview;
+const prompt = () => indexPreview?.owner ?? data?.prompts.find(item => item.id === nodeId);
+const paneId = name => indexPreview ? 'index-' + name : name;
+const pane = selector => indexPreview
+  ? $('#index-pane').querySelector(selector.startsWith('#') ? '#' + paneId(selector.slice(1)) : selector)
+  : $(selector);
 
 function ensureSelection() {
   if (!data) return;
   const current = prompt();
-  if (current && current.isPrompt !== false) return;
-  // 当前节点改为分组、导入或删除后，沿树顺序打开首个可用的下级。
-  let next = current || data.prompts[0];
-  if (next?.isPrompt === false) {
-    const { children } = indexNodes(data.prompts);
-    while (next?.isPrompt === false) next = children.get(next.id)?.[0];
-    if (next && workspaceView === 'prompts') revealNode(next.id);
-  }
+  const editable = entry => entry && entry.isPrompt !== false && !entry.targetId;
+  if (editable(current)) return;
+  // 索引只通过弹窗打开，不能作为可编辑的主区正文。
+  const rows = nodeRows(data.prompts).rows;
+  const first = current || data.prompts[0];
+  const branch = first && subtreeIds(data.prompts, first.id);
+  const next = (branch && rows.find(({ entry }) => branch.has(entry.id) && editable(entry))?.entry)
+    || rows.find(({ entry }) => editable(entry))?.entry;
+  if (next && first?.isPrompt === false && workspaceView === 'prompts') revealNode(next.id);
   nodeId = next?.id;
   view = preferredView;
 }
@@ -128,6 +144,8 @@ function unsavedState() {
 }
 
 function showPreviewDraft(id) {
+  const entry = data.prompts.find(item => item.id === id);
+  if (entry?.targetId) return openIndexPreview(entry);
   nodeId = id;
   workspaceView = 'prompts';
   view = 'preview';
@@ -161,7 +179,8 @@ function updateSaveFeedback() {
   const messages = failure ? [escape(failure)] : [];
   for (const [id, draft] of warnings) {
     const name = data.prompts.find(item => item.id === id)?.name || id;
-    const current = workspaceView === 'prompts' && view === 'preview' && nodeId === id;
+    if (indexPreview && indexPreview.owner.id !== id) continue;
+    const current = view === 'preview' && (indexPreview ? indexPreview.owner.id === id : workspaceView === 'prompts' && nodeId === id);
     const action = (type, label) => `<button class="quiet quiet-inline" data-preview-${type}="${escape(id)}">${label}</button>`;
     const controls = current
       ? action('retry', '重试保存') + ' ' + action('discard', '放弃本页修改')
@@ -195,9 +214,16 @@ async function save() {
   updateSaveFeedback();
   let succeeded = false;
   try {
-    const result = await request({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: projectData(data), revision: storeDraft.revision }) });
+    const snapshot = projectData(data);
+    const result = await request({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: snapshot, revision: storeDraft.revision }) });
     storeDraft.revision = result.revision;
     storeDraft.dirty = storeDraft.editVersion !== snapshotVersion;
+    // 目标删除变量后，同步清除已落盘的无效覆盖，避免下次编辑时恢复。
+    if (!storeDraft.dirty) {
+      for (const [i, item] of data.prompts.entries()) {
+        if (item.targetId) item.variableValues = snapshot.prompts[i].variableValues;
+      }
+    }
     storeDraft.failure = '';
     succeeded = true;
   } catch (failure) {
@@ -249,6 +275,23 @@ async function refreshStore(picker) {
     return false;
   }
   if ($('.inline-name') || ($('#dialog').open && !picker) || $('#import-file').files.length || $('.dragging')) return false;
+  if (indexPreview) {
+    const entry = result.data.prompts.find(item => item.id === indexPreview.owner.id);
+    const latest = entry?.targetId && resolvePrompt(entry, result.data.prompts);
+    installStore(result);
+    indexPreview.refresh = true;
+    if (!latest) {
+      $('#index-preview').close();
+      notify('索引已在别处删除或变更');
+      return false;
+    }
+    if (JSON.stringify(latest) === JSON.stringify(indexPreview.owner) &&
+        JSON.stringify(entry.variableValues || {}) === JSON.stringify(indexPreview.overrides)) return true;
+    indexPreview.owner = latest;
+    renderIndexPreview();
+    notify('索引或原提示词已更新，请核对后再复制');
+    return false;
+  }
   const current = prompt();
   const next = result.data.prompts.find(item => item.id === nodeId);
   const same = current && next && JSON.stringify(current) === JSON.stringify(next);
@@ -370,18 +413,18 @@ function renderPromptRow({ entry, depth, childCount, matched }, search, hidden) 
     ? `<button class="node-toggle" aria-label="${expanded ? '收起' : '展开'}子提示词：${name}" aria-expanded="${expanded}">${icon('right')}</button>`
     : '<span class="node-toggle-spacer" aria-hidden="true"></span>';
   const count = childCount ? `<small aria-label="${groupOnly ? '分组，' : ''}${childCount} 条子提示词">${childCount}</small>` : '';
-  const clickHint = groupOnly ? '点击展开或收起' : '点击打开正文';
+  const clickHint = entry.targetId ? '索引，点击预览' : (groupOnly ? '点击展开或收起' : '点击打开正文') + '，双击重命名';
   return `<div class="node-item node-depth-${Math.min(depth, 4)} ${active ? 'active' : ''} ${search && !matched ? 'search-ancestor' : ''}"
     data-depth="${depth}" ${hidden ? 'hidden' : ''} data-node-id="${key}">
     ${toggle}
-    <button class="node-select" data-node-id="${key}" title="${name}（第 ${depth + 1} 层）· ${clickHint}，双击重命名" ${selection}>
-      <span class="node-copy"><strong>${name}</strong>${count}</span>
+    <button class="node-select" data-node-id="${key}" title="${name}（第 ${depth + 1} 层）· ${clickHint}" ${entry.targetId ? 'aria-haspopup="dialog"' : ''} ${selection}>
+      <span class="node-copy"><strong>${name}</strong>${entry.targetId ? '<span class="index-mark" aria-label="索引">↗</span>' : ''}${count}</span>
     </button>
     ${rowMoreButton(name)}
     <div class="node-actions row-actions">
-      ${iconButton('sidebar-new-child', `新建子提示词：${name}`, 'plus')}
-      ${iconButton('sidebar-edit-node', `编辑提示词：${name}`, 'edit')}
-      ${iconButton('sidebar-delete-node', `删除提示词：${name}`, 'trash')}
+      ${entry.targetId ? '' : iconButton('sidebar-new-child', `新建子提示词：${name}`, 'plus')}
+      ${iconButton('sidebar-edit-node', `编辑${entry.targetId ? '索引' : '提示词'}：${name}`, 'edit')}
+      ${iconButton('sidebar-delete-node', `删除${entry.targetId ? '索引' : '提示词'}：${name}`, 'trash')}
     </div>
   </div>`;
 }
@@ -629,11 +672,11 @@ function initNodeDrag(list) {
       const item = index.byId.get(card.dataset.nodeId);
       const box = card.getBoundingClientRect();
       const fraction = (drag.y - box.top) / box.height;
-      if (fraction >= .25 && fraction <= .75) {
+      if (!item.targetId && fraction >= .25 && fraction <= .75) {
         card.classList.add('drop-inside');
         drag.destination.parentId = item.id;
       } else {
-        const before = fraction < .25;
+        const before = fraction < .5;
         const siblings = (index.children.get(item.parentId || null) || []).filter((entry) => categoryName(entry) === group.dataset.category && !drag.branch.has(entry.id));
         card.classList.add(before ? 'drop-before' : 'drop-after');
         drag.destination.parentId = item.parentId;
@@ -703,6 +746,7 @@ function updateBreadcrumb() {
 }
 
 function render({ keepSidebar = false } = {}) {
+  if (indexPreview) return renderIndexPreview();
   rememberEditorPosition?.();
   rememberEditorPosition = null;
   ensureSelection();
@@ -731,10 +775,64 @@ function render({ keepSidebar = false } = {}) {
     $('#main-content').innerHTML = '<div class="empty"><h2>新建第一条提示词</h2><p>在分类中创建提示词，直接编辑正文。</p><button class="button primary" data-action="new-node">添加提示词</button></div>';
     return;
   }
-  $('#main-content').innerHTML = `<section class="prompt-workspace prompt-pane"><div class="editor-layout"><section class="editor-card"></section><div id="editor-divider" class="pane-divider" role="separator" tabindex="0" aria-label="调整正文与变量区域宽度" aria-orientation="vertical" aria-valuemin="35" aria-valuemax="85" title="拖拽调整宽度，双击恢复默认"></div><aside class="inspector"><div class="variables-heading"><h3>${icon('variable')}变量</h3><div class="variable-actions"><button class="quiet" data-action="clear-variables">清空变量</button>${view === 'preview' ? '<button class="quiet" data-action="restore-variables" title="重新使用编辑时填写的变量值">恢复默认值</button>' : ''}</div></div><div id="variables"></div></aside></div></section>`;
+  renderEditor($('#main-content'));
+  restoreEditorPosition(n, view);
+}
+
+// 复用编辑器的预览能力，保留弹窗下方的活动页面、滚动位置和逐行勾选。
+function openIndexPreview(entry) {
+  if (indexPreview) return;
+  const dialog = $('#index-preview');
+  const sidebarOpen = $('#sidebar').matches(':popover-open');
+  const scroll = $('#category-list').scrollTop;
+  const previous = { background: prompt(), view, previewOwner, previewGroups, reusedVariables, variableResizeObserver, editorResizeObserver };
+  indexPreview = { owner: resolvePrompt(entry, data.prompts) };
+  variableResizeObserver = editorResizeObserver = null;
+  view = 'preview';
+  $('#index-pane').before($('#error-banner'));
+  dialog.append($('#toast'));
+  dialog.addEventListener('close', () => {
+    const refresh = indexPreview.refresh;
+    if (refresh && previous.background && rememberEditorPosition) {
+      rememberEditorPosition();
+      const next = data.prompts.find(item => item.id === nodeId);
+      if (next) positions.set(next, positions.get(previous.background));
+    }
+    editorResizeObserver?.disconnect();
+    variableResizeObserver?.disconnect();
+    $('#index-pane').replaceChildren();
+    $('#main-content').before($('#error-banner'));
+    document.body.append($('#toast'));
+    indexPreview = null;
+    ({ view, previewOwner, previewGroups, reusedVariables, variableResizeObserver, editorResizeObserver } = previous);
+    if (refresh) render();
+    else updateSaveFeedback();
+    if (sidebarOpen && $('#sidebar').hasAttribute('popover')) {
+      openSidebar();
+      $('#category-list').scrollTop = scroll;
+      const trigger = [...document.querySelectorAll('.node-select')].find(button => button.dataset.nodeId === entry.id);
+      trigger?.focus({ preventScroll: true });
+    }
+  }, { once: true });
+  dialog.showModal();
+  renderIndexPreview();
+}
+
+function renderIndexPreview() {
+  const owner = indexPreview.owner;
+  $('#index-title').textContent = `${owner.name} ↗ ${owner.targetName}`;
+  indexPreview.overrides = data.prompts.find(p => p.id === owner.id).variableValues || {};
+  previewGroups = [];
+  previewOwner = null;
+  editorResizeObserver?.disconnect();
+  renderEditor($('#index-pane'));
+  updateSaveFeedback();
+}
+
+function renderEditor(host) {
+  host.innerHTML = `<section class="prompt-workspace prompt-pane"><div class="editor-layout"><section class="editor-card"></section><div id="${paneId('editor-divider')}" class="pane-divider" role="separator" tabindex="0" aria-label="调整正文与变量区域宽度" aria-orientation="vertical" aria-valuemin="35" aria-valuemax="85" title="拖拽调整宽度，双击恢复默认"></div><aside class="inspector"><div class="variables-heading"><h3>${icon('variable')}变量</h3><div class="variable-actions"><button class="quiet" data-action="clear-variables">清空变量</button>${view === 'preview' ? '<button class="quiet" data-action="restore-variables" title="重新使用编辑时填写的变量值">恢复默认值</button>' : ''}</div></div><div id="${paneId('variables')}"></div></aside></div></section>`;
   initEditorResize();
   renderPromptBody();
-  restoreEditorPosition(n, view);
 }
 
 function restoreEditorPosition(item, mode) {
@@ -759,6 +857,7 @@ function restoreEditorPosition(item, mode) {
 }
 
 function editorToolbar(mode) {
+  if (indexPreview) return `<div class="editor-toolbar"><span>预览</span><button class="button button-compact" data-action="copy"></button></div>`;
   const tabs = [['edit', 'view-edit', '编辑'], ['preview', 'preview', '预览'], ['json', 'view-json', 'JSON']];
   const buttons = tabs.map(([key, action, label]) =>
     `<button data-action="${action}" class="${mode === key ? 'active' : ''}">${label}</button>`
@@ -770,14 +869,14 @@ function editorToolbar(mode) {
 
 function renderPromptBody() {
   const p = prompt();
-  $('.editor-card').innerHTML = `${editorToolbar(view)}${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下提示词正文。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="resolved-preview">${escape(view === 'preview' ? '' : promptJson(p))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>`;
+  pane('.editor-card').innerHTML = `${editorToolbar(view)}${view === 'edit' ? `<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="prompt-content" aria-label="提示词正文" maxlength="100000" placeholder="写下提示词正文。用 {{变量名}} 标记可替换的内容。">${escape(p.content)}</textarea>` : `<pre class="code-preview ${view === 'preview' ? 'text-preview' : 'json-preview'}" id="${paneId('resolved-preview')}">${escape(view === 'preview' ? '' : promptJson(p))}</pre>`}<div class="editor-bottom"><span><span id="char-count">${p.content.length}</span> 字符</span></div>`;
   if (view === 'preview') {
     if (previewOwner !== p) {
       previewOwner = p;
       reusedVariables = new Set(Object.keys(activeValues(p)));
     }
-    $('.editor-bottom').innerHTML = '<span id="line-count" aria-live="polite"></span><button class="quiet quiet-inline" id="restore-lines">全部选中</button>';
-    $('#restore-lines').onclick = () => {
+    pane('.editor-bottom').innerHTML = `<span id="${paneId('line-count')}" aria-live="polite"></span><button class="quiet quiet-inline" id="${paneId('restore-lines')}">全部选中</button>`;
+    pane('#restore-lines').onclick = () => {
       for (const line of previewGroups.flat()) line.excluded = false;
       renderPreview();
     };
@@ -796,7 +895,7 @@ function variableNames() {
 
 // JSON 视图沿用编辑值。预览只保存改过的变量，显式空串也要覆盖编辑值。
 function activeValues(owner) {
-  return view === 'preview' ? previewDraft(owner.id).values : owner.variableValues || {};
+  return view === 'preview' ? previewDraft(owner).values : owner.variableValues || {};
 }
 
 function savePreference(owner, field, values) {
@@ -816,13 +915,13 @@ function hasVariableValues(owner) {
 }
 
 function syncVariableActions(owner, name) {
-  $('[data-action="clear-variables"]').disabled = !hasVariableValues(owner);
+  pane('[data-action="clear-variables"]').disabled = !hasVariableValues(owner);
   // 主动清空也属于预览设置，即使所有值都为空，仍可恢复默认值。
-  const restore = $('[data-action="restore-variables"]');
+  const restore = pane('[data-action="restore-variables"]');
   if (!restore) return;
   const overrides = activeValues(owner);
   restore.disabled = !Object.keys(overrides).length;
-  for (const field of $('#variables').querySelectorAll('textarea')) {
+  for (const field of pane('#variables').querySelectorAll('textarea')) {
     const key = field.dataset.variable;
     if (name !== undefined && name !== key) continue;
     const variable = field.closest('.variable');
@@ -831,29 +930,31 @@ function syncVariableActions(owner, name) {
     if (button) button.disabled = !custom;
     const source = variable.querySelector('.variable-source');
     const label = custom && !overrides[key].trim() ? '自定义空值' : '自定义值';
-    source.textContent = custom ? (reusedVariables.has(key) ? '沿用上次' + label : label) : '';
+    const fallback = indexPreview
+      ? (Object.hasOwn(indexPreview.overrides, key) ? '索引默认值' : '继承原提示词') : '';
+    source.textContent = custom ? (reusedVariables.has(key) ? '沿用上次' + label : label) : fallback;
   }
 }
 
 // 单项填写和批量操作都原地刷新，保留输入焦点、滚动位置和文本框高度。
 function updateVariables(owner, values, name, replaced) {
   if (view === 'preview') {
-    previewDraft(owner.id).values = values;
+    previewDraft(owner).values = values;
     if (name === undefined) reusedVariables.clear();
     else reusedVariables.delete(name);
   } else {
     owner.variableValues = values;
     changed(false);
   }
-  if (prompt() === owner && workspaceView === 'prompts') {
-    for (const field of $('#variables').querySelectorAll('textarea')) {
+  if (prompt() === owner && (indexPreview || workspaceView === 'prompts')) {
+    for (const field of pane('#variables').querySelectorAll('textarea')) {
       if (name !== undefined && field.dataset.variable !== name) continue;
       const value = variableValue(field.dataset.variable, owner);
       if (field.value !== value) field.value = value;
     }
     syncVariableActions(owner, name);
     if (view === 'preview') renderPreview(replaced, true);
-    if (view === 'json') $('#resolved-preview').textContent = promptJson(owner);
+    if (view === 'json') pane('#resolved-preview').textContent = promptJson(owner);
   }
 }
 
@@ -877,7 +978,7 @@ function renderVariables() {
   variableResizeObserver?.disconnect();
   const names = variableNames();
   const showSingleRestore = view === 'preview' && names.length > 1;
-  $('#variables').innerHTML = names.length ? names.map((name, index) => `<div class="variable"><div class="variable-heading"><label for="variable-${index}">{{${escape(name)}}}<span class="variable-source"></span></label><div class="variable-actions"><button type="button" class="quiet quiet-field" data-pick-variable="${escape(name)}" aria-label="为变量 ${escape(name)} 选择常用内容">选择常用内容</button>${showSingleRestore ? `<button type="button" class="quiet quiet-field" data-restore-variable="${escape(name)}" aria-label="恢复变量 ${escape(name)} 的默认值">恢复默认值</button>` : ''}</div></div><textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="variable-${index}" rows="4" maxlength="100000" data-variable="${escape(name)}" aria-label="变量 ${escape(name)}" placeholder="输入${escape(name)}">${escape(variableValue(name))}</textarea></div>`).join('') : '<p>正文中的 <code>{{变量名}}</code> 会自动显示在这里。</p>';
+  pane('#variables').innerHTML = names.length ? names.map((name, index) => `<div class="variable"><div class="variable-heading"><label for="${paneId('variable-')}${index}">{{${escape(name)}}}<span class="variable-source"></span></label><div class="variable-actions"><button type="button" class="quiet quiet-field" data-pick-variable="${escape(name)}" aria-label="为变量 ${escape(name)} 选择常用内容">选择常用内容</button>${showSingleRestore ? `<button type="button" class="quiet quiet-field" data-restore-variable="${escape(name)}" aria-label="恢复变量 ${escape(name)} 的默认值">恢复默认值</button>` : ''}</div></div><textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="${paneId('variable-')}${index}" rows="4" maxlength="100000" data-variable="${escape(name)}" aria-label="变量 ${escape(name)}" placeholder="输入${escape(name)}">${escape(variableValue(name))}</textarea></div>`).join('') : '<p>正文中的 <code>{{变量名}}</code> 会自动显示在这里。</p>';
   const owner = prompt();
   syncVariableActions(owner);
   const heights = new WeakMap();
@@ -894,7 +995,7 @@ function renderVariables() {
     }
     if (resized) savePreference(owner, 'variableHeights', resized);
   });
-  $('#variables').querySelectorAll('textarea').forEach((field) => {
+  pane('#variables').querySelectorAll('textarea').forEach((field) => {
     const stored = preferences.read(owner.id, 'variableHeights');
     if (Object.hasOwn(stored, field.dataset.variable)) field.style.height = `${stored[field.dataset.variable]}px`;
     heights.set(field, field.offsetHeight);
@@ -912,11 +1013,18 @@ function persistPreview(draft, keys, scopes, replaced) {
   return saving.then(updateSaveFeedback);
 }
 
+function previewLineHtml(line) {
+  return line.parts.map(({ text, name, missing }) => {
+    if (!name) return escape(text);
+    return `<mark class="preview-variable${missing ? ' is-missing' : ''}" title="{{${escape(name)}}}">${escape(text)}</mark>`;
+  }).join('');
+}
+
 function renderPreview(replaced, valuesChanged = false) {
-  const preview = $('#resolved-preview');
+  const preview = pane('#resolved-preview');
   const owner = prompt();
   // 进入预览时按指纹恢复；在预览内修改变量时沿用实时逐行匹配。
-  const draft = previewDraft(owner.id);
+  const draft = previewDraft(owner);
   const saved = previewGroups.length ? undefined : draft.excluded;
   const scopes = new Map();
   previewGroups = previewRows(owner.content, name => variableValue(name, owner), previewGroups, saved, replaced, scopes);
@@ -927,7 +1035,7 @@ function renderPreview(replaced, valuesChanged = false) {
     if (!line.selectable) return '<span class="preview-gap" aria-hidden="true"></span>';
     total++;
     if (line.excluded) keys.add(line.key);
-    return `<label class="preview-line"><input type="checkbox" data-line="${index}" aria-label="复制第 ${total} 行" ${line.excluded ? '' : 'checked'}><span>${escape(line.text)}</span></label>`;
+    return `<label class="preview-line"><input type="checkbox" data-line="${index}" aria-label="复制第 ${total} 行" ${line.excluded ? '' : 'checked'}><span>${previewLineHtml(line)}</span></label>`;
   }).join('');
 
   if (valuesChanged || keys.size !== draft.excluded.size || [...keys].some(key => !draft.excluded.has(key))) {
@@ -937,9 +1045,9 @@ function renderPreview(replaced, valuesChanged = false) {
   const updateSelection = () => {
     const excluded = keys.size;
     const count = total - excluded;
-    $('#line-count').textContent = `已选 ${count} / ${total} 行`;
-    $('#restore-lines').disabled = !excluded;
-    const button = $('[data-action="copy"]');
+    pane('#line-count').textContent = `已选 ${count} / ${total} 行`;
+    pane('#restore-lines').disabled = !excluded;
+    const button = pane('[data-action="copy"]');
     button.disabled = !count;
     button.innerHTML = icon('copy') + (excluded ? '复制选中行' : '复制完整提示词');
   };
@@ -1415,17 +1523,95 @@ function createNode(category = workspaceView === 'prompts' ? prompt()?.category 
   });
 }
 
-function editNode(source) {
+function configureIndex(source) {
+  const type = $('#dialog-content select[name="nodeType"]');
+  const box = $('#index-fields');
+  const targetField = box.querySelector('select');
+  const defaults = box.querySelector('.index-defaults');
+  const drafts = new Map();
+  let selected;
+
+  function values() {
+    const entries = [];
+    for (const field of defaults.querySelectorAll('textarea')) {
+      if (!field.disabled) entries.push([field.dataset.key, field.value]);
+    }
+    return Object.fromEntries(entries);
+  }
+
+  function showDefaults() {
+    if (selected) drafts.set(selected.id, values());
+    selected = data.prompts.find(p => p.id === targetField.value);
+    defaults.replaceChildren();
+    if (!selected) return;
+    const overrides = drafts.get(selected.id) ?? (selected.id === source.targetId ? source.variableValues : {}) ?? {};
+    const keys = templateVariables(selected.content);
+    defaults.innerHTML = keys.length ? '<h3>变量默认值</h3>' : '<p>该提示词没有变量</p>';
+    for (const [i, key] of keys.entries()) {
+      const group = document.createElement('div');
+      group.className = 'index-default';
+      group.innerHTML = `<div class="variable-heading"><label for="default-${i}">{{${escape(key)}}}</label>
+        <label><input type="checkbox" name="inherit-${i}">继承原提示词</label></div>
+        <textarea id="default-${i}" name="default-${i}" rows="2" maxlength="100000" spellcheck="false"></textarea>`;
+      const checkbox = group.querySelector('input');
+      const field = group.querySelector('textarea');
+      field.dataset.key = key;
+      const base = selected.variableValues || {};
+      const inherited = Object.hasOwn(base, key) ? base[key] : '';
+      checkbox.checked = !Object.hasOwn(overrides, key);
+      let custom = checkbox.checked ? inherited : overrides[key];
+      const sync = () => {
+        field.disabled = checkbox.checked;
+        field.value = checkbox.checked ? inherited : custom;
+      };
+      checkbox.onchange = () => {
+        if (checkbox.checked) custom = field.value;
+        sync();
+        if (!checkbox.checked) field.focus();
+      };
+      sync();
+      defaults.append(group);
+    }
+  }
+
+  function toggle() {
+    box.hidden = type.value !== 'index';
+    targetField.disabled = box.hidden;
+    $('#dialog-submit').disabled = !box.hidden && !targetField.value;
+  }
+  type.addEventListener('change', toggle);
+  targetField.addEventListener('change', () => { showDefaults(); toggle(); });
+  showDefaults();
+  toggle();
+  return values;
+}
+
+function editNode(source, creating = false) {
   const excluded = subtreeIds(data.prompts, source.id);
-  const parentOptions = nodeRows(data.prompts).rows.filter(({ entry }) => !excluded.has(entry.id));
-  const typeField = excluded.size > 1 ? `
-    <label>节点类型<select name="nodeType">
-      <option value="prompt">提示词（点击打开正文）</option>
-      <option value="group" ${source.isPrompt === false ? 'selected' : ''}>仅分组（点击展开或收起）</option>
+  const all = nodeRows(data.prompts).rows;
+  const parentOptions = all.filter(({ entry }) => !excluded.has(entry.id) && !entry.targetId);
+  const index = indexNodes(data.prompts);
+  const isIndex = creating || Boolean(source.targetId);
+  const canIndex = isIndex || (excluded.size === 1 && !source.content && source.isPrompt !== false);
+  const targets = canIndex ? all.filter(({ entry }) => entry.id !== source.id && !entry.targetId && entry.isPrompt !== false) : [];
+  const typeField = `<label ${!canIndex && excluded.size === 1 ? 'hidden' : ''}>节点类型<select name="nodeType">
+      ${source.targetId ? '' : '<option value="prompt">提示词（点击打开正文）</option>'}
+      ${excluded.size > 1 && !source.targetId ? `<option value="group" ${source.isPrompt === false ? 'selected' : ''}>仅分组（点击展开或收起）</option>` : ''}
+      ${canIndex ? `<option value="index" ${isIndex ? 'selected' : ''}>索引（点击弹窗预览）</option>` : ''}
     </select></label>
-    <p class="field-hint">仅分组时保留正文和变量。没有子项后自动恢复为提示词。</p>` : '';
+    ${excluded.size > 1 && !source.targetId ? '<p class="field-hint">仅分组时保留正文和变量。没有子项后自动恢复为提示词。</p>' : ''}
+    <section id="index-fields" hidden>
+      <label>指向提示词<select name="targetId" required>
+        <option value="">${targets.length ? '请选择提示词' : '请先创建一条普通提示词'}</option>
+        ${targets.map(({ entry }) => {
+          const path = [categoryName(entry) || '未分类', ...nodeAncestors(data.prompts, entry.id, index).map(p => p.name), entry.name];
+          return `<option value="${escape(entry.id)}" ${entry.id === source.targetId ? 'selected' : ''}>${escape(path.join(' / '))}</option>`;
+        }).join('')}
+      </select></label>
+      <div class="index-defaults"></div>
+    </section>`;
   const locationFields = `<label>描述<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="description" maxlength="2000">${escape(source.description || '')}</textarea></label><label>上级提示词<select name="parentId"><option value="">无（分类下的顶层提示词）</option>${parentOptions.map(({ entry, depth }) => `<option value="${escape(entry.id)}" ${source.parentId === entry.id ? 'selected' : ''}>${escape(categoryName(entry) || '未分类')} / ${'　'.repeat(Math.min(depth, 8))}${escape(entry.name)}</option>`).join('')}</select></label><label>分类<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="category" list="category-options" maxlength="120" value="${escape(categoryName(source))}" placeholder="选择已有分类或输入新分类"></label><datalist id="category-options">${categories().map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist><p class="field-hint">子提示词沿用上级提示词所在的分类；顶层提示词可填写新分类或留空。</p><label>位置<select name="beforeId"></select></label>`;
-  openModal(`<h2>编辑提示词</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${typeField}${locationFields}`, (form) => {
+  openModal(`<h2>${creating ? '新建索引' : source.targetId ? '编辑索引' : '编辑提示词'}</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${typeField}${locationFields}`, (form) => {
     const name = form.get('name').trim();
     if (!name) throw new Error('请输入名称');
     const parentId = form.get('parentId') || undefined;
@@ -1433,15 +1619,42 @@ function editNode(source) {
     const category = parent ? categoryName(parent) : form.get('category').trim();
     const nextCategories = [...new Set([...categories(), ...(category ? [category] : [])])];
     if (nextCategories.length > 1000) throw new Error('分类数量超过上限');
-    moveNode(data, source.id, { parentId, category, beforeId: form.get('beforeId') || undefined });
-    if (form.get('nodeType') === 'group') source.isPrompt = false;
+    const type = form.get('nodeType');
+    const targetId = form.get('targetId');
+    if (type !== 'prompt') {
+      const links = referencingIndexes(data.prompts, new Set([source.id]));
+      if (links.length) throw new Error(`请先修改或删除关联索引：${links.map(item => item.name).join('、')}`);
+    }
+    if (type === 'index' && !targets.some(({ entry }) => entry.id === targetId)) throw new Error('请选择要引用的提示词');
+    if (creating) {
+      if (data.prompts.length >= 10000) throw new Error('最多支持 10000 条提示词');
+      data.prompts.push(source);
+    }
+    try {
+      moveNode(data, source.id, { parentId, category, beforeId: form.get('beforeId') || undefined });
+    } catch (error) {
+      if (creating) data.prompts.pop();
+      throw error;
+    }
+    if (type === 'index') {
+      if (source.targetId !== targetId) clearPreview(source);
+      source.targetId = targetId;
+      source.variableValues = readDefaults();
+    }
+    if (type === 'group') source.isPrompt = false;
     else delete source.isPrompt;
     source.name = name;
     source.description = form.get('description').trim();
     data.categories = nextCategories;
     revealNode(source.id);
+    if (creating) $('#search').value = '';
     changed();
+    if (creating) {
+      const row = [...document.querySelectorAll('.node-item')].find(item => item.dataset.nodeId === source.id);
+      row?.scrollIntoView({ block: 'nearest' });
+    }
   });
+  const readDefaults = configureIndex(source);
   const parentField = $('#dialog-content select[name="parentId"]');
   const categoryField = $('#dialog-content input[name="category"]');
   const positionField = $('#dialog-content select[name="beforeId"]');
@@ -1453,7 +1666,7 @@ function editNode(source) {
     const category = parent ? categoryName(parent) : categoryField.value.trim();
     const siblings = data.prompts.filter((entry) => !excluded.has(entry.id) && (entry.parentId || undefined) === parentId && categoryName(entry) === category);
     positionField.innerHTML = `<option value="">同级末尾</option>${siblings.map((entry) => `<option value="${escape(entry.id)}">在「${escape(entry.name)}」之前</option>`).join('')}`;
-    if (initial) {
+    if (initial && !creating) {
       const currentSiblings = data.prompts.filter((entry) => (entry.parentId || undefined) === parentId && categoryName(entry) === category);
       positionField.value = currentSiblings[currentSiblings.indexOf(source) + 1]?.id || '';
     }
@@ -1464,15 +1677,29 @@ function editNode(source) {
   originalForm = formSnapshot();
 }
 
+function clearPreview(entry) {
+  previewDrafts.delete(entry.id);
+  const key = previewKey(entry);
+  lineMemory.write(key, new Set());
+  preferences.clear(key);
+  if (entry.targetId) preferences.clear(entry.id);
+}
+
 function deletePrompt(item) {
-  const descendants = subtreeIds(data.prompts, item.id).size - 1;
-  openModal(`<h2>删除提示词？</h2><p>“${escape(item.name)}”${descendants ? `及其全部 ${descendants} 条子提示词` : ''}将被删除。需要时可先导出 JSON 备份。</p>`, () => {
+  const branch = subtreeIds(data.prompts, item.id);
+  const links = referencingIndexes(data.prompts, branch);
+  if (links.length) {
+    openModal(`<h2>提示词仍被引用</h2><p>请先修改或删除以下索引，再删除「${escape(item.name)}」。</p>
+      ${links.map(p => `<p>${escape(categoryName(p) || '未分类')} / ${escape(p.name)}</p>`).join('')}`, null, '知道了');
+    return;
+  }
+  const descendants = branch.size - 1;
+  openModal(`<h2>删除${item.targetId ? '索引' : '提示词'}？</h2><p>“${escape(item.name)}”${descendants ? `及其全部 ${descendants} 条子提示词` : ''}将被删除。需要时可先导出 JSON 备份。</p>`, () => {
+    const { byId } = indexNodes(data.prompts);
     const removed = removeNode(data, item.id);
     for (const id of removed) {
       collapsedNodes.delete(id);
-      previewDrafts.delete(id);
-      lineMemory.write(id, new Set());
-      preferences.clear(id);
+      clearPreview(byId.get(id));
     }
     saveCollapsedNodes();
     if (removed.has(nodeId)) {
@@ -1517,7 +1744,7 @@ function copyPrompt() {
 
   async function copyCurrent() {
     try {
-      if (!await refreshStore() || workspaceView !== 'prompts' || prompt()?.id !== owner.id ||
+      if (!await refreshStore() || (!indexPreview && workspaceView !== 'prompts') || prompt() !== owner ||
           mode !== view || (mode === 'preview' && (groups !== previewGroups || text !== selectedPreviewText(groups))) ||
           (mode === 'edit' && text !== prompt().content) || (mode === 'json' && text !== promptJson(prompt()))) {
         notify('内容已变化，请核对当前内容后再复制');
@@ -1539,7 +1766,7 @@ function copyPrompt() {
   $('#dialog-form [data-action="cancel"]').textContent = '返回补充';
   $('#dialog').addEventListener('close', () => {
     if (confirmed) return;
-    const fields = $('#variables').querySelectorAll('textarea');
+    const fields = pane('#variables').querySelectorAll('textarea');
     [...fields].find(field => field.dataset.variable === missing[0])?.focus();
   }, { once: true });
 }
@@ -1565,6 +1792,8 @@ const actions = {
   'toggle-all': () => setAllClosed(!hasCollapsedBranch()),
   'new-category': createGroup,
   'new-node': () => createNode(),
+  'new-index': () => editNode({ id: id(), name: '', description: '', category: categoryName(prompt() || {}), content: '' }, true),
+  'close-index': () => $('#index-preview').close(),
   'view-edit': () => selectPromptView('edit'),
   'view-json': () => { view = 'json'; render({ keepSidebar: true }); },
   cancel: cancelModal,
@@ -1600,6 +1829,8 @@ document.addEventListener('click', (event) => {
     actions[action]?.();
   }
   if (button.dataset.nodeId && !button.hasAttribute('aria-expanded')) {
+    const entry = data.prompts.find(item => item.id === button.dataset.nodeId);
+    if (entry?.targetId) return openIndexPreview(entry);
     closeSidebar();
     if (workspaceView === 'prompts' && nodeId === button.dataset.nodeId && !$('#search').value.trim()) return;
     workspaceView = 'prompts';
@@ -1695,7 +1926,7 @@ $('#import-file').addEventListener('change', async (event) => {
 
 document.addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-    if ($('#dialog').open) return;
+    if ($('#dialog').open || indexPreview) return;
     event.preventDefault();
     openSidebar();
     $('#search').focus();
@@ -1708,6 +1939,7 @@ document.addEventListener('keydown', (event) => {
       }
       return;
     }
+    if (indexPreview) return;
     if (workspaceView === 'principles') principlesEditor?.save();
     else save();
   }
@@ -1729,7 +1961,7 @@ if (resume) {
 
 // 保存失败、弹窗填写或拖拽时暂缓更新。下次版本检查会再次询问。
 window.addEventListener('prompt-studio-reload', event => {
-  if (unsavedState().unsaved || storeDraft.loading || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
+  if (indexPreview || unsavedState().unsaved || storeDraft.loading || $('.inline-name') || $('#dialog').open || $('#import-file').files.length || $('.dragging')) {
     event.preventDefault();
     return;
   }
@@ -2055,9 +2287,9 @@ function initSidebarResize() {
 }
 
 function initEditorResize() {
-  const layout = $('.editor-layout');
+  const layout = pane('.editor-layout');
   const editorMin = 300, variablesMin = 240, dividerWidth = 12;
-  const apply = bindDivider($('#editor-divider'), {
+  const apply = bindDivider(pane('#editor-divider'), {
     key: 'prompt-category-editor-ratio', initial: 72, min: 35, max: 85, step: 2,
     measure() {
       const width = layout.clientWidth - dividerWidth;

@@ -78,6 +78,10 @@ function validateRecords(data, legacy) {
   };
   for (const node of records) {
     identity(node); text(node.description, 2000, '提示词描述');
+    if (node.targetId !== undefined) {
+      if (legacy) throw new Error('旧版数据不支持索引');
+      text(node.targetId, 100, '索引目标', true);
+    }
     if (node.parentId !== undefined) text(node.parentId, 100, '父提示词标识', true);
     if (node.category !== undefined) text(node.category, 120, '分类');
     if ((legacy || node.color !== undefined) && !['blue', 'purple', 'green', 'orange'].includes(node.color)) throw new Error('提示词颜色不正确');
@@ -162,21 +166,31 @@ export function templateVariableSet(content) {
   return new Set(Array.from(variableMatches(content), match => match[1]));
 }
 
+// 索引保留自己的预览身份。只在读取时合并默认值，空串也是明确的覆盖。
+export function resolvePrompt(entry, prompts) {
+  if (!entry?.targetId) return entry;
+  const target = prompts.find(item => item.id === entry.targetId);
+  if (!target || target.isPrompt === false || target.targetId) throw new Error('索引目标已失效');
+  const variableValues = { ...target.variableValues, ...entry.variableValues };
+  return { ...entry, content: target.content, variableValues, targetName: target.name };
+}
+
 // 仅过滤输出，编辑期间恢复占位符时仍可沿用原值。
-export function projectPrompt({ id, name, description, category, parentId, isPrompt, content, variableValues }) {
-  if (variableValues) {
-    const names = templateVariableSet(content);
+export function projectPrompt({ id, name, description, category, parentId, isPrompt, targetId, content, variableValues }, target) {
+  if (variableValues && (!targetId || target)) {
+    const names = templateVariableSet(targetId ? target.content : content);
     variableValues = Object.fromEntries(Object.entries(variableValues).filter(([name]) => names.has(name)));
   }
-  return { id, name, description, category, parentId, isPrompt, content, variableValues };
+  return { id, name, description, category, parentId, isPrompt, targetId, content, variableValues };
 }
 
 // 读取时保留旧偏好供浏览器接收，保存和导出时只写工作空间字段。
 export function projectData({ categoryOrder, categories, commonContents, prompts }) {
+  const byId = new Map(prompts.map(p => [p.id, p]));
   return {
     version: 3, categoryOrder, categories,
     commonContents: commonContents?.map(({ id, name, content }) => ({ id, name, content })),
-    prompts: prompts.map(projectPrompt),
+    prompts: prompts.map(p => projectPrompt(p, byId.get(p.targetId))),
   };
 }
 

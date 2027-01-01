@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateStore, migrateStore } from './schema.mjs';
+import { validateStore, migrateStore, projectData, resolvePrompt } from './schema.mjs';
 import { nodeRows, nodeAncestors, subtreeIds, moveNode, removeNode, copyImportedNodes } from './node-store.mjs';
 import { renameCategory, removeCategory } from './category-store.mjs';
 
@@ -164,4 +164,65 @@ test('命中分组或分类展示下属整棵树，命中子项仅保留路径�
   assert.equal(find('前端处理')[1].childCount, 0);
   prompts.push(node('未归档', undefined, ''));
   assert.deepEqual(ids(find('未分类')), ['未归档']);
+});
+
+test('索引跨分类移动、目标改名和整库导入后仍按 ID 引用，删除目标及其上级前检查引用', () => {
+  const store = fixture();
+  const link = { ...node('入口', undefined, '内容'), targetId: 'a', variableValues: { x: '特定场景' } };
+  store.prompts.unshift(link);
+  const target = store.prompts.find(p => p.id === 'a');
+  target.content = '{{x}}';
+  target.name = '更新后的名称';
+  moveNode(store, link.id, { parentId: 'root', beforeId: 'b' });
+  assert.deepEqual(ids(nodeRows(store.prompts).rows), ['root', 'a', 'a1', '入口', 'b', 'other']);
+  moveNode(store, 'root', { category: '内容' });
+  moveNode(store, link.id, { category: '开发' });
+  validateStore(store);
+  assert.equal(resolvePrompt(link, store.prompts).targetName, target.name);
+  const before = structuredClone(store);
+  assert.throws(() => removeNode(store, target.id), /入口/);
+  assert.throws(() => removeNode(store, 'root'), /入口/);
+  assert.throws(() => moveNode(store, target.id, { parentId: link.id }), /索引/);
+  assert.deepEqual(store, before);
+
+  const exported = JSON.parse(JSON.stringify(projectData(store)));
+  let count = 0;
+  const copied = copyImportedNodes(migrateStore(exported).prompts.reverse(), () => 'import-' + count++);
+  const imported = copied.find(p => p.name === link.name);
+  assert.equal(imported.targetId, copied.find(p => p.name === target.name).id);
+  assert.notEqual(imported.targetId, target.id);
+  assert.deepEqual(imported.variableValues, link.variableValues);
+  validateStore({ ...store, prompts: [...store.prompts, ...copied] });
+  removeNode(store, link.id);
+  assert.ok(store.prompts.includes(target));
+  removeNode(store, 'root');
+  validateStore(store);
+});
+
+test('拒绝悬空、自引用、索引间引用、指向分组及自带正文的索引', () => {
+  const store = fixture();
+  store.prompts[0].isPrompt = false;
+  store.prompts.push({ ...node('入口'), targetId: 'a' });
+  for (const targetId of ['未找到', '自身', '入口', 'root', '', null]) {
+    const item = { ...node('自身'), targetId };
+    assert.throws(() => validateStore({ ...store, prompts: [...store.prompts, item] }), /索引/);
+  }
+  store.prompts.at(-1).content = '重复的正文';
+  assert.throws(() => validateStore(store), /索引/);
+});
+
+test('索引显式空值覆盖、未配置变量继承，增删变量和正文变化同步到预览和导出', () => {
+  const target = { ...node('源'), content: '{{甲}} {{乙}}', variableValues: { 甲: '1', 乙: '2' } };
+  const link = { ...node('索引'), targetId: target.id, variableValues: { 甲: '' } };
+  const prompts = [link, target];
+  assert.deepEqual(resolvePrompt(link, prompts).variableValues, { 甲: '', 乙: '2' });
+  target.variableValues.乙 = '新值';
+  target.content = '更新 {{乙}} {{丙}}';
+  target.variableValues.丙 = '3';
+  const saved = JSON.parse(JSON.stringify(projectData({ prompts })));
+  assert.deepEqual(saved.prompts[0].variableValues, {});
+  assert.equal(saved.prompts[0].content, '');
+  const updated = resolvePrompt(saved.prompts[0], saved.prompts);
+  assert.equal(updated.content, target.content);
+  assert.deepEqual(updated.variableValues, { 乙: '新值', 丙: '3' });
 });

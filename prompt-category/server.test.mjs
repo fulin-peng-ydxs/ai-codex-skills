@@ -284,7 +284,8 @@ async function editor(request, initial = 'p') {
   // 使用真实编辑器的版本通知、加载、预览取值和复制逻辑，仅替代页面绘制与剪贴板。
   const vm = await import('node:vm');
   const context = vm.createContext({
-    initial, ...await import('./public/preview.mjs'), ...await import('./common-content-store.mjs'), validateStore, AbortSignal,
+    initial, ...await import('./public/preview.mjs'), ...await import('./common-content-store.mjs'),
+    ...await import('./schema.mjs'), ...await import('./node-store.mjs'), AbortSignal,
     fetch: request, setTimeout, clearTimeout, history: {},
     document: { addEventListener(key, listener) { inputs[key] = listener; }, querySelector: control },
     window: { addEventListener: (key, listener) => { events[key] = listener; } },
@@ -492,4 +493,58 @@ test('切换提示词和工作区域后，保存状态与手动离开、自动�
   control('#dialog').close();
   check(false);
   assert.equal(control('#error-banner').hidden, true);
+});
+
+test('普通预览与索引共用变量标记，悬停名称和正文安全转义，复制不含标记', async () => {
+  const source = { id: 'p', name: '审查', description: '', content: '对{{范围}}审查\n{{空"<&}}', variableValues: { 范围: '原文' } };
+  const link = { id: 'i', name: '验收', description: '', content: '', targetId: 'p', variableValues: { 范围: '<示例>&' } };
+  const data = { version: 3, prompts: [source, link] };
+  const { run, copied } = await editor(async () => Response.json({ data, revision: '1' }));
+  for (const indexed of [false, true]) {
+    if (indexed) run('indexPreview = { owner: resolvePrompt(data.prompts[1], data.prompts) }; render()');
+    const value = indexed ? '&lt;示例&gt;&amp;' : '原文';
+    assert.equal(run('previewLineHtml(previewGroups[0][0])'),
+      `对<mark class="preview-variable" title="{{范围}}">${value}</mark>审查`);
+    assert.equal(run('previewLineHtml(previewGroups[1][0])'),
+      '<mark class="preview-variable is-missing" title="{{空&quot;&lt;&amp;}}">{{空&quot;&lt;&amp;}}</mark>');
+    run('setPreviewSelection(previewGroups, previewGroups[1][0], false)');
+    await run('copyPrompt()');
+  }
+  assert.deepEqual(copied, ['对原文审查', '对<示例>&审查']);
+});
+
+test('索引弹窗按有效默认值复制，目标更新后阻止旧副本，改指向后隔离同名变量', async () => {
+  const source = { id: 'p', name: '审查', description: '', content: '{{范围}} / {{依据}}', variableValues: { 范围: '通用', 依据: '原始任务' } };
+  const link = { id: 'entry', name: '验收', description: '', content: '', targetId: 'p', variableValues: { 范围: '开发' } };
+  const other = { ...source, id: 'other', name: '其他', variableValues: { 范围: '其他', 依据: '新任务' } };
+  const data = { version: 3, prompts: [link, source, other] };
+  const { run, copied } = await editor(async () => Response.json({ data, revision: JSON.stringify(data) }));
+  run(`
+    indexPreview = { owner: resolvePrompt(data.prompts[0], data.prompts) };
+    renderIndexPreview = () => {
+      indexPreview.overrides = data.prompts[0].variableValues;
+      render();
+    };
+    renderIndexPreview();
+  `);
+  await run('copyPrompt()');
+  assert.deepEqual(copied, ['开发 / 原始任务']);
+  source.content = '更新 {{范围}} / {{依据}}';
+  source.variableValues.依据 = '最新要求';
+  await run('copyPrompt()');
+  assert.equal(copied.length, 1);
+  await run('copyPrompt()');
+  assert.equal(copied.at(-1), '更新 开发 / 最新要求');
+  run("previewDraft(prompt()).values = { 范围: '临时范围' }; render()");
+  await run('copyPrompt()');
+  assert.equal(copied.at(-1), '更新 临时范围 / 最新要求');
+  link.targetId = other.id;
+  link.variableValues = {};
+  await run('copyPrompt()');
+  assert.equal(copied.length, 3);
+  await run('copyPrompt()');
+  assert.equal(copied.at(-1), '其他 / 新任务');
+  run("indexPreview = null; render()");
+  await run('copyPrompt()');
+  assert.equal(copied.at(-1), '更新 通用 / 最新要求');
 });

@@ -15,6 +15,14 @@ export function validateNodeHierarchy(nodes) {
   const { byId, children } = indexNodes(nodes);
   for (const node of nodes) {
     if (node.isPrompt !== undefined && typeof node.isPrompt !== 'boolean') throw new Error('提示词节点标记必须为布尔值');
+    if (node.targetId !== undefined) {
+      if (children.has(node.id)) throw new Error('索引不能作为上级节点');
+      const target = byId.get(node.targetId);
+      if (!target || target.isPrompt === false || target.targetId !== undefined) {
+        throw new Error(`索引「${node.name}」只能指向已有的普通提示词`);
+      }
+      if (node.content !== '' || node.isPrompt !== undefined) throw new Error('索引不能保存正文或同时设为其他类型');
+    }
     if (node.isPrompt === false && !children.has(node.id)) throw new Error('仅有子项的节点可以设为分组');
     if (node.parentId === undefined) continue;
     const parent = byId.get(node.parentId);
@@ -106,6 +114,7 @@ export function moveNode(store, id, { parentId, category, beforeId } = {}) {
   const branch = subtreeIds(store.prompts, id, index);
   const parent = parentId ? index.byId.get(parentId) : null;
   if (parentId && !parent) throw new Error('父提示词不存在');
+  if (parent?.targetId) throw new Error('索引不能作为上级节点');
   if (parent && branch.has(parentId)) throw new Error('不能移入自身或其子提示词');
   category = parent ? categoryName(parent) : (category ?? categoryName(item)).trim();
   const before = beforeId ? index.byId.get(beforeId) : null;
@@ -126,9 +135,15 @@ export function moveNode(store, id, { parentId, category, beforeId } = {}) {
   return changed || original.some((node, i) => node !== store.prompts[i]);
 }
 
+export function referencingIndexes(nodes, removed) {
+  return nodes.filter(node => !removed.has(node.id) && removed.has(node.targetId));
+}
+
 export function removeNode(store, id) {
   const index = indexNodes(store.prompts);
   const removed = subtreeIds(store.prompts, id, index);
+  const links = referencingIndexes(store.prompts, removed);
+  if (links.length) throw new Error(`请先修改或删除关联索引：${links.map(node => node.name).join('、')}`);
   restoreLeaf(index.byId.get(index.byId.get(id)?.parentId), index);
   store.prompts = store.prompts.filter((node) => !removed.has(node.id));
   return removed;
@@ -138,6 +153,7 @@ export function removeNode(store, id) {
 export function copyImportedNodes(nodes, createId) {
   const ids = new Map(nodes.map((node) => [node.id, createId()]));
   return nodes.map((node) => ({ ...structuredClone(node), id: ids.get(node.id),
+    ...(node.targetId ? { targetId: ids.get(node.targetId) } : {}),
     ...(node.parentId !== undefined ? { parentId: ids.get(node.parentId) } : {}),
   }));
 }
