@@ -458,6 +458,16 @@ main { container: workspace-main / inline-size; min-width: 0; height: 100%; }
 .category-header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; border-radius: var(--radius-inner); background: transparent; transition: background-color .14s ease; }
 .category-group:has(.node-item.active) > .category-header { background: var(--glass-selected); box-shadow: inset 0 0 0 1px var(--glass-edge), inset 0 1px 0 var(--glass-inner-edge); }
 .category-header:hover { background: var(--item-hover); box-shadow: inset 0 1px 0 var(--control-glass-edge); }
+.category-header.jump-target { animation: category-jump 1.2s ease-in-out; }
+@keyframes category-jump {
+  10%, 30% {
+    background-color: color-mix(in srgb, var(--tab-marker) 26%, var(--glass-selected));
+    box-shadow: inset 3px 0 var(--tab-marker), inset 0 0 0 1px var(--tab-marker);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .category-header.jump-target { animation-timing-function: step-end; }
+}
 .category-heading, .node-item { display: flex; align-items: center; min-width: 0; text-align: left; cursor: grab; touch-action: none; user-select: none; }
 .category-heading {
   flex: 1 0 min(100%, 88px);

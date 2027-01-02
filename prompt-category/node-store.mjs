@@ -1,5 +1,7 @@
 import { categoryName } from './category-store.mjs';
 
+export const isIndexNode = node => node?.targetId !== undefined || node?.categoryTarget !== undefined;
+
 export function indexNodes(nodes) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const children = new Map();
@@ -15,13 +17,18 @@ export function validateNodeHierarchy(nodes) {
   const { byId, children } = indexNodes(nodes);
   for (const node of nodes) {
     if (node.isPrompt !== undefined && typeof node.isPrompt !== 'boolean') throw new Error('提示词节点标记必须为布尔值');
-    if (node.targetId !== undefined) {
+    if (isIndexNode(node)) {
       if (children.has(node.id)) throw new Error('索引不能作为上级节点');
+      if (node.content !== '' || node.isPrompt !== undefined) throw new Error('索引不能保存正文或同时设为其他类型');
+      if (node.categoryTarget !== undefined && (node.targetId !== undefined || Object.keys(node.variableValues || {}).length)) {
+        throw new Error('目录索引不能同时指向提示词或设置变量');
+      }
+    }
+    if (node.targetId !== undefined) {
       const target = byId.get(node.targetId);
-      if (!target || target.isPrompt === false || target.targetId !== undefined) {
+      if (!target || target.isPrompt === false || isIndexNode(target)) {
         throw new Error(`索引「${node.name}」只能指向已有的普通提示词`);
       }
-      if (node.content !== '' || node.isPrompt !== undefined) throw new Error('索引不能保存正文或同时设为其他类型');
     }
     if (node.isPrompt === false && !children.has(node.id)) throw new Error('仅有子项的节点可以设为分组');
     if (node.parentId === undefined) continue;
@@ -114,7 +121,7 @@ export function moveNode(store, id, { parentId, category, beforeId } = {}) {
   const branch = subtreeIds(store.prompts, id, index);
   const parent = parentId ? index.byId.get(parentId) : null;
   if (parentId && !parent) throw new Error('父提示词不存在');
-  if (parent?.targetId) throw new Error('索引不能作为上级节点');
+  if (isIndexNode(parent)) throw new Error('索引不能作为上级节点');
   if (parent && branch.has(parentId)) throw new Error('不能移入自身或其子提示词');
   category = parent ? categoryName(parent) : (category ?? categoryName(item)).trim();
   const before = beforeId ? index.byId.get(beforeId) : null;
@@ -122,6 +129,7 @@ export function moveNode(store, id, { parentId, category, beforeId } = {}) {
   const original = store.prompts;
   const rest = original.filter((node) => !branch.has(node.id));
   const moving = original.filter((node) => branch.has(node.id));
+  if (moving.some(node => node.categoryTarget === category)) throw new Error('目录索引不能移入所指向的分类');
   const position = before ? rest.indexOf(before) : rest.length;
   const changed = (item.parentId || null) !== (parentId || null) || categoryName(item) !== category;
   if (item.parentId !== parentId) restoreLeaf(index.byId.get(item.parentId), index);

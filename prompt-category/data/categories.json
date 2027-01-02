@@ -290,6 +290,15 @@
       }
     },
     {
+      "id": "e89ecc75-0e1b-4e81-9655-1eec780ec37b",
+      "name": "规范审查",
+      "description": "",
+      "category": "通用任务",
+      "parentId": "ad7068ee-1ee4-4654-9b3a-0610d6cb2675",
+      "categoryTarget": "文档审查",
+      "content": ""
+    },
+    {
       "id": "350e5772-2706-4664-b999-a6c5f5ed829c",
       "name": "规范遵守审查",
       "description": "",

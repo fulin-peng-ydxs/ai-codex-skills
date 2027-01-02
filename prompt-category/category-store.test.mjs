@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renameCategory, removeCategory, moveCategoryInto } from './category-store.mjs';
-import { nodeRows } from './node-store.mjs';
+import { nodeRows, moveNode, copyImportedNodes } from './node-store.mjs';
 import { validateStore, projectData } from './schema.mjs';
 
 test('分类整体移入后成为首个分组，保留子树、同级顺序、正文和变量', () => {
@@ -71,4 +71,59 @@ test('legacy and empty categories can be renamed and removed', () => {
   removeCategory(store, '空分类二');
   assert.deepEqual(store.categories, ['新分类']);
   assert.equal(store.prompts[0].category, '新分类');
+});
+
+function directoryStore() {
+  return { version: 3, categories: ['开发', '审查', '其他'], prompts: [
+    { id: 'group', name: '入口', category: '开发', isPrompt: false, description: '', content: '原正文' },
+    { id: 'link', name: '审查目录', category: '开发', parentId: 'group', categoryTarget: '审查', description: '', content: '' },
+    { id: 'review', name: '审查内容', category: '审查', description: '', content: '审查正文' },
+  ] };
+}
+
+test('目录索引独立保存，导入后保留上级和分类指向，目标改名和删除同步生效', () => {
+  const saved = validateStore(JSON.parse(JSON.stringify(projectData(directoryStore()))));
+  let seq = 0;
+  saved.prompts = copyImportedNodes(saved.prompts, () => String(++seq));
+  const [group, link, review] = saved.prompts;
+  assert.equal(link.parentId, group.id);
+  assert.equal(link.categoryTarget, '审查');
+  renameCategory(saved, '审查', '通用审查');
+  assert.equal(link.categoryTarget, '通用审查');
+  validateStore(saved);
+  removeCategory(saved, '通用审查');
+  assert.deepEqual(saved.prompts, [group, review]);
+  assert.equal(group.isPrompt, undefined);
+  assert.equal(group.content, '原正文');
+  assert.equal(review.category, undefined);
+  validateStore(saved);
+});
+
+test('目录索引可以移动和排序，不能移入目标分类、作为上级或留下失效指向', () => {
+  const store = directoryStore();
+  const original = structuredClone(store);
+  assert.throws(() => moveNode(store, 'group', { category: '审查' }), /目录索引/);
+  assert.throws(() => moveNode(store, 'review', { parentId: 'link' }), /索引/);
+  assert.throws(() => moveCategoryInto(store, '审查', '其他', 'new'), /目录索引/);
+  assert.throws(() => moveCategoryInto(store, '开发', '审查', 'new'), /目录索引/);
+  assert.deepEqual(store, original);
+  moveNode(store, 'link', { category: '开发', beforeId: 'group' });
+  assert.equal(store.prompts[0].id, 'link');
+  moveNode(store, 'link', { category: '其他' });
+  assert.equal(store.prompts.at(-1).categoryTarget, '审查');
+  validateStore(store);
+});
+
+test('拒绝目录索引指向不存在的分类、指向自身、混用类型、携带正文或被其他索引引用', () => {
+  for (const patch of [{ categoryTarget: '无' }, { categoryTarget: '开发' }, { isPrompt: false },
+    { targetId: 'review' }, { content: '正文' }, { variableValues: { 变量: '值' } }]) {
+    const store = directoryStore();
+    Object.assign(store.prompts[1], patch);
+    assert.throws(() => validateStore(store), /索引|目录/);
+  }
+  const store = directoryStore();
+  store.prompts.push({ id: 'ref', name: '引用', description: '', content: '', targetId: 'link' });
+  assert.throws(() => validateStore(store), /普通提示词/);
+  store.prompts[3] = { id: 'child', name: '下级', description: '', content: '', category: '开发', parentId: 'link' };
+  assert.throws(() => validateStore(store), /索引不能作为上级/);
 });

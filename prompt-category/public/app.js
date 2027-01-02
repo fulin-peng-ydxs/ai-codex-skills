@@ -3,7 +3,7 @@ import { validateStore, migrateStore, projectData, projectPrompt, resolvePrompt 
 import { createPreviewDraft, previewMemory, variablePreferences, previewRows, setPreviewSelection, selectedPreviewText, missingPreviewVariables, templateVariables } from '/preview.mjs';
 import { MAX_COMMON_CONTENTS, MAX_CONTENT_ITEMS, contentItems, validateCommonContents, mergeCommonContents } from '/common-content-store.mjs';
 import { categoryName, categoryNames, renameCategory, removeCategory, moveCategoryInto } from '/category-store.mjs';
-import { indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, referencingIndexes, copyImportedNodes } from '/node-store.mjs';
+import { isIndexNode, indexNodes, nodeAncestors, nodeRows, subtreeIds, moveNode, removeNode, referencingIndexes, copyImportedNodes } from '/node-store.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -116,7 +116,7 @@ const pane = selector => indexPreview
 function ensureSelection() {
   if (!data) return;
   const current = prompt();
-  const editable = entry => entry && entry.isPrompt !== false && !entry.targetId;
+  const editable = entry => entry && entry.isPrompt !== false && !isIndexNode(entry);
   if (editable(current)) return;
   // 索引只通过弹窗打开，不能作为可编辑的主区正文。
   const rows = nodeRows(data.prompts).rows;
@@ -408,23 +408,24 @@ function renderPromptRow({ entry, depth, childCount, matched }, search, hidden) 
   const active = workspaceView === 'prompts' && entry.id === nodeId;
   const expanded = Boolean(search) || !collapsedNodes.has(entry.id);
   const groupOnly = entry.isPrompt === false;
+  const kind = entry.categoryTarget ? '目录索引' : entry.targetId ? '索引' : '提示词';
   const selection = groupOnly ? `aria-expanded="${expanded}"` : `aria-current="${active ? 'page' : 'false'}"`;
   const toggle = childCount
     ? `<button class="node-toggle" aria-label="${expanded ? '收起' : '展开'}子提示词：${name}" aria-expanded="${expanded}">${icon('right')}</button>`
     : '<span class="node-toggle-spacer" aria-hidden="true"></span>';
   const count = childCount ? `<small aria-label="${groupOnly ? '分组，' : ''}${childCount} 条子提示词">${childCount}</small>` : '';
-  const clickHint = entry.targetId ? '索引，点击预览' : (groupOnly ? '点击展开或收起' : '点击打开正文') + '，双击重命名';
+  const clickHint = entry.targetId ? '索引，点击预览' : entry.categoryTarget ? `目录索引，跳到${escape(entry.categoryTarget)}` : (groupOnly ? '点击展开或收起' : '点击打开正文') + '，双击重命名';
   return `<div class="node-item node-depth-${Math.min(depth, 4)} ${active ? 'active' : ''} ${search && !matched ? 'search-ancestor' : ''}"
     data-depth="${depth}" ${hidden ? 'hidden' : ''} data-node-id="${key}">
     ${toggle}
     <button class="node-select" data-node-id="${key}" title="${name}（第 ${depth + 1} 层）· ${clickHint}" ${entry.targetId ? 'aria-haspopup="dialog"' : ''} ${selection}>
-      <span class="node-copy"><strong>${name}</strong>${entry.targetId ? '<span class="index-mark" aria-label="索引">↗</span>' : ''}${count}</span>
+      <span class="node-copy"><strong>${name}</strong>${isIndexNode(entry) ? '<span class="index-mark" aria-label="' + kind + '">↗</span>' : ''}${count}</span>
     </button>
     ${rowMoreButton(name)}
     <div class="node-actions row-actions">
-      ${entry.targetId ? '' : iconButton('sidebar-new-child', `新建子提示词：${name}`, 'plus')}
-      ${iconButton('sidebar-edit-node', `编辑${entry.targetId ? '索引' : '提示词'}：${name}`, 'edit')}
-      ${iconButton('sidebar-delete-node', `删除${entry.targetId ? '索引' : '提示词'}：${name}`, 'trash')}
+      ${isIndexNode(entry) ? '' : iconButton('sidebar-new-child', `新建子提示词：${name}`, 'plus')}
+      ${iconButton('sidebar-edit-node', `编辑${kind}：${name}`, 'edit')}
+      ${iconButton('sidebar-delete-node', `删除${kind}：${name}`, 'trash')}
     </div>
   </div>`;
 }
@@ -612,6 +613,7 @@ function renameGroup(group) {
     if (collapsedCategories.delete(previous)) collapsedCategories.add(next);
     saveCollapsedCategories();
     sidebarNameChanged(group.querySelector('.category-heading'), previous, next);
+    if (data.prompts.some(entry => entry.categoryTarget === next)) afterPointerClick(renderSidebar);
   });
 }
 
@@ -644,13 +646,14 @@ function moveGroup(source, destination) {
 
 function deleteGroup(name) {
   const count = data.prompts.filter(entry => categoryName(entry) === name).length;
-  openModal(`<h2>删除分类“${escape(name)}”？</h2><p>其中 ${count} 条提示词将移到“未分类”，原有层级会保留。</p>`, () => {
+  const links = data.prompts.filter(entry => entry.categoryTarget === name);
+  openModal(`<h2>删除分类“${escape(name)}”？</h2><p>其中 ${count} 条提示词将移到“未分类”，原有层级会保留。${links.length ? `另有 ${links.length} 个目录索引指向此分类，确认后会一并删除。` : ''}</p>`, () => {
     removeCategory(data, name);
     collapsedCategories.delete(name);
     if (count) collapsedCategories.delete('');
     saveCollapsedCategories();
     changed();
-  }, '仅删除分类');
+  }, links.length ? '删除分类及关联索引' : '仅删除分类', Boolean(links.length));
 }
 
 function initNodeDrag(list) {
@@ -672,7 +675,7 @@ function initNodeDrag(list) {
       const item = index.byId.get(card.dataset.nodeId);
       const box = card.getBoundingClientRect();
       const fraction = (drag.y - box.top) / box.height;
-      if (!item.targetId && fraction >= .25 && fraction <= .75) {
+      if (!isIndexNode(item) && fraction >= .25 && fraction <= .75) {
         card.classList.add('drop-inside');
         drag.destination.parentId = item.id;
       } else {
@@ -1498,6 +1501,23 @@ function createGroup() {
   });
 }
 
+function jumpToCategory(name) {
+  if (!categories().includes(name)) return notify('目标分类不存在');
+  $('#search').value = '';
+  collapsedCategories.delete(name);
+  saveCollapsedCategories();
+  renderSidebar();
+  openSidebar();
+  requestAnimationFrame(() => {
+    const group = [...document.querySelectorAll('.category-group')].find(entry => entry.dataset.category === name);
+    if (!group) return;
+    // 长分类整体居中会把需要提示的标题滚出可视区。
+    group.scrollIntoView({ block: group.offsetHeight > $('#category-list').clientHeight ? 'start' : 'center' });
+    group.querySelector('.category-heading').focus({ preventScroll: true });
+    group.querySelector('.category-header').classList.add('jump-target');
+  });
+}
+
 function createNode(category = workspaceView === 'prompts' ? prompt()?.category ?? '' : '', parent) {
   const group = [...$('#category-list').querySelectorAll('.category-group')].find(entry => entry.dataset.category === category);
   const anchor = parent
@@ -1527,6 +1547,8 @@ function configureIndex(source) {
   const type = $('#dialog-content select[name="nodeType"]');
   const box = $('#index-fields');
   const targetField = box.querySelector('select');
+  const directory = $('#directory-fields');
+  const categoryTarget = directory.querySelector('select');
   const defaults = box.querySelector('.index-defaults');
   const drafts = new Map();
   let selected;
@@ -1577,27 +1599,40 @@ function configureIndex(source) {
   function toggle() {
     box.hidden = type.value !== 'index';
     targetField.disabled = box.hidden;
-    $('#dialog-submit').disabled = !box.hidden && !targetField.value;
+    directory.hidden = type.value !== 'categoryIndex';
+    categoryTarget.disabled = directory.hidden;
+    $('#dialog-submit').disabled = (!box.hidden && !targetField.value) || (!directory.hidden && !categoryTarget.value);
   }
   type.addEventListener('change', toggle);
   targetField.addEventListener('change', () => { showDefaults(); toggle(); });
   showDefaults();
   toggle();
-  return values;
+  categoryTarget.addEventListener('change', toggle);
+  return {
+    values,
+    updateCategory(category) {
+      for (const option of categoryTarget.options) {
+        if (option.value) option.disabled = option.value === category;
+      }
+      if (categoryTarget.value === category) categoryTarget.value = '';
+      toggle();
+    },
+  };
 }
 
 function editNode(source, creating = false) {
   const excluded = subtreeIds(data.prompts, source.id);
   const all = nodeRows(data.prompts).rows;
-  const parentOptions = all.filter(({ entry }) => !excluded.has(entry.id) && !entry.targetId);
+  const parentOptions = all.filter(({ entry }) => !excluded.has(entry.id) && !isIndexNode(entry));
   const index = indexNodes(data.prompts);
-  const isIndex = creating || Boolean(source.targetId);
+  const isIndex = creating || isIndexNode(source);
   const canIndex = isIndex || (excluded.size === 1 && !source.content && source.isPrompt !== false);
-  const targets = canIndex ? all.filter(({ entry }) => entry.id !== source.id && !entry.targetId && entry.isPrompt !== false) : [];
+  const targets = canIndex ? all.filter(({ entry }) => entry.id !== source.id && !isIndexNode(entry) && entry.isPrompt !== false) : [];
   const typeField = `<label ${!canIndex && excluded.size === 1 ? 'hidden' : ''}>节点类型<select name="nodeType">
-      ${source.targetId ? '' : '<option value="prompt">提示词（点击打开正文）</option>'}
+      ${isIndexNode(source) ? '' : '<option value="prompt">提示词（点击打开正文）</option>'}
       ${excluded.size > 1 && !source.targetId ? `<option value="group" ${source.isPrompt === false ? 'selected' : ''}>仅分组（点击展开或收起）</option>` : ''}
-      ${canIndex ? `<option value="index" ${isIndex ? 'selected' : ''}>索引（点击弹窗预览）</option>` : ''}
+      ${canIndex ? `<option value="index" ${isIndex && !source.categoryTarget ? 'selected' : ''}>索引（点击弹窗预览）</option>
+      <option value="categoryIndex" ${source.categoryTarget ? 'selected' : ''}>目录索引（点击跳转到分类）</option>` : ''}
     </select></label>
     ${excluded.size > 1 && !source.targetId ? '<p class="field-hint">仅分组时保留正文和变量。没有子项后自动恢复为提示词。</p>' : ''}
     <section id="index-fields" hidden>
@@ -1609,9 +1644,15 @@ function editNode(source, creating = false) {
         }).join('')}
       </select></label>
       <div class="index-defaults"></div>
+    </section>
+    <section id="directory-fields" hidden>
+      <label>指向分类<select name="categoryTarget" required>
+        <option value="">请选择其他分类</option>
+        ${categoryGroups().filter(Boolean).map(name => `<option value="${escape(name)}" ${name === source.categoryTarget ? 'selected' : ''}>${escape(name)}</option>`).join('')}
+      </select></label>
     </section>`;
   const locationFields = `<label>描述<textarea autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="description" maxlength="2000">${escape(source.description || '')}</textarea></label><label>上级提示词<select name="parentId"><option value="">无（分类下的顶层提示词）</option>${parentOptions.map(({ entry, depth }) => `<option value="${escape(entry.id)}" ${source.parentId === entry.id ? 'selected' : ''}>${escape(categoryName(entry) || '未分类')} / ${'　'.repeat(Math.min(depth, 8))}${escape(entry.name)}</option>`).join('')}</select></label><label>分类<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="category" list="category-options" maxlength="120" value="${escape(categoryName(source))}" placeholder="选择已有分类或输入新分类"></label><datalist id="category-options">${categories().map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist><p class="field-hint">子提示词沿用上级提示词所在的分类；顶层提示词可填写新分类或留空。</p><label>位置<select name="beforeId"></select></label>`;
-  openModal(`<h2>${creating ? '新建索引' : source.targetId ? '编辑索引' : '编辑提示词'}</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${typeField}${locationFields}`, (form) => {
+  openModal(`<h2>${creating ? '新建索引' : isIndexNode(source) ? '编辑索引' : '编辑提示词'}</h2><label>名称<input autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="name" required maxlength="120" value="${escape(source.name || '')}" autofocus></label>${typeField}${locationFields}`, (form) => {
     const name = form.get('name').trim();
     if (!name) throw new Error('请输入名称');
     const parentId = form.get('parentId') || undefined;
@@ -1621,6 +1662,10 @@ function editNode(source, creating = false) {
     if (nextCategories.length > 1000) throw new Error('分类数量超过上限');
     const type = form.get('nodeType');
     const targetId = form.get('targetId');
+    const categoryTarget = form.get('categoryTarget');
+    if (type === 'categoryIndex' && (!categories().includes(categoryTarget) || categoryTarget === category)) {
+      throw new Error('请选择其他分类作为目录索引目标');
+    }
     if (type !== 'prompt') {
       const links = referencingIndexes(data.prompts, new Set([source.id]));
       if (links.length) throw new Error(`请先修改或删除关联索引：${links.map(item => item.name).join('、')}`);
@@ -1630,16 +1675,26 @@ function editNode(source, creating = false) {
       if (data.prompts.length >= 10000) throw new Error('最多支持 10000 条提示词');
       data.prompts.push(source);
     }
+    // 同时修改位置和指向时，按新目标校验移动。
+    const previousCategoryTarget = source.categoryTarget;
+    if (type === 'categoryIndex') source.categoryTarget = categoryTarget;
+    else delete source.categoryTarget;
     try {
       moveNode(data, source.id, { parentId, category, beforeId: form.get('beforeId') || undefined });
     } catch (error) {
+      if (previousCategoryTarget) source.categoryTarget = previousCategoryTarget;
+      else delete source.categoryTarget;
       if (creating) data.prompts.pop();
       throw error;
     }
     if (type === 'index') {
       if (source.targetId !== targetId) clearPreview(source);
       source.targetId = targetId;
-      source.variableValues = readDefaults();
+      source.variableValues = indexFields.values();
+    } else if (type === 'categoryIndex') {
+      if (!previousCategoryTarget) clearPreview(source);
+      delete source.targetId;
+      delete source.variableValues;
     }
     if (type === 'group') source.isPrompt = false;
     else delete source.isPrompt;
@@ -1654,7 +1709,7 @@ function editNode(source, creating = false) {
       row?.scrollIntoView({ block: 'nearest' });
     }
   });
-  const readDefaults = configureIndex(source);
+  const indexFields = configureIndex(source);
   const parentField = $('#dialog-content select[name="parentId"]');
   const categoryField = $('#dialog-content input[name="category"]');
   const positionField = $('#dialog-content select[name="beforeId"]');
@@ -1664,6 +1719,7 @@ function editNode(source, creating = false) {
     categoryField.readOnly = Boolean(parent);
     if (parent) categoryField.value = categoryName(parent);
     const category = parent ? categoryName(parent) : categoryField.value.trim();
+    indexFields.updateCategory(category);
     const siblings = data.prompts.filter((entry) => !excluded.has(entry.id) && (entry.parentId || undefined) === parentId && categoryName(entry) === category);
     positionField.innerHTML = `<option value="">同级末尾</option>${siblings.map((entry) => `<option value="${escape(entry.id)}">在「${escape(entry.name)}」之前</option>`).join('')}`;
     if (initial && !creating) {
@@ -1694,7 +1750,7 @@ function deletePrompt(item) {
     return;
   }
   const descendants = branch.size - 1;
-  openModal(`<h2>删除${item.targetId ? '索引' : '提示词'}？</h2><p>“${escape(item.name)}”${descendants ? `及其全部 ${descendants} 条子提示词` : ''}将被删除。需要时可先导出 JSON 备份。</p>`, () => {
+  openModal(`<h2>删除${isIndexNode(item) ? '索引' : '提示词'}？</h2><p>“${escape(item.name)}”${descendants ? `及其全部 ${descendants} 条子提示词` : ''}将被删除。需要时可先导出 JSON 备份。</p>`, () => {
     const { byId } = indexNodes(data.prompts);
     const removed = removeNode(data, item.id);
     for (const id of removed) {
@@ -1831,6 +1887,7 @@ document.addEventListener('click', (event) => {
   if (button.dataset.nodeId && !button.hasAttribute('aria-expanded')) {
     const entry = data.prompts.find(item => item.id === button.dataset.nodeId);
     if (entry?.targetId) return openIndexPreview(entry);
+    if (entry?.categoryTarget) return jumpToCategory(entry.categoryTarget);
     closeSidebar();
     if (workspaceView === 'prompts' && nodeId === button.dataset.nodeId && !$('#search').value.trim()) return;
     workspaceView = 'prompts';

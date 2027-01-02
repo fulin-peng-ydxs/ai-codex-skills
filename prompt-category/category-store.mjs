@@ -10,6 +10,7 @@ export function renameCategory(store, previous, next) {
   store.categories = names.map((name) => name === previous ? next : name);
   if (store.categoryOrder) store.categoryOrder = [...new Set(store.categoryOrder.map((name) => name === previous ? next : name))];
   for (const node of store.prompts) if (categoryName(node) === previous) node.category = next;
+  for (const node of store.prompts) if (node.categoryTarget === previous) node.categoryTarget = next;
   return next;
 }
 
@@ -17,7 +18,20 @@ export function removeCategory(store, name) {
   if (!name) throw new Error('未分类不能删除');
   store.categories = categoryNames(store).filter((entry) => entry !== name);
   if (store.categoryOrder) store.categoryOrder = store.categoryOrder.filter((entry) => entry !== name);
-  for (const node of store.prompts) if (categoryName(node) === name) delete node.category;
+  const parents = new Set();
+  store.prompts = store.prompts.filter(node => {
+    if (node.categoryTarget !== name) return true;
+    if (node.parentId) parents.add(node.parentId);
+    return false;
+  });
+  for (const node of store.prompts) {
+    if (categoryName(node) === name) delete node.category;
+    parents.delete(node.parentId);
+  }
+  // 目录索引是分组的最后一个子项时，恢复上级的提示词入口。
+  for (const node of store.prompts) {
+    if (node.isPrompt === false && parents.has(node.id)) delete node.isPrompt;
+  }
 }
 
 // 分类转为目标分类下的首个分组。只重挂原顶层节点，保留下级关系和提示词标识。
@@ -27,6 +41,8 @@ export function moveCategoryInto(store, source, destination, groupId) {
   if (source === destination) throw new Error('分类不能移入自身');
   const members = store.prompts.filter(node => categoryName(node) === source);
   if (!members.length) throw new Error('空分类无法转为分组');
+  if (store.prompts.some(node => node.categoryTarget === source)) throw new Error('请先修改或删除指向该分类的目录索引');
+  if (members.some(node => node.categoryTarget === destination)) throw new Error('目录索引不能移入所指向的分类');
   if (store.prompts.length >= 10000) throw new Error('新增分组后将超过 10000 条提示词上限');
   if (!groupId || store.prompts.some(node => node.id === groupId)) throw new Error('分组标识无效或重复');
   if (store.prompts.some(node => !node.parentId && categoryName(node) === destination && node.name === source)) {

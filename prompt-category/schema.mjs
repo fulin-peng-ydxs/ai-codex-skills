@@ -1,4 +1,5 @@
-import { validateNodeHierarchy } from './node-store.mjs';
+import { isIndexNode, validateNodeHierarchy } from './node-store.mjs';
+import { categoryName, categoryNames } from './category-store.mjs';
 import { validateCommonContents } from './common-content-store.mjs';
 
 // Shared by the browser import boundary and file API. Array order is sibling order.
@@ -82,6 +83,10 @@ function validateRecords(data, legacy) {
       if (legacy) throw new Error('旧版数据不支持索引');
       text(node.targetId, 100, '索引目标', true);
     }
+    if (node.categoryTarget !== undefined) {
+      if (legacy) throw new Error('旧版数据不支持分类目录');
+      text(node.categoryTarget, 120, '目录目标', true);
+    }
     if (node.parentId !== undefined) text(node.parentId, 100, '父提示词标识', true);
     if (node.category !== undefined) text(node.category, 120, '分类');
     if ((legacy || node.color !== undefined) && !['blue', 'purple', 'green', 'orange'].includes(node.color)) throw new Error('提示词颜色不正确');
@@ -110,6 +115,12 @@ function validateRecords(data, legacy) {
     }
   }
   validateNodeHierarchy(records);
+  const categorySet = new Set(categoryNames({ categories: data.categories, prompts: records }));
+  for (const node of records) {
+    if (node.categoryTarget === undefined) continue;
+    if (!categorySet.has(node.categoryTarget)) throw new Error('目录目标分类不存在');
+    if (categoryName(node) === node.categoryTarget) throw new Error('目录索引不能指向所在分类');
+  }
   return data;
 }
 
@@ -170,18 +181,18 @@ export function templateVariableSet(content) {
 export function resolvePrompt(entry, prompts) {
   if (!entry?.targetId) return entry;
   const target = prompts.find(item => item.id === entry.targetId);
-  if (!target || target.isPrompt === false || target.targetId) throw new Error('索引目标已失效');
+  if (!target || target.isPrompt === false || isIndexNode(target)) throw new Error('索引目标已失效');
   const variableValues = { ...target.variableValues, ...entry.variableValues };
   return { ...entry, content: target.content, variableValues, targetName: target.name };
 }
 
 // 仅过滤输出，编辑期间恢复占位符时仍可沿用原值。
-export function projectPrompt({ id, name, description, category, parentId, isPrompt, targetId, content, variableValues }, target) {
+export function projectPrompt({ id, name, description, category, parentId, isPrompt, targetId, categoryTarget, content, variableValues }, target) {
   if (variableValues && (!targetId || target)) {
     const names = templateVariableSet(targetId ? target.content : content);
     variableValues = Object.fromEntries(Object.entries(variableValues).filter(([name]) => names.has(name)));
   }
-  return { id, name, description, category, parentId, isPrompt, targetId, content, variableValues };
+  return { id, name, description, category, parentId, isPrompt, targetId, categoryTarget, content, variableValues };
 }
 
 // 读取时保留旧偏好供浏览器接收，保存和导出时只写工作空间字段。
